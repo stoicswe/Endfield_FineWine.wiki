@@ -1,1620 +1,316 @@
-# gptk4_upgrade
+# GPTK4 Upgrade Guide
 
-> **Purpose:** Upgrade the graphics stack used by **Arknights: Endfield** when running under a patched CrossOver Wine on Apple Silicon macOS.  
-> The upgrade adds **D3DMetal 4** (the newest version of Apple’s Game Porting Toolkit) which translates DirectX 12 → Metal 4, enables **DLSS‑style frame generation via MetalFX**, and generally yields higher frame‑rates and lower GPU‑CPU overhead.
+Upgrade your Endfield_FineWine setup to use Apple's Game Porting Toolkit 4 (GPTK4) for enhanced graphics performance, including DirectX 12 → Metal 4 translation, MetalFX frame generation, and HDR support.
 
----
+> **Note:** GPTK4 is an **optional upgrade**. CrossOver 26.2 already bundles D3DMetal 3.0 (equivalent to GPTK 3.0), which provides excellent performance for Endfield in DirectX 11 mode. GPTK4 is recommended for users seeking the absolute best performance on macOS 27+ systems.
 
-## 1. Why upgrade to GPTK4?
+## What is GPTK4?
 
-| Feature | GPTK 3 (bundled with CrossOver 26) | GPTK 4 (optional upgrade) |
-|---------|-----------------------------------|---------------------------|
-| **DirectX 12 → Metal** | Metal 3 (DX11 only) | Metal 4 (DX12 → Metal 4) |
-| **DLSS / MetalFX** | Not available | Frame‑generation via MetalFX (NVIDIA‑spoofed) |
-| **CPU‑sync overhead** | Higher (MSync‑based) | Lower (newer Metal 4 sync model) |
-| **Supported macOS** | 10.15 – 14 (Catalina – Sonoma) | 14 + (Sequoia/Tahoe) – requires macOS 27+ |
-| **Performance impact** | Good for DX11, modest for DX12 | Noticeable FPS boost on DX12‑heavy titles (Endfield benefits) |
+Apple's Game Porting Toolkit 4 (GPTK4) is the latest version of Apple's graphics translation technology that enables:
+- **DirectX 12 → Metal 4** translation (vs. Metal 3 in GPTK 3.0)
+- **MetalFX** upscaling and frame generation
+- **HDR** support
+- Improved CPU efficiency for modern DirectX 12 titles
 
-> **Bottom line:** If you are already running Endfield in **DirectX 11** (the only reliable path on CrossOver 26), GPTK4 is *optional* but can give you smoother frame‑rates and the ability to use **DLSS‑style upscaling** when you have an NVIDIA GPU.
+While Endfield primarily benefits from running in DirectX 11 mode (via DXMT or D3DMetal), GPTK4 provides the foundation for potential future DirectX 12 optimizations and offers MetalFX capabilities that can enhance image quality.
 
----
+## Requirements
 
-## 2. Prerequisites
+| Component | Requirement |
+|-----------|-------------|
+| **macOS** | 27.0 (Sequoia) or newer (GPTK4 requires Metal 4) |
+| **CrossOver** | 26.2 (the version this project is built against) |
+| **Endfield_FineWine** | Successfully installed and working (follow [installation.md](installation.md) first) |
+| **Apple Developer Account** | Free account sufficient for downloading GPTK4 evaluation |
+| **Disk Space** | ~2 GB for GPTK4 DMG file |
 
-| Requirement | Details |
-|-------------|---------|
-| **macOS** | 15 (Sequoia) or newer. GPTK 4 is only shipped for macOS 27+. |
-| **CrossOver** | **26.2** or newer (the version that bundles D3DMetal 3.0). |
-| **GPTK4** | Download the **“Evaluation environment for Windows games 4.x”** DMG from the Apple Developer site. |
-| **Patched CrossOver** | You must be using the **custom‑patched** `CrossOver_Endfield_Patch.app` (the one created by `scripts/swap-into-crossover.sh`). |
-| **Disk space** | ~5 GB for the build tree + ~2 GB for the GPTK4 DMG. |
-| **Rosetta 2** | Required – the patched Wine is an **x86_64** build that runs under Rosetta 2 on Apple Silicon. |
+> **Important:** GPTK4 is evaluation-only software from Apple. You must download it yourself and agree to Apple's terms. This project cannot redistribute GPTK4.
 
-> **Tip:** Verify your setup with the quick‑check script in the *Installation* guide (`./scripts/check-env.sh` – not shown here).
+## Upgrade Process Overview
 
----
+Upgrading to GPTK4 involves:
+1. Downloading GPTK4 from Apple's developer portal
+2. Applying the GPTK4 D3DMetal libraries to your patched CrossOver copy
+3. Re-sealing the application bundle to maintain code signing integrity
+4. Configuring Endfield to use the D3DMetal backend
 
-## 3. Upgrading GPTK4 in CrossOver
+The upgrade preserves all anti-cheat patches while enhancing the graphics subsystem.
 
-You have two practical ways to get GPTK4 into the patched CrossOver bundle:
+## Step-by-Step Upgrade Instructions
 
-### 3.1. Using **CXPatcher** (recommended)
+### Method 1: Scripted Upgrade (Recommended)
 
-1. **Download CXPatcher**  
-   ```bash
-   git clone https://github.com/italomandara/CXPatcher.git
-   cd CXPatcher
+This method uses the provided swap script to automate the upgrade process.
+
+#### Step 1: Download GPTK4 from Apple
+
+1. Visit [Apple's Game Porting Toolkit download page](https://developer.apple.com/games/game-porting-toolkit/)
+2. Sign in with your Apple ID (free Developer account works)
+3. Download **"Evaluation environment for Windows games 4.x"** (the DMG file)
+4. Mount the DMG by double-clicking it
+
+#### Step 2: Identify the GPTK4 Volume
+
+After mounting, identify the volume name:
+```bash
+ls /Volumes/
+```bash
+Look for a volume named something like "Game Porting Toolkit 4.0b2" or similar.
+
+#### Step 3: Run the Upgrade Script
+
+Execute the swap script with the GPTK4 directory path:
+```bash
+GPTK_DIR="/Volumes/Game Porting Toolkit 4.0b2/redist/lib/external" ./scripts/swap-into-crossover.sh
 ```bash
 
-2. **Open the app**  
-   ```bash
-   open CXPatcher.app
+The script will:
+1. Create a fresh copy of CrossOver_Endfield_Patch.app
+2. Replace the D3DMetal.framework and libd3dshared.dylib with GPTK4 versions
+3. Preserve your existing anti-cheat patches
+4. Re-seal the bundle with proper code signing
+5. Verify the bundle integrity
+
+#### Step 4: Launch the Game
+
+Start the game as usual:
+```bash
+open /Applications/CrossOver_Endfield_Patch.app
+```bash
+Then launch Endfield through the Gryphline launcher with **"Launch with DirectX 11"** selected.
+
+### Method 2: Manual Upgrade
+
+For users who prefer manual control or need to troubleshoot.
+
+#### Step 1: Download and Mount GPTK4
+
+Follow Steps 1-2 from the scripted method above.
+
+#### Step 2: Prepare Your Patched CrossOver
+
 ```bash
 
-3. **Drag your patched CrossOver app** (`CrossOver_Endfield_Patch.app`) onto the CXPatcher window.  
-   CXPatcher will copy the app to a temporary folder and prepare it for modification.
+# Define paths
 
-4. **Enable the GPTK4 integration**  
-  - In the *Graphics* tab, toggle **“Integrate D3DMetal (GPTK)”**.  
-  - Click **“Select GPTK version”** → choose **4.0b2** (or the newest 4.x release).  
+GPTK_VOL="/Volumes/Game Porting Toolkit 4.0b2"  # Update with your volume name
+APP="/Applications/CrossOver_Endfield_Patch.app"
 
-5. **Apply**  
-  - Click **“Apply”**. CXPatcher will:  
-    - Replace the existing `D3DMetal.framework` and `libd3dshared.dylib` with the GPTK4 equivalents.  
-    - Preserve the original bundle’s code signature (ad‑hoc re‑signing is performed automatically).  
-    - Verify the bundle with `codesign --verify`.  
+# Navigate to the D3DMetal libraries directory
 
-6. **Launch**  
-  - Close CXPatcher, then open `CrossOver_Endfield_Patch.app`.  
-  - The graphics backend will now be **D3DMetal 4** (you’ll see “MetalFX” in the logs).
-
-> **Note:** CXPatcher does **not** replace the Wine binaries – it only swaps the graphics payload (`apple_gptk`). The anti‑cheat patches (int3 hack, ntoskrnl em‑backports, etc.) remain untouched.
-
-### 3.2. Manual integration (if you prefer a hands‑on approach)
-
-> **Use this only if you cannot use CXPatcher** (e.g., you need a custom build script).
-
-1. **Mount the GPTK4 DMG**  
-   ```bash
-
-# Find the mounted volume name, e.g. "GPTK_4"
-
-   ls /Volumes
+cd "$APP/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external"
 ```bash
 
-2. **Copy the required files** into the patched bundle (replace the existing ones):  
+#### Step 3: Backup Existing Libraries
+
+```bash
+
+# Create backups of the current D3DMetal libraries
+
+mv D3DMetal.framework D3DMetal.framework.orig
+mv libd3dshared.dylib libd3dshared.dylib.orig
+```bash
+
+#### Step 4: Copy GPTK4 Libraries
+
+```bash
+
+# Copy the GPTK4 libraries into place
+
+ditto --noextattr --noqtn "$GPTK_VOL/redist/lib/external/" .
+```bash
+
+#### Step 5: Re-seal the Bundle
+
+```bash
+
+# Return to previous directory
+
+cd - >/dev/null
+
+# Remove quarantine attributes and Finder info
+
+xattr -drs com.apple.quarantine "$APP"
+xattr -rd com.apple.FinderInfo "$APP"
+
+# Re-sign the bundle while preserving entitlements
+
+codesign --force --sign - --preserve-metadata=entitlements "$APP"
+
+# Verify the bundle
+
+codesign --verify --deep --strict "$APP" && echo "patched app verifies"
+```bash
+
+#### Step 6: Launch the Game
+
+Start the game as usual:
+```bash
+open /Applications/CrossOver_Endfield_Patch.app
+```bash
+Then launch Endfield through the Gryphline launcher with **"Launch with DirectX 11"** selected.
+
+## Verifying Your GPTK4 Upgrade
+
+After upgrading, verify that GPTK4 is active:
+
+### Method 1: Check CrossOver Logs
+
+1. Enable debug logging: `DEBUG=light ./scripts/launch-endfield.sh`
+2. Look for these lines in the log:
+```yaml
+   set_graphics_backend using d3dmetal as the graphics backend
+   Using D3DMetal version 4.x
+```yaml
+
+### Method 2: Check Bottle Configuration
+
+1. Open CrossOver_Endfield_Patch.app
+2. Select your "Arknights Endfield" bottle
+3. Go to **Bottle → Edit Bottle → Advanced Settings → Graphics**
+4. Verify the backend is set to **D3DMetal**
+5. Check that **DLSS-powered-by-MetalFX** is available as an option
+
+### Method 3: In-Game Verification
+
+While running Endfield in DirectX 11 mode:
+1. Open the in-game settings
+2. Graphics settings should show improved performance or quality options
+3. If using DLSS, you should see MetalFX options available
+
+## Performance Considerations
+
+### When GPTK4 Provides Benefits
+
+| Scenario | Benefit |
+|----------|---------|
+| **DirectX 12 gameplay** | Significantly improved performance via Metal 4 translation (not currently used by Endfield) |
+| **MetalFX Upscaling** | Higher effective resolution with lower performance cost |
+| **MetalFX Frame Generation** | Increased perceived frame rate (requires game support) |
+| **HDR Support** | Enhanced color and contrast on compatible displays |
+| **Reduced CPU Overhead** | More efficient translation pipeline |
+
+### Current Endfield Limitations
+
+Endfield primarily benefits from:
+- Running in **DirectX 11 mode** (required for proper rendering)
+- Using **D3DMetal backend** (provides Metal 3 translation)
+- **DLSS via MetalFX** (available with GPTK4 when forcing DirectX 12)
+
+Since Endfield defaults to Vulkan/DirectX 12 and requires DirectX 11 for proper rendering under CrossOver 26.2, the immediate benefits of GPTK4 for Endfield are:
+1. Access to MetalFX upscaling when forcing DirectX 12 (not recommended for Endfield)
+2. Future-proofing for potential DirectX 12 optimizations
+3. HDR support on compatible displays
+
+### Recommended Configuration for Endfield
+
+For optimal Endfield performance with GPTK4:
+1. **Graphics Backend**: D3DMetal
+2. **In-Game Renderer**: DirectX 11 (required)
+3. **DLSS**: Disabled (MetalFX DLSS requires DirectX 12)
+4. **HDR**: Enable if you have an HDR-capable display
+5. **Resolution**: Native or scaled as preferred
+
+> **Note:** Forcing DirectX 12 in Endfield will result in a white screen under CrossOver 26.2 due to DXIL shader compilation issues. Stick with DirectX 11 for gameplay.
+
+## Troubleshooting
+
+### Common Issues and Solutions
+
+#### Issue: "CrossOver_Endfield_Patch is damaged and can't be opened"
+
+**Cause:** Bundle seal broken during upgrade process
+
+**Solution:**
+1. Delete the damaged app: `rm -rf "/Applications/CrossOver_Endfield_Patch.app"`
+2. Re-run the upgrade script carefully
+3. Ensure you don't launch the app before verification completes
+
+#### Issue: White/blank screen after upgrade
+
+**Cause:** Game still attempting to use Vulkan/DirectX 12
+
+**Solution:**
+1. Launch via Gryphline launcher
+2. Select **"Launch with DirectX 11"** from the dropdown
+3. Verify in-game settings show DirectX 11 as renderer
+4. If using launch-endfield.sh, ensure `-force-d3d11` is being passed
+
+#### Issue: Poor performance or stuttering
+
+**Cause:** System not meeting GPTK4 requirements or conflicting settings
+
+**Solution:**
+1. Verify you're running macOS 27.0+
+2. Close memory-intensive applications (Chrome, Slack, etc.)
+3. Ensure Endfield is set to DirectX 11 mode
+4. Try lowering in-game graphics settings incrementally
+5. Check memory usage with `memory_pressure | tail -1`
+
+#### Issue: GPTK4 libraries not loading
+
+**Cause:** Incorrect path or permissions
+
+**Solution:**
+1. Verify the GPTK_DIR path in the script points to the correct `redist/lib/external` directory
+2. Check that the libraries were copied correctly:
+   ```bash
+   ls -la "/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external/"
+```bash
+   Should show `D3DMetal.framework` and `libd3dshared.dylib`
+3. Re-run the upgrade process ensuring the DMG is properly mounted
+
+## Reverting to GPTK 3.0 (Stock CrossOver)
+
+If you need to revert to the bundled D3DMetal 3.0:
+
+### Using the Script
+
+```bash
+SKIP_GPTK=1 ./scripts/swap-into-crossover.sh
+```bash
+
+### Manual Reversion
+
+1. Restore the backed-up libraries:
    ```bash
    APP="/Applications/CrossOver_Endfield_Patch.app"
-   GPTK_VOL="/Volumes/GPTK_4/redist/lib/external"
-
-# D3DMetal framework
-
-   cp -R "$GPTK_VOL/D3DMetal.framework" "$APP/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external/"
-
-# libd3dshared.dylib (the core MetalFX library)
-
-   cp -f "$GPTK_VOL/libd3dshared.dylib" "$APP/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external/libd3dshared.dylib"
+   cd "$APP/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external/"
+   mv D3DMetal.framework.orig D3DMetal.framework
+   mv libd3dshared.dylib.orig libd3dshared.dylib
 ```bash
-
-3. **Re‑sign the bundle** (ad‑hoc signature is required on Apple Silicon):  
+2. Re-seal the bundle:
    ```bash
-
-# Remove any stale quarantine attributes
-
    xattr -drs com.apple.quarantine "$APP"
-
-# Re‑sign the whole app (preserve existing entitlements)
-
-   codesign --force --deep --sign - --preserve-metadata=entitlements "$APP"
-
-# Verify
-
-   codesign --verify --deep --strict "$APP"
+   xattr -rd com.apple.FinderInfo "$APP"
+   codesign --force --sign - --preserve-metadata=entitlements "$APP"
+   codesign --verify --deep --strict "$APP" && echo "patched app verifies"
 ```bash
 
-4. **Confirm the new backend** (see §5).
+## Related Documentation
 
-> **Caution:** If the app was previously launched and Gatekeeper flagged it as “damaged”, you must first **remove the quarantine xattr** (step 3) before re‑signing, otherwise macOS will refuse to open the bundle.
+- [Installation Guide](installation.md) - Complete setup instructions
+- [Graphics & Performance](graphics-performance.md) - Detailed graphics backend information
+- [Troubleshooting Guide](troubleshooting.md) - Common issues and solutions
+- [Performance on 16GB Macs](14-performance-on-16gb-macs.md) - Memory-constrained optimization tips
+- [06 - Graphics and GPTK](06-graphics-and-gptk.md) - Technical deep dive on graphics systems
 
----
+## Frequently Asked Questions
 
-## 4. Configuring the Bottle for GPTK4
+### Q: Do I need GPTK4 to run Endfield?
 
-After the graphics payload is in place, you need to tell CrossOver to use the **D3DMetal 4** backend (or DXMT if you prefer DirectX 11).
+**A:** No. The stock D3DMetal 3.0 bundled with CrossOver 26.2 provides excellent performance for Endfield in DirectX 11 mode. GPTK4 is an optional upgrade for users seeking additional features.
 
-### 4.1. GUI method (CrossOver 26+)
+### Q: Will GPTK4 improve my Endfield frame rates?
 
-1. Open **CrossOver → Advanced Settings → Graphics** for the **Arknights Endfield** bottle.  
-2. Set **Graphics** → **D3DMetal** (or **DXMT** if you want to force DirectX 11).  
-3. Enable **DLSS (MetalFX)** – this will automatically use the MetalFX frame‑generation path.  
-4. Enable **MSync** (Mach‑semaphore sync) for lower latency.  
+**A:** Potentially, but only if you're able to use DirectX 12 with MetalFX features. Since Endfield requires DirectX 11 for proper rendering under CrossOver 26.2, the direct frame rate impact may be limited. The main benefits are MetalFX upscaling (when forcing DX12, not recommended) and HDR support.
 
-### 4.2. Manual `cxbottle.conf` edit
+### Q: Is GPTK4 safe to use with my anti-cheat patches?
 
-The bottle’s configuration lives at:
+**A:** Yes. The GPTK4 upgrade only replaces the graphics libraries (D3DMetal.framework and libd3dshared.dylib). All anti-cheat patches in the Wine modules (ntdll.so, kernel32.dll, ntoskrnl.exe) remain intact.
 
-```yaml
-~/Library/Application Support/CrossOver/Bottles/<bottle>/cxbottle.conf
-```yaml
+### Q: Can I use GPTK4 on macOS 26?
 
-Add or edit the following keys:
+**A:** No. GPTK4 requires macOS 27.0 or newer due to its dependence on Metal 4. On macOS 26, you should continue using the bundled D3DMetal 3.0.
 
-```ini
-
-# Graphics backend (D3DMetal = Metal 4, DXMT = DirectX 11 via DXMT)
-
-CX_GRAPHICS_BACKEND=d3dmetal   # or dxmt
-
-# Enable DLSS (MetalFX) – only works with NVIDIA‑spoofed adapters
-
-D3DM_ENABLE_METALFX=1
-
-# Enable MSync (Mach‑semaphore synchronization)
-
-WINEMSYNC=1
-```html
-
-> **Tip:** After editing `cxbottle.conf`, restart CrossOver or run `./scripts/create-bottle.sh` again to apply the changes.
-
----
-
-## 5. Launching Endfield with DirectX 11
-
-Endfield defaults to **Vulkan** (or DirectX 12). Those renderers fail under CrossOver 26, resulting in a white/blank screen. You must force DirectX 11.
-
-### 5.1. Via the Gryphline launcher (recommended)
-
-1. Open **CrossOver_Endfield_Patch.app** → select the **Arknights Endfield** bottle.  
-2. Click **GRYPHLINK** → the **Launch** button.  
-3. In the dropdown next to **Start**, choose **“Launch with DirectX 11”**.  
-  - This adds the `-force-d3d11` flag automatically.  
-
-### 5.2. Via a custom script (useful for debugging)
-
-```bash
-
-# !/usr/bin/env bash
-
-# launch-endfield.sh – wrapper that forces DirectX 11 and enables debug logging
-
-CXBIN="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin"
-BOTTLE="Arknights Endfield"
-
-# Full debug log (light)
-
-CX_LOG="$HOME/endfield-debug/cxlog.txt"
-"$CXBIN/wine" --bottle "$BOTTLE" \
-  --debugmsg "+process,+module,+ntoskrnl,+seh,+relay" \
-  --wait-children \
-  "C:/Program Files/GRYPHLINK/games/Arknights Endfield/Endfield.exe" -force-d3d11 \
-  >"$CX_LOG" 2>&1
-```bash
-
-- Run `chmod +x launch-endfield.sh` and then `./launch-endfield.sh`.  
-- The log will contain lines like `set_graphics_backend using d3dmetal as the graphics backend`, confirming that Metal 4 is in use.
-
----
-
-## 6. Verifying that GPTK4 is active
-
-1. **Check the CrossOver log** (enable `CX_LOG` or run with `--debugmsg +process`):  
-```text
-   set_graphics_backend using d3dmetal as the graphics backend
-```bash
-   If you see **`d3dmetal`**, GPTK4 is being used.
-
-2. **Look for MetalFX messages** (only with NVIDIA GPUs):  
-```bash
-   redirect_nvngx_to_d3dmetal: using MetalFX for DLSS
-```bash
-
-3. **Inspect the bundle** (optional):  
-   ```bash
-   ls -l /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external/
-```bash
-   You should see `D3DMetal.framework` and `libd3dshared.dylib` that match the GPTK4 version you installed.
-
----
-
-## 7. Common Issues & Troubleshooting
-
-| Symptom | Likely cause | Fix |
-|---------|--------------|-----|
-| **White / blank screen** | Game is still using Vulkan/DX12. | Ensure the launcher’s **“Launch with DirectX 11”** option is selected, or start the game with `-force-d3d11`. |
-| **`unityplayer.dll` “missing or corrupt” (error 1114)** | Wrong DLLs (e.g., overwritten `d3d11.dll` with GPTK4 copies). | Restore the original `d3d11.dll`, `d3d12.dll`, `dxgi.dll` from a clean CrossOver install, then re‑sign the bundle. |
-| **Bundle “damaged and can’t be opened”** | Signature seal broken after manual file edits. | Run `./scripts/swap-into-crossover.sh` again (it re‑seals the bundle) or use the ad‑hoc re‑sign command shown in §3.2. |
-| **Performance is low / stuttering** | Using DXMT/DXVK instead of D3DMetal 4, or DLSS disabled. | Switch the bottle’s **Graphics** setting to **D3DMetal** (or DXMT) and enable **DLSS (MetalFX)**. |
-| **Game crashes after a few minutes** | Memory pressure on a 16 GB Mac (see §14). | Lower **Texture Quality** to *Medium* or *Low*, close background apps, or enable **MSync** in the bottle settings. |
-| **“Library not loaded: @rpath/libgnutls.30.dylib”** | The patched `ntdll.so` lacks the proper `@loader_path` rpath. | Run `install_name_tool -add_rpath "@loader_path/../../../lib64" <path>/x86_64-unix/ntdll.so` and re‑sign the file (the `swap-into-crossover.sh` script does this automatically). |
-
-### 7.1. Re‑signing after manual DLL swaps
-
-If you manually replace `libd3dshared.dylib` or other graphics libraries:
-
-```bash
-
-# Re‑sign the whole bundle (preserve existing entitlements)
-
-codesign --force --deep --sign - --preserve-metadata=entitlements \
-  "/Applications/CrossOver_Endfield_Patch.app"
-```bash
-
-Then remove quarantine attributes:
-
-```bash
-xattr -drs com.apple.quarantine "/Applications/CrossOver_Endfield_Patch.app"
-```bash
-
----
-
-## 8. See also
-
-- **[installation.md](installation.md)** – full build, swap, and bottle creation steps.  
-- **[graphics-performance.md](graphics-performance.md)** – detailed backend comparison and performance tips.  
-- **[troubleshooting.md](troubleshooting.md)** – common failure modes and how to capture logs.  
-- **[14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md)** – 115.0 second
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.setrecursionlimit(10000); from IPython import get_ipython; print("test")'
-test
-[115.0] python3 -c 'import sys; sys.set
+### Q: How much disk space does
