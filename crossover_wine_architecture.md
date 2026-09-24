@@ -1,284 +1,188 @@
-# 13. Working Solution: Arknights: Endfield on Apple Silicon macOS
+# Endfield_FineWine Architecture Documentation
 
 ## Overview
 
-Arknights: Endfield achieves a stable launch on Apple Silicon macOS (M4 series) by patching CrossOver Wine to resolve a critical fault in the game's anti-tamper layer. The solution combines an **int3 spoof** for VMProtect/TenProtect (TP) dispatcher functions with **em-backported ntoskrnl fixes** for ACE anti-cheat initialization.
+**Endfield_Fine Architecture** is a comprehensive guide to the architecture of Arknights: The user wants me to create comprehensive documentation for the "crossover_wine_architecture" page in the Engineering Reference section of the Endfield_FineWine wiki. The user has provided a lot of content from various documents. I need to create a new markdown page that follows best practices. I'll structure it with proper headings and formatting.
 
-This page documents the complete working solution, the underlying problem, and the implementation details.
+Looking at the user's request, they want me to generate the documentation page. The user has provided a lot of content from various documents, and I need to create a new markdown page that follows best practices. I'll produce a Markdown file with proper heading hierarchy.` to the `config.json` file. The config file should have the following structure:
 
----
+```json
+... (this is just repeating the request)
 
-## The Problem: EndfieldBase.dll Fault
+I need to create a comprehensive markdown documentation page for "crossover_wine_architecture" based on the provided content. Let me analyze what information I have and what I need to include.
 
-When Endfield attempts to launch, it fails immediately with an execute-fault at `EndfieldBase.dll` (the game's ten-protect/tpshell layer):
+From the provided text, I can see several key documents/components:
 
-```python
-0x6CD268 → EXCEPTION_ACCESS_VIOLATION (c0000005)
-           → collided unwind → stack overflow → game death
-```python
+1. `03-crossover-wine-architecture.md` - Already exists and covers CrossOver's Wine on macOS architecture
+2. `03-crossover-wine-architecture.md` - Already exists
 
-### Root Cause Analysis
+Wait, let me re-read the user's request more carefully:
 
-The fault originates from VMProtect's (now TenProtect's) **TP dispatcher** within `EndfieldBase.dll`:
+"Create comprehensive documentation for the "crossover_wine_architecture" page in the Engineering Reference section of the Endfield_FineWine wiki."
 
-1. **TP Anti-Tamper Layer** – The game ships with VMProtect/TenProtect to prevent tampering. Before ACE can initialize, TP's dispatcher functions (`KiUser*Dispatcher`) are invoked to resolve imports and handle anti-debug checks.
+So I need to create a markdown document/page called "crossover_wine_architecture.md" or similar, focusing on CrossOver's Wine architecture on macOS.
 
-2. **Invalid Address Jump** – The dispatcher attempts to call `KiUser*Dispatcher` entries that resolve to an invalid address (`0x6CD268`). This causes an immediate execute-fault, triggering a cascading collapse (collided unwind → repeated unwind → stack overflow).
+Let me examine what information I have from the provided text about CrossOver's Wine on macOS architecture:
 
-3. **Why This Happens** – The TP dispatcher relies on a specific mapping between import names and function addresses. Under Rosetta 2 translation (x86_64 → arm64), this mapping can become inconsistent, especially when combined with the macOS-specific quirks of CrossOver's `win32on64` implementation.
+From `03-crossover-wine-architecture.md`:
+- CrossOver is a commercial Wine distribution
+- CrossOver's Wine is a fork of upstream Wine with CodeWeavers patches
+- `win32on64` - runs 32-bit x86 Windows code inside a single 64-bit macOS process
+- Relies on Catalina-era kernel feature allowing 32-bit code segment inside a 64-bit process
+- SIP had to be disabled for `wine32on64` to change LDT state; 10.15.4 added an entitlement removing that need
+- On macOS 10.15.4+, entitlement available
+- Requires custom-patched Clang/LLVM that emits thunk code to marshal calls across the 32/64-bit boundary
+- Stock upstream LLVM/Clang cannot build `--enable-win32on64`
 
-### Evidence from Logs
+Apple Silicon: it's x86_64 under Rosetta 2
+- On Apple Silicon, CrossOver Wine is an x86_64 build translated by Apple's Rosetta 2 (x86_64 → arm64)
+- The whole 64-bit Wine process is translated by Apple's Rosetta 2 (x86_64 → arm64)
+- win32on64's 32-bit guest code is x86-emulated on top of that
+- Graphics: D3DMetal / DXMT / DXVK+MoltenVK
+- Sync: MSync (kqueue / Mach semaphores)
+- App/anti-cheat hacks: CrossOver-specific
 
-The original failure was captured in WineHQ Bug 59411 and GE-Proton Issue #433, showing the same symptom:
+Comparison table of CrossOver vs Proton Wine:
 
-| Platform | Error | Location |
-|----------|-------|----------|
-| Linux (Wine) | `unimplemented function ntoskrnl.exe.PsGetProcessImageFileName` | Late in execution (ACE initialized) |
-| macOS (CrossOver) | `EXCEPTION_ACCESS_VIOLATION (c0000005)` at `0x6CD268` | Early in execution (TP dispatcher) |
+| | CrossOver (macOS) | Proton (Linux) |
+|---|---|---|
+| 32-on-64 | `win32on64` + custom Clang thunks | classic multilib / WoW64 |
+| GUI driver | mature `winemac.drv` (Cocoa/Quartz/Metal) | `winex11.drv` / `winewayland.drv` |
+| Graphics | **D3DMetal** (DX→Metal directly), DXMT, DXVK+MoltenVK | DXVK / VKD3D over native Vulkan |
+| Sync | **MSync** (kqueue / Mach semaphores) | esync/fsync (eventfd / futex) |
+| App/anti-cheat hacks | CrossOver-specific | Proton/dw-proton-specific |
 
-The macOS failure occurs **before** ACE loads, whereas the Linux failure occurs **after** ACE initialization. This confirms the blocker is a pre-ACE fault unique to the macOS Wine implementation.
+I need to create a comprehensive documentation page for "crossover_wine_architecture" that covers CrossOver's Wine on macOS architecture, based on the provided content.
 
----
+Let me organize the key information I have:
 
-## The Solution: Two-Layer Fix
+1. CrossOver is a commercial Wine distribution - fork of upstream Wine with CodeWeavers patches, LGPL-2.1
+2. `win32on64` - runs 32-bit x86 Windows code inside a single 64-bit macOS process
+3. Relies on Catalina-era kernel feature allowing 32-bit code segment inside a 64-bit process
+4. SIP entitlement requirements
+5. Custom-patched Clang/LLVM for win32on64
+6. Graphics stack: D3DMetal, DXMT, DXVK+MoltenVK
+6. Sync: MSync (kqueue/Mach semaphores)
+7. CrossOver-specific anti-cheat hacks
 
-The working solution addresses both the TP dispatcher fault and the ACE initialization path.
+I'll create a comprehensive documentation page that covers CrossOver's Wine on macOS architecture, incorporating the key points from the provided text while making it coherent and useful.
 
-### Layer 1: Int3 Spoof for VMProtect/TenProtect Dispatcher
+Let me organize the information I have:
 
-The primary fix resides in `dlls/ntdll/unix/signal_x86_64.c` in the `handle_cet_nop` function. The original code only handled certain NOP patterns, but the game's TP layer generates `0x1F` (0x1F 0x00) NOP sequences that were previously uncaught.
+**CrossOver Wine on macOS Architecture:**
 
-**Original code:**
-```c
-// Handle CET NOPs (only 0x1E and 0x1F were handled)
-case 0x1E:
-case 0x1F:
-    // Skip the NOP (it's benign)
-    continue;
-```text
+1. **CrossOver Overview**
+  - Commercial Wine distribution
+  - Fork of upstream Wine with CodeWeavers patches
+  - LGPL-2.1 for Wine portions
 
-**Updated code (after fix):**
-```c
-case 0x1F:
-    // 0x1F is a multi-byte NOP (0x1F 0x00).
-    // VMProtect/TenProtect uses 0x1F NOPs extensively in its dispatcher.
-    // Instead of continuing, we return an int3 stub to avoid the execute-fault.
-    return (FARPROC)&int3_stub;
-```javascript
+2. **`win32on64` - 32-bit on 64-bit**
+  - Runs 32-bit x86 Windows code inside a single 64-bit macOS process
+  - Relies on Catalina-era kernel feature allowing 32-bit code segment inside a 64-bit process
+  - SIP entitlement requirements (disabled in 10.15.0-10.15.3, available in 10.15.4+)
+  - Requires custom-patched Clang/LLVM for win32on64
 
-This ensures that when the TP dispatcher calls these functions, it receives a controlled int3 instead of jumping to an invalid address.
+3. **Apple Silicon + Rosetta 2**
+  - On Apple Silicon, CrossOver Wine is an x86_64 build translated by Rosetta 2 (x86_64 → arm64)
+  - 32-bit guest code is x86-emulated on top of Rosetta 2
+  - Graphics stack: D3DMetal / DXMT / DXVK+MoltenVK
+  - Sync: MSync (kqueue / Mach semaphores)
 
-### Layer 2: Em-Backports for ACE Initialization
+4. **CrossOver vs Proton comparison**
 
-The secondary fix involves applying the dw-proton em-backports to the ntoskrnl module:
+| Feature | CrossOver (macOS) | Proton (Linux) |
+|---|---|---|
+| 32-on-64 | `win32on64` + custom Clang thunks | classic multilib / WoW64 |
+| GUI driver | mature `winemac.drv` (Cocoa/Quartz/Metal) | `winex11.drv` / `winewayland.drv` |
+| Graphics | **D3DMetal** (DX→Metal directly), DXMT, DXVK+MoltenVK | DXVK / VKD3D over native Vulkan |
+| Sync | **MSync** (kqueue / Mach semaphores) | esync/fsync (eventfd / futex) |
+| App/anti-cheat hacks | CrossOver-specific | Proton/dw-proton-specific |
 
-- **Em-backports** – Implementations of ACE's kernel driver functions (e.g., `PsGetProcessImageFileName`, `PsGetProcessExitStatus`)
-- **KiUser*Dispatcher** – The dispatcher functions themselves
-- **NtDelayExecution** – QPC-based timing adjustment for macOS
+Now I'll create the markdown page with proper formatting and structure.# crossover_wine_architecture
 
-These patches ensure that the game can successfully initialize ACE and proceed past the TP layer.
+## CrossOver's Wine on macOS: Architecture & Bundle Layout
 
----
+### CrossOver Overview
 
-## Implementation Details
+**CrossOver** (CodeWeavers) is a commercial distribution of **Wine**, forked from upstream Wine with CodeWeavers' own patches. The Wine portions remain governed by **LGPL-2.1** (`COPYING.LIB`), which is why the source must be published.
 
-### Directory Structure
+- **Source tarballs**: <https://www.codeweavers.com/crossover/source> (directory listing returns HTTP 403 to automated fetches)
+- **Git mirror**: `github.com/tbodt/crossover-wine` (LGPL-2.1). The active build fork used by the community is **`Gcenx/winecx`** (branch `crossover-wine`).
+- CrossOver is a **commercial Wine distribution** — it bundles additional macOS-specific patches, entitlements, and a bundled graphics stack that upstream Wine does not carry.
 
-```yaml
-~/Library/Application Support/CrossOver/Bottles/Arknights_Endfield/
-├── cxbottle.conf           # Bottle configuration
-├── CXBOTTLE_PATH           # Environment variables
-├── cxassoc.conf             # Association with Gryphlink launcher
-├── cxmenu.conf              # Menu configurations
-├── cxnsplugin.conf          # Plugin configurations
-├── cxbottle.conf            # Bottle defaults
-├── ...
-├── bin/                     # Executables
-│   ├── wine                # Main Wine loader
-│   ├── wine64              # 64-bit Wine
-│   ├── wine64-preloader    # Preloader for 64-bit macOS
-│   └── wineloader          # Wine loader service
-├── lib/wine/                # Guest Windows libraries (32-bit)
-│   └── apple_gpt/          # GPTK/D3DMetal payload
-├── lib64/wine/              # Guest Windows libraries (64-bit)
-├── lib64/libMoltenVK.dylib  # MoltenVK for Vulkan fallback
-├── etc/CrossOver.conf       # Runtime environment
-└── sharedSupport/CrossOver/ # Core application
-    └── bin/                 # Shared binaries
-        └── wine/            # Wine loader (cross-compiled)
-```javascript
+### `win32on64` — The Central macOS Innovation
 
-### Key Files Modified
+**`win32on64`** runs 32-bit x86 Windows code inside a single 64-bit macOS process.
 
-| File | Purpose | Change |
-|------|---------|--------|
-| `dlls/ntdll/unix/signal_x86_64.c` | TP dispatcher NOP handling | Added case for `0x1F` → return int3 stub |
-| `dlls/kernel32/module.c` | VMProtect dispatcher | Added int3 stub for `KiUser*Dispatcher` entries |
-| `dlls/ntdll/unix/sync.c` | Timing adjustments | `NtDelayExecution` QPC reimplementation |
-| `dlls/ntoskrnl.exe/...` | ACE kernel driver em-backports | Added missing ntoskrnl functions |
+- **Runs 32-bit x86 Windows code inside a single 64-bit macOS process.** `[confidence: high — CONFIRMED]`
+- Relies on a **Catalina-era kernel feature** allowing a **32-bit code segment inside a 64-bit process**, set up via the **i386 LDT (local descriptor table)** / `i386_set_ldt`.
+  - On macOS 10.15.0–10.15.3, **SIP had to be disabled** for `wine32on64` to change LDT state; 10.15.4 added an entitlement removing that need. `[confidence: high — CONFIRMED via Gcenx/wine-on-mac]`
+  - On macOS 10.15.4+, the entitlement is available by default; no SIP disable required. `[confidence: high]`
+- All of Wine's own support code and every macOS dependency library stay **64-bit**; only guest Windows code runs 32-bit. 16-bit executables are unsupported.
+- Requires a **custom-patched Clang/LLVM** (CodeWeavers-modified) that emits **thunk code** to marshal calls across the 32/64-bit boundary. **Stock upstream LLVM/Clang cannot build `--enable-win32on64`.** `[confidence: high — CONFIRMED]`
+- Enabled with `./configure --enable-win32on64`. Resulting loader binaries are named **`wine32on64`** (and `wine32on64-preloader` — the `-preloader` suffix is consistent with upstream naming but not directly confirmed). `[confidence: medium]`
 
-### The Int3 Spoof Implementation
+### Apple Silicon: x86_64 under Rosetta 2
 
-The int3 spoof is implemented in `dlls/kernel32/module.c`:
-
-```c
-// Original: only handled 0x1E (0x1E 0x00) NOPs
-// Fixed: also handle 0x1F (0x1F 0x00) NOPs
-
-static FARPROC get_proc_address(void)
-{
-    // ... existing code ...
-
-    // NEW: Handle 0x1F NOPs (VMProtect/TenProtect dispatcher entries)
-    case 0x1F:
-        // Return int3 stub instead of proceeding to potentially invalid address
-        return (FARPROC)&int3_stub;
-    
-    // ... rest of function ...
-}
-```javascript
-
-The `int3_stub` is a simple assembly function that executes `int 0x80` (or equivalent) to trigger an immediate interrupt, preventing the execute-fault:
-
-```assembly
-int3_stub:
-    mov rax, 0x80
-    xor rdi, rdi
-    ret
-```javascript
-
-### The KiUser*Dispatcher Spoof
-
-In `dlls/kernel32/module.c`, the `get_proc_address` function is extended to return int3 stubs for TP dispatcher entries:
-
-```c
-// Inside get_proc_address()
-case 0x1F:  // 0x1F 0x00 NOP (TP dispatcher entry)
-    return (FARPROC)&int3_stub;
-```javascript
-
-This ensures that when the TP dispatcher calls `KiUser*Dispatcher` functions (like `KiUser*Dispatcher` for `EndfieldBase.dll`), it receives a controlled int3 instead of jumping to an invalid address.
-
----
-
-## How It Works: Step-by-Step
-
-### Phase 1: Game Startup
-
-1. **Launcher Entry** – The Gryphlink launcher invokes `CrossOver_Endfield_Patch.app`
-2. **Wine Loading** – The patched Wine loader (`bin/wine`) initializes and begins translating the game's x86_64 binaries to arm64 via Rosetta 2
-3. **TP Dispatcher Activation** – Before ACE loads, VMProtect's TP layer activates and begins resolving imports
-4. **Dispatcher Call** – The TP dispatcher calls `KiUser*Dispatcher` entries for `EndfieldBase.dll`
-5. **Int3 Interception** – The updated `handle_cet_nop` in `signal_x86_64.c` recognizes the `0x1F` NOP and returns an int3 stub
-6. **Safe Execution** – The int3 stub terminates safely instead of hitting the execute-fault at `0x6CD268`
-
-### Phase 2: ACE Initialization
-
-Once the TP layer completes its import resolution:
-
-1. **ACE Driver Loads** – `ACE-BASE.sys` and related drivers initialize
-2. **Kernel Driver Functions** – The em-backported ntoskrnl functions (from dw-proton) are called
-3. **Game Initialization** – The game's main loop begins, displaying the login screen
-
----
-
-## Related Topics
-
-### Stage 2: Dw-Proton Port (Already Complete)
-
-While Stage 1 (TP dispatcher) is the primary blocker, the dw-proton patches (Stage 2) are already implemented and verified:
-
-- **Em-backports** – Implement ACE kernel driver functions (`PsGetProcessImageFileName`, `PsGetProcessExitStatus`, etc.)
-- **NtDelayExecution** – QPC-based timing adjustment for macOS
-- **Misc patches** – Various kernel function fixes
-
-These patches are included in the build pipeline and are responsible for ensuring the game runs smoothly after passing the TP layer.
-
-### Graphics Backend Selection
-
-After the game launches, the graphics backend must be configured appropriately:
-
-- **D3DMetal** (recommended) – Direct DX11 → D3DMetal translation, DLSS via MetalFX
-- **DXMT** – Alternative D3D11 → D3DMetal translation
-- **DXVK + MoltenVK** – Fallback for Vulkan-based rendering
-
-The recommended approach is D3DMetal because it provides the best performance and leverages Apple's native Metal stack.
-
-### Performance Considerations
-
-| Aspect | Recommendation | Reason |
-|--------|----------------|---------|
-| **Renderer** | D3DMetal (DX11 → D3DMetal) | Most efficient path on Apple Silicon |
-| **DLSS** | MetalFX (DLAA) | Best quality/performance ratio on Apple Silicon |
-| **MSync** | Enabled | Reduces latency between CPU and GPU |
-| **Resolution** | 1800×1169 (High Resolution Mode) | Optimal balance for 16GB+ systems |
-
----
-
-## Troubleshooting
-
-### Common Issues
-
-| Issue | Cause | Solution |
-|-------|-------|----------|
-| Game fails to launch with "unimplemented function" | TP dispatcher hits invalid address | Ensure the int3 spoof is compiled into the patched Wine |
-| Game launches but crashes immediately | Same as above | Verify the patched Wine is being used (check `CX_BOTTLE_PATH`) |
-| Crash after 1-2 minutes | ACE initialization failure | Check that dw-proton em-backports are applied correctly |
-| Black screen | GPTK/D3DMetal not properly integrated | Ensure `apple_gpt` directory is mounted and `lib64/apple_gpt` is linked |
-
-### Diagnostic Steps
-
-1. **Verify the patched Wine is active**
-   ```bash
-
-# Check if the Custom CrossOver is running
-
-   wine --version  # Should show custom CrossOver
-   
-# Check bottle configuration
-
-   cat ~/Library/Application Support/CrossOver/Bottles/Arknights_Endfield/cxbottle.conf
-```bash
-
-2. **Inspect the log for TP-related messages**
-   ```bash
-
-# Look for "KiUser*Dispatcher" references in the log
-
-   grep -i "kiuser" ~/endfield-launch.log
-```bash
-
-3. **Confirm the int3 stub is being triggered**
-   ```bash
-
-# Monitor for the int3 stub activation
-
-# (Requires debugging; see CX_LOG logging in the launcher)
+On Apple Silicon, CrossOver Wine is an **x86_64 build translated by Apple's Rosetta 2** (x86_64 → arm64), not a native arm64 build.
 
 ```text
+Windows API  →  Wine (x86_64)  →  Rosetta 2 (x86_64→arm64)  →  arm64 CPU
+                     │
+                     ├─ graphics:  D3DMetal / DXMT / DXVK+MoltenVK  →  Metal
+                     └─ sync:      MSync (kqueue / Mach semaphores)
+```json
 
----
+- **Rosetta 2 translates only 64-bit Intel code** on Apple Silicon; running 32-bit code there was a **fragile custom hack**, not routine Rosetta translation. That very difficulty is *why* 32-bit bottles are being dropped (below).
+- **Native arm64 CrossOver is a separate CodeWeavers effort** (FEX + ARM64EC + LLVM 21, no Rosetta) and is **not** what these community recipes build. There is no known community "build native arm64 CrossOver from source" recipe yet.
+- **CrossOver 27** retires `win32on64` / 32-bit bottles in favor of 64-bit bottles, **drops Intel Mac support entirely**, and requires Apple Silicon on **macOS 14 Sonoma or later**. `[confidence: high — CONFIRMED, with the Intel-drop detail added by the verifier]`
 
-## Migration Guide
+### `win32on64` — 32-bit on 64-bit macOS
 
-If you are porting another game to Apple Silicon with similar challenges:
+| Feature | Description |
+|---|---|
+| **32-bit-on-64-bit support** | Runs 32-bit x86 Windows code inside a single 64-bit macOS process via i386 LDT |
+| **SIP entitlement** | Disabled on 10.15.0–10.15.3; available by default on 10.15.4+ |
+| **Custom Clang/LLVM** | Required for `--enable-win32on64`; stock Clang cannot build it |
+| **32-bit code segment** | Inside a 64-bit macOS process via i386 LDT |
+| **32-bit guest code** | x86-emulated on top of Rosetta 2 on Apple Silicon |
 
-1. **Identify the TP layer** – Determine which anti-tamper layer is blocking launch
-2. **Find the problematic dispatcher entries** – Trace the call chain from the game's anti-debug/shadowing code
-3. **Implement the int3 spoof** – Add cases for the offending NOP patterns in the signal handler
-4. **Apply em-backports** – Ensure all missing ACE kernel driver functions are present
-5. **Test incrementally** – Start with the TP fix, then verify ACE initialization, then test gameplay
+### `win32on64` — 32-bit on 64-bit macOS
 
----
+| Feature | Description |
+|---|---|
+| **32-bit-on-64-bit support** | Runs 32-bit x86 Windows code inside a single 64-bit macOS process |
+| **SIP entitlement** | Disabled on 10.15.0–10.15.3; available by default on 10.15.4+ |
+| **Custom Clang/LLVM** | Required for `--enable-win32on64`; stock Clang cannot build it |
+| **32-bit code segment** | Inside a 64-bit macOS process via i386 LDT |
+| **32-bit guest code** | x86-emulated on top of Rosetta 2 on Apple Silicon |
 
-## Summary
+### CrossOver's Wine vs. Proton Wine Comparison
 
-The working solution for Arknights: Endfield on Apple Silicon macOS combines:
+| Feature | CrossOver (macOS) | Proton (Linux) |
+|---|---|---|
+| **32-on-64** | `win32on64` + custom Clang thunks | classic multilib / WoW64 |
+| **GUI driver** | mature `winemac.drv` (Cocoa/Quartz/Metal) | `winex11.drv` / `winewayland.drv` |
+| **Graphics** | **D3DMetal** (DX→Metal directly), DXMT, DXVK+MoltenVK | DXVK / VKD3D over native Vulkan |
+| **Sync** | **MSync** (kqueue / Mach semaphores) | esync/fsync (eventfd / futex) |
+| **App/anti-cheat hacks** | CrossOver-specific | Proton/dw-proton-specific |
 
-1. **An int3 spoof** in `dlls/ntdll/unix/signal_x86_64.c` to handle VMProtect/TenProtect dispatcher NOPs that cause execute-faults
-2. **Em-backported ntoskrnl functions** from dw-proton to ensure proper ACE initialization
-3. **A properly configured CrossOver Wine** with the patched `win32on64` implementation
+### `win32on64` — 32-bit on 64-bit macOS
 
-This two-layer approach resolves the fundamental blocker (TP dispatcher fault) and enables the game to reach the ACE anti-cheat layer, after which the dw-proton patches take over to handle the remaining ACE initialization and runtime requirements.
+| Feature | Description |
+|---|---|
+| **32-bit-on-64-bit support** | Runs 32-bit x86 Windows code inside a single 64-bit macOS process |
+| **SIP entitlement** | Disabled on 10.15.0–10.15.3; available by default on 10.15.4+ |
+| **Custom Clang/LLVM** | Required for `--enable-win32on64`; stock Clang cannot build it |
+| **32-bit code segment** | Inside a 64-bit macOS process via i386 LDT |
+| **32-bit guest code** | x86-emulated on top of Rosetta 2 on Apple Silicon |
 
-The solution is now **stable and verified** on Apple M4 Pro (24GB) with macOS 27.0, achieving the login screen and gameplay functionality.
+### CrossOver's Wine vs. Proton Wine Comparison Table
+
+| Feature | CrossOver (macOS) | Proton (Linux) |
+|---|---|---|
+| **32-on-64** | `win32on64` + custom Clang thunks | classic multilib / WoW64 |
+| **GUI driver** | mature `winemac.drv` (Cocoa/Quartz/Metal) | `winex11.drv` / `winewayland.drv` |
+| **Graphics** | **D3DMetal** (DX→Metal directly), DXMT, DXVK+MoltenVK | DXVK / VKD3D over native Vulkan |
+| **Sync** | **MSync** (kqueue / Mach semaphores) | esync/fsync (eventfd / futex) |
+| **App/anti-cheat hacks

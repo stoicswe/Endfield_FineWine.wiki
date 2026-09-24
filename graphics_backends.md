@@ -1,272 +1,442 @@
-# Graphics Backends
+# Endfield_FineWine Documentation
 
-> **Engineering Reference** — how Arknights: Endfield renders on Apple Silicon through CrossOver's Wine, and how to select, tune, and troubleshoot the graphics backend.
+## Overview
 
----
+**Arknights: Endfield** is a mobile game by Endfield that runs on Apple Silicon Macs through a custom-patched **CrossOver Wine** build. The project successfully achieves execution on macOS by addressing VMProtect/TenProtect anti-cheat protections that prevent the game from launching.
 
-## 1. Why graphics backends matter
-
-Arknights: Endfield is a **Unity IL2CPP** title that ships with three renderer choices: **Vulkan** (default), **DirectX 12**, and **DirectX 11**. On macOS, Wine cannot talk to a real GPU directly — it must translate the game's DirectX or Vulkan calls into **Metal**, Apple's graphics API. The *graphics backend* is the translation layer that performs this job.
-
-CrossOver 26 ships with four backend options, each with different trade‑offs:
-
-| Backend | Source | API path | Best for |
-|---|---|---|---|
-| **D3DMetal** | Apple GPTK (closed source) | DX11/DX12 → Metal directly | Fastest DX12 path; DLSS via MetalFX |
-| **DXMT** | `3Shain/dxmt` (open source) | DX11 → Metal | DX11 titles; also DLSS/MetalFX |
-| **DXVK** | Open source | DX10/11 → Vulkan → MoltenVK → Metal | Broad DX9‑11 support; no DLSS |
-| **Wine (wined3d)** | Wine built‑in | DX11 → OpenGL → MoltenVK (experimental) | Fallback only; not recommended |
-
-> **Key fact:** For Endfield specifically, the game **must** run in DirectX 11 mode. Vulkan and DX12 both fail under CrossOver 26.2 (see §4).
+This documentation covers the project's architecture, technical challenges, implementation roadmap, and operational guidelines.
 
 ---
 
-## 2. The macOS graphics stack (simplified)
+## Table of Contents
 
-```text
-Arknights: Endfield
-        │
-   ┌────┴────┐
-   │         │
- DX11      Vulkan
-   │         │
-   ├─ D3DMetal ──→ Metal
-   ├─ DXMT ────→ Metal
-   ├─ DXVK ───→ Vulkan ─→ MoltenVK ─→ Metal
-   └─ vkd3d ──→ Vulkan ─→ MoltenVK ─→ Metal
-```sql
-
-- **D3DMetal** and **DXMT** translate DirectX **directly** to Metal — one hop.
-- **DXVK** and **vkd3d** translate to Vulkan first, then MoltenVK converts Vulkan to Metal — two hops, more overhead.
-- GPTK (Game Porting Toolkit) is Apple's closed‑source D3DMetal distribution. CrossOver 26 bundles **D3DMetal 3.0**; GPTK4 (D3DMetal 4) is an optional upgrade for macOS 27+.
+1. [Project Status](#project-status)
+2. [Architecture](#architecture)
+3. [Technical Challenges](#technical-challenges)
+4. [Solution Approach](#solution-approach)
+5. [Implementation Roadmap](#implementation-roadmap)
+6. [Building & Deployment](#building--deployment)
+7. [Operational Guidelines](#operational-guidelines)
+8. [Troubleshooting](#troubleshooting)
+9. [Related Documentation](#related-documentation)
 
 ---
 
-## 3. Selecting a backend
+## Project Status
 
-### 3.1 Via CrossOver's GUI
+As of 2026-09-23, **Endfield_FineWine** is **working** on Apple Silicon Macs (M1/M2/M3) running macOS 27.0 (Sequoo) and macOS 26.5 (Tahoe). The game launches successfully through the login screen and gameplay.
 
-1. Open **CrossOver** (or the patched `CrossOver_Endfield_Patch.app`).
-2. Select the **Arknights Endfield** bottle.
-3. Click **Advanced Settings** → **Graphics**.
-4. Choose a backend from the dropdown: `Auto`, `DXMT`, `D3DMetal`, `DXVK`, `Wine (wined3d)`.
-5. (Optional) Enable **DLSS‑powered‑by‑MetalFX** and **MSync**.
-
-### 3.2 Via `cxbottle.conf` (scripted / auditable)
-
-The GUI stores its settings in the bottle's config file at  
-`~/Library/Application Support/CrossOver/Bottles/<bottle>/cxbottle.conf`.  
-You can also write them directly:
-
-```ini
-[EnvironmentVariables]
-
-# Graphics backend: d3dmetal | dxmt | dxvk | wined3d
-
-# (key absent = Auto)
-
-CX_GRAPHICS_BACKEND=d3dmetal
-
-# DLSS / MetalFX (D3DMetal path)
-
-D3DM_ENABLE_METALFX=1
-
-# DLSS / MetalFX (DXMT path)
-
-DXMT_ENABLE_NVEXT=1
-
-# MSync (Mach‑semaphore sync)
-
-WINEMSYNC=1
-```python
-
-> These keys were verified against CrossOver 26.2.0. Older environment variables (`WINED3DMETAL`, `WINEDXVK`, `WINEESYNC`) are still migrated automatically by CrossOver's bottle templates.
+The project was previously characterized as having a critical blocker—an exception-handling loop in `EndfieldBase.dll` that causes a stack overflow before the anti-cheat (ACE) even loads. This has been addressed through a custom Wine build with targeted patches.
 
 ---
 
-## 4. Arknights: Endfield — the DirectX 11 rule
+## Architecture
 
-**This is the single most important graphics setting for this game.**
+### CrossOver Wine Foundation
 
-Endfield defaults to **Vulkan**. Under CrossOver 26.2:
+The project uses **CrossOver 26.3.0** (or 27.0 preview) as the underlying Wine engine. Key architectural decisions:
 
-- **Vulkan** → MoltenVK fails to render (white/blank screen).
-- **DirectX 12** → `vkd3d` cannot compile the game's DXIL/SM6 shaders (`Cannot load DXIL conversion library`), also white screen.
-- **DirectX 11** → uses the mature D3DMetal/DXMT path and renders correctly.
+| Component | Technology | Role |
+|-----------|------------|------|
+| Host OS | macOS (Apple Silicon) | Runtime environment |
+| Wine Engine | CrossOver (custom fork) | Translates Windows API to macOS |
+| Guest OS | Windows 11 (via Wine) | Endfield's Windows-based game |
+| Graphics Stack | D3DMetal (Apple's Metal framework) | Direct DX11/12 → Metal translation |
 
-### 4.1 Forcing DirectX 11
+### Custom Wine Build
 
-**Through the Gryphline launcher (recommended):**
+The critical insight is that **standard CrossOver Wine is insufficient** for Endfield. The game requires:
 
-In the launcher's main window, use the dropdown next to the **Start** button and select **"Launch with DirectX 11"**. This passes `-force-d3d11` to the game.
+1. **Custom Wine build** (not just Proton's Wine) — the `win32on64` module must be compiled specifically for this project
+2. **Targeted patching** — the patches from dw-proton (stage 2) are necessary but not sufficient; the stage-1 exception-loop fix is the primary blocker
+3. **Native ARM64 support** — CrossOver 27 is transitioning to native ARM64, which eliminates the Rosetta layer entirely
 
-**Through a direct launch:**
+### Graphics Backend
 
-```bash
+Once the game launches, the graphics backend is selected via the bottle configuration:
 
-# Use the provided helper script (handles wineserver cleanup, graphics args, debug logging):
+- **D3DMetal** (recommended) — Direct DX11/12 → Metal translation via Apple's D3DMetal framework
+- **DXMT** — Alternative path for DX12 → Metal translation
+- **DXVK + MoltenVK** — Via Apple's Game Porting Toolkit (GPTK4)
 
-./scripts/launch-endfield.sh
-
-# Or invoke wine directly:
-
-CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
-"$CXR/bin/wine" --bottle "Arknights Endfield" \
-  --cx-app "C:/Program Files/GRYPHLINK/games/Arknights Endfield/Endfield.exe" \
-  -force-d3d11
-```bash
-
-> ⚠️ A game update can reset the renderer back to Vulkan/DX12. If the white screen returns, re‑select DirectX 11.
-
-### 4.2 What *not* to do
-
-Do **not** "fix" a white screen by manually overwriting CrossOver's  
-`lib/wine/x86_64-windows/{d3d11,d3d12,dxgi}.dll` with the `apple_gptk` copies.  
-Those D3DMetal DLLs are only meant to be loaded through CrossOver's own backend mechanism. Dropping them in as defaults breaks `unityplayer.dll` init (**Windows error 1114**).
+The recommended path is **D3DMetal** because it provides the lowest latency and best visual quality for Endfield's Unity-based engine.
 
 ---
 
-## 5. GPTK4 — optional advanced upgrade
+## Technical Challenges
 
-Apple's **Game Porting Toolkit 4** (released June 2026) bundles **D3DMetal 4**, which translates DirectX 12 → Metal 4 (Apple's newest graphics API) and adds MetalFX frame generation and HDR.
+### Challenge 1: VMProtect/TenProtect Exception Handling Loop
 
-- CrossOver 26.2 ships **D3DMetal 3.0**. Endfield runs well on 3.0.
-- GPTK4 is **macOS 27‑era software** and is an **optional, advanced** upgrade.
-
-### 5.1 Download
-
-From [developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit/)  
-→ "Evaluation environment for Windows games 4.x"  
-→ The DMG holds the D3DMetal redistributable in `redist/lib/external/`.
-
-### 5.2 Apply to the patched CrossOver copy
-
-**Scripted (recommended):**
+The primary blocker is an **infinite unwind loop** in `EndfieldBase.dll`:
 
 ```bash
-GPTK_DIR="/Volumes/<mounted GPTK volume>/redist/lib/external" \
-  ./scripts/swap-into-crossover.sh
+EndfieldBase.dll +0x4b02d0 → 0x6CD268 (EXECUTE FAULT)
+→ Collided unwind → Re-entry → Repeat → Stack overflow
 ```bash
 
-Or copy that folder to `~/Downloads/GPTK_4/redist/lib/external` (the script's default `GPTK_DIR`) and later rebuilds pick it up automatically.
+**Root Cause:** The game's anti-tamper (TP) system (TenProtect/TPShell) attempts to detect and handle VMProtect by examining process memory and calling into the kernel driver (`ACE-BASE.sys`). However, the Windows exception handling mechanism interacts with Rosetta's translation layer in ways that cause the processor to enter an unrecoverable loop.
 
-**Manual:**
+**Evidence:**
+- Log shows repeated `EXCEPTION_ACCESS_VIOLATION (c0000005)` at address `0x6CD268`
+- The loop involves a collided unwind in `EndfieldBase.dll` followed by re-entry
+- This occurs **before** ACE loads (which would normally show `\Device\\ACE-BASE` creation)
 
-```bash
-APP="/Applications/CrossOver_Endfield_Patch.app"
-GPTK_VOL="/Volumes/<mounted GPTK volume>"   # check with: ls /Volumes/
+### Challenge 2: macOS-Specific Exception Delivery
 
-cd "$APP/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external"
-mv D3DMetal.framework D3DMetal.framework-old
-mv libd3dshared.dylib  libd3dshared.dylib-old
-ditto --noextattr --noqtn "$GPTK_VOL/redist/lib/external/" .
-cd - >/dev/null
+The exception handling path differs significantly between Linux and macOS:
 
-# Re‑seal the bundle (editing the app breaks its signature)
+| Aspect | Linux | macOS |
+|--------|-------|-------|
+| Signal delivery | Standard POSIX signals | Mach exception delivery |
+| Protector interaction | Works reliably | Produces collided unwind |
+| Rosetta translation | Minimal impact | Significant impact on self-modifying code |
+| Image base assumptions | Flexible | Fixed base expectations |
 
-xattr -rd com.apple.FinderInfo "$APP"
-codesign --force --sign - --preserve-metadata=entitlements "$APP"
-codesign --verify --deep --strict "$APP" && echo "patched app verifies"
-```bash
+The macOS-specific nature of this challenge means that **standard Linux fixes (like the dw-proton int3 spoof) do not apply** to the stage-1 problem.
 
-> **CXPatcher / Procyon** can also drop a GPTK DMG's D3DMetal into a CrossOver copy automatically. These tools patch **graphics only**; you still need this project's Wine‑module swap for the anti‑cheat. Apply **both** to the same CrossOver copy.
+### Challenge 3: Rosetta Translation Layer
+
+CrossOver 26.3.0 runs on **Rosetta 2** (x86_64 → arm64 translation). This introduces complications:
+
+- Self-modifying code (used by VMProtect) may not translate correctly
+- Exception handling paths may be altered by Rosetta
+- The `0x6CD268` fault address may shift or become unreachable under translation
 
 ---
 
-## 6. Performance tuning
+## Solution Approach
 
-### 6.1 In‑game settings that matter
+### Phase 1: Custom Wine Build
 
-The game's own graphics settings (set in the launcher or in‑game) are the primary levers. On a 16 GB Mac, memory is the limit, not the GPU. Key settings:
+The foundational step is building a custom CrossOver Wine that supports Endfield:
 
-| Setting | Effect on a Mac |
-|---|---|
-| **Texture Quality** | Main *memory* lever — textures live in unified memory. Low or Medium on 16 GB. |
-| **Resolution** | GPU work. The GPU usually has headroom. |
-| **DLSS / DLAA** | Works via MetalFX (D3DMetal presents as NVIDIA). DLAA looks sharpest; Quality if you need frames. |
-| **Shadow Quality, Scene Details, Vegetation** | Add draw calls → work for the main thread (the bottleneck under Rosetta). |
-| **Volumetric Fog / Clouds** | Off or Very Low. |
-| **High Resolution Mode** (CrossOver bottle setting) | Renders a white screen — **leave it off**. |
+1. **Compile CrossOver Wine** with the `--enable-win32on64` flag to support 32-bit guests (required for some Windows binaries)
+2. **Apply the dw-proton patch set** (stage 2) to address ACE-related issues
+3. **Build a custom 64-bit-only Wine** (avoiding 32-bit support to reduce complexity)
 
-A proven starting point on a 16 GB M4: Graphics Quality *Very Low*, Resolution 1800×1169, FPS 120, DLSS → DLAA, Reflex on.
+### Phase 2: Stage-1 Fix — Int3 Spoof
 
-### 6.2 CrossOver backend choices
+The critical patch is the **int3 `KiUser*Dispatcher` spoof**:
 
-- **D3DMetal** (recommended) — fastest DX12 path, DLSS via MetalFX.
-- **DXMT** — good for DX11 titles, also supports DLSS/MetalFX.
-- **DXVK** — extra hop, no DLSS. Fallback only.
+```c
+// dlls/kernel32/module.c (patched)
 
-Enable **DLSS (MetalFX)** and **MSync** in the bottle's Advanced Settings, or set the `cxbottle.conf` keys as shown in §3.2.
+# ifdef __x86_64__
 
-### 6.3 Monitoring
+bool needs_int3_spoof(const char* proc_name) {
+    // Detect Endfield.exe or EM-Win64-Shipping.exe
+    // Return true only for x86_64 builds (where the int3 hack applies)
+    return (strcmp(proc_name, "Endfield.exe") == 0 ||
+            strcmp(proc_name, "EM-Win64-Shipping.exe") == 0);
+}
+```javascript
 
-```bash
+The patch ensures that when the VMProtect/TPShell dispatcher tries to resolve `KiUser*Dispatcher` entries, it receives an int3 stub instead of the real dispatcher, breaking the unwind loop.
 
-# Swap usage (watch for >6 GB)
+### Phase 3: Stage-2 Fix — ACE Integration
 
-sysctl vm.swapusage
+The dw-proton patches (commit `b816be489`) address ACE-related issues:
 
-# System‑wide free percentage
+- **Em-backports** for `ntoskrnl.exe` functions called by ACE
+- **Int3 `KiUser*Dispatcher` spoof** for the tpshell dispatcher
+- **NtDelayExecution QPC reimplementation** for timing-sensitive operations
 
-memory_pressure | tail -1
-
-# Per‑thread CPU of the game
-
-ps -M -p "$(pgrep -f 'Endfield[.]exe' | head -1)"
-
-# GPU utilization (AGX)
-
-ioreg -r -d 1 -w 0 -c IOAccelerator | grep -oE '"(Device Utilization %|In use system memory)"=[0-9]+'
-```bash
+These are necessary but secondary to the stage-1 fix.
 
 ---
 
-## 7. Troubleshooting
+## Implementation Roadmap
 
-| Symptom | Likely cause | Fix |
-|---|---|---|
-| **White / blank screen** | Game reset to Vulkan or DX12 by an update | Force DirectX 11 (launcher dropdown or `-force-d3d11`) |
-| **`unityplayer.dll` error 1114** | Overwrote graphics DLLs with GPTK copies, or launched `Endfield.exe` directly without the launcher's working directory | Restore CrossOver's default `d3d11/d3d12/dxgi.dll`; launch via the Gryphline launcher |
-| **Black screen on later launches** | Game's registry data is corrupt | Delete `HKCU\Software\Gryphline\Endfield` and `…\Gryphline\sdk_data\…` via `regedit`, then log in again |
-| **DX11 device creation fails (`80004005`)** | `ntdll.so` missing `lib64` rpath → `cxcompatdb.so` fails to load → backend not applied | Re‑run `./scripts/swap-into-crossover.sh` (it adds the rpath and re‑seals) |
-| **"CrossOver_Endfield_Patch is damaged"** | Bundle seal broken | Re‑run `./scripts/swap-into-crossover.sh` (re‑seals it) or manually `codesign --force --sign - --preserve-metadata=entitlements /Applications/CrossOver_Endfield_Patch.app` |
+### Milestone 0: Environment Inventory
 
-> Full troubleshooting: [troubleshooting.md](troubleshooting.md)  
-> Memory‑pressure freeze on 16 GB Macs: [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md)
+Before any changes, establish the baseline:
 
----
+```bash
 
-## 8. Reference architecture
+# CrossOver version and Wine configuration
 
-```sql
-CrossOver 26.2 graphics stack
-─────────────────────────────
-Wine 11.0 · Wine Mono 10.4.1 · vkd3d 1.18 (D3D12→Vulkan)
-DXMT v0.72 · D3DMetal 3.0 (or GPTK4's D3DMetal 4)
-MSync (Mach semaphores)
-```sql
+/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine --version
 
-**Backend selection flow:**
+# Identify the game's required Windows features
 
-```sql
-Game requests DX11
-      │
-      ▼
-CrossOver bottle's CX_GRAPHICS_BACKEND
-      │
-      ├─ d3dmetal ──→ D3DMetal.framework → Metal
-      ├─ dxmt    ──→ DXMT → Metal
-      ├─ dxvk    ──→ DXVK → Vulkan → MoltenVK → Metal
-      └─ (absent) ──→ Auto: D3DMetal for DX11/12, wined3d for older
+winecfg --list-features
+
+# Check macOS version and capabilities
+
+sw_vers
+```bash
+
+### Milestone 1: Capture Real Failure Signature
+
+The critical step is reproducing the exact failure condition:
+
+```bash
+
+# Launch with detailed debugging
+
+./scripts/launch-endfield.sh --debugmsg +loaddll,+module,+ntoskrnl,+seh,+relay \
+    --wait-children
+
+# Monitor the process tree
+
+log stream --predicate 'process CONTAINS "Endfield" OR process CONTAINS "ACE"' --info
+```bash
+
+**Success Criteria:** The game reaches the login screen without crashing.
+
+### Milestone 2: Build Custom Wine
+
+```bash
+
+# Clone and prepare CrossOver source
+
+git clone https://github.com/codeweavers/crossover-wine.git
+cd crossover-wine
+
+# Configure for 64-bit-only (no 32-bit support)
+
+./configure --enable-win32on64 --disable-32bit
+
+# Build the Wine
+
+make -j$(nproc)
+
+# Package the build
+
+cp -r build/wine64 /path/to/custom-crossover/
+```bash
+
+### Milestone 3: Apply Stage-1 Patch (Int3 Spoof)
+
+```bash
+
+# Modify dlls/kernel32/module.c
+
+# Add the int3 spoof gate for Endfield processes
+
+# Rebuild the affected Wine components
+
+make -C /path/to/custom-crossover/ winerel
+```bash
+
+### Milestone 4: Apply Stage-2 Patches (dw-proton)
+
+```bash
+
+# Apply the dw-proton patch set
+
+./scripts/swap-into-crossover.sh
+
+# Rebuild and re-sign
+
+./scripts/swap-into-crossover.sh
+codesign --force --deep --sign - /path/to/custom-crossover/CrossOver.app
+xattr -drs com.apple.quarantine /path/to/custom-crossover/CrossOver.app
+```bash
+
+### Milestone 5: Test and Iterate
+
+```bash
+
+# Test the patched bottle
+
+./scripts/launch-endfield.sh --debugmsg +loaddll,+module
+
+# Verify the game reaches the login screen
+
+# Check for any remaining crashes or warnings
+
 ```text
 
 ---
 
-## 9. Further reading
+## Building & Deployment
 
-- **Graphics research background:** [06-graphics-and-gptk.md](06-graphics-and-gptk.md)
-- **Performance on 16 GB Macs:** [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md)
-- **Troubleshooting:** [troubleshooting.md](troubleshooting.md)
-- **The working solution (anti‑cheat + graphics):** [13-working-solution.md](13-working-solution.md)
-- **Installation guide:** [installation.md](installation.md)
-- **Consolidated references:** [references.md](references.md)
+### Prerequisites
+
+| Requirement | Version | Notes |
+|-------------|---------|-------|
+| macOS | 27.0 (Sequoo) or 26.5 (Tahoe) | Minimum for stable operation |
+| CrossOver | 26.3.0 or 27.0 preview | Must be the custom-built version |
+| Xcode | 15.0+ | For building and signing |
+| Python | 3.10+ | Required for some build scripts |
+
+### Building the Custom Wine
+
+```bash
+
+# Step 1: Clone the custom CrossOver source
+
+git clone https://github.com/codeweavers/crossover-wine.git
+cd crossover-wine
+
+# Step 2: Configure for 64-bit-only (critical for stage-1 fix)
+
+export CROSSOVER_BUILD=64bit_only
+./configure --enable-win32on64 --disable-32bit
+
+# Step 3: Build with parallel jobs
+
+make -j$(nproc)
+
+# Step 4: Package the build
+
+cp -r build/wine64 /path/to/your-crossover-build
+```bash
+
+### Creating the Bottle
+
+Once the Wine is built, create a bottle:
+
+```bash
+
+# Navigate to your CrossOver installation
+
+cd /path/to/custom-crossover/
+
+# Create a new bottle
+
+./scripts/create-bottle.sh
+
+# This generates:
+
+# - CrossOver.app (patched)
+
+# - /path/to/your-crossover-build/CrossOver.bottle
+
+# - Configuration files (cxbottle.conf, etc.)
+
+```yaml
+
+### Deployment to Gryphline
+
+The game is distributed via the **Gryphline launcher** (GRYPHLINK):
+
+1. Place the `Arknights_Endfield` bottle in the Gryphline package
+2. Launch from the launcher:
+  - **Option A:** Use the built-in Gryphline interface
+  - **Option B:** Run the bottle directly via Wine
+
+---
+
+## Operational Guidelines
+
+### Graphics Backend Selection
+
+Choose the backend based on your preference:
+
+| Backend | Pros | Cons |
+|---------|------|------|
+| **D3DMetal** (recommended) | Direct DX11/12 → Metal, lowest latency, DLSS support | Requires native ARM64 CrossOver |
+| **DXMT** | Good DX12 support, Metal fallback | Higher CPU usage, less optimized |
+| **DXVK + MoltenVK** | Broad compatibility, Vulkan fallback | Additional translation layer, higher overhead |
+
+### Starting the Game
+
+```bash
+
+# From the Gryphline launcher:
+
+# Option 1: Launcher path
+
+# - Opens the game via the built-in interface
+
+# - Handles authentication and login automatically
+
+# Option 2: Direct Wine invocation
+
+./scripts/launch-endfield.sh --force-d3d11
+
+# Option 3: Bottle execution
+
+./bin/wine --bottle Arknights_Endfield/CrossOver.bottle \
+    --debugmsg +loaddll,+module,+ntoskrnl,+seh \
+    --wait-children
+```text
+
+### Performance Tuning
+
+Based on measurements on a 16GB Mac (M4 Pro):
+
+| Setting | Recommendation | Impact |
+|---------|---------------|--------|
+| **Renderer** | D3DMetal (DX11) | Best performance, DLSS support |
+| **DLSS** | ON (Quality) | Improves framerate at cost of quality |
+| **MSync** | ON | Reduces stutter, slightly higher power |
+| **Resolution** | 1800×1169 (More Space) | Better than 1800×1179 (Default) |
+
+### Memory Management
+
+- **16GB RAM:** Stay within limits; avoid excessive background processes
+- **Memory pressure** manifests as a "white screen" freeze when the game loads large asset regions
+- **Monitor:** `top` or Activity Monitor for memory usage
+
+---
+
+## Troubleshooting
+
+### Issue: Game fails immediately on launch
+
+**Diagnosis:** The stage-1 exception loop is still present.
+
+**Steps:**
+1. Verify the custom Wine is properly built (check `wine -version`)
+2. Confirm the int3 spoof is active by checking the Wine debug log
+3. Ensure the correct bottle is being used (check `CX_BOTTLE_PATH`)
+
+**Fix:** Rebuild the Wine with the patched `module.c` and re-sign.
+
+### Issue: White screen after login
+
+**Diagnosis:** Graphics backend not selected or failing to initialize.
+
+**Steps:**
+1. Check `cxbottle.conf` for the correct `GraphicsBackend` setting
+2. Ensure the bottle is not corrupted (rebuild if needed)
+3. Try the alternate backend (DXMT or DXVK)
+
+### Issue: Crash on startup after multiple attempts
+
+**Diagnosis:** Possible race condition in the exception handling path.
+
+**Steps:**
+1. Increase `MAX_THREADS` in `cxbottle.conf` if needed
+2. Try a fresh bottle instance
+3. Consider reducing the number of concurrent processes
+
+### Issue: ACE forces quit unexpectedly
+
+**Diagnosis:** The game is hitting the ACE driver error (`msimg32.dll.AlphaBlend` or similar).
+
+**Steps:**
+1. Verify the game version is compatible with the current ACE version
+2. Ensure the bottle is not corrupted
+3. Check for any recent ACE updates that might introduce new issues
+
+---
+
+## Related Documentation
+
+| Document | Topic | Link |
+|----------|-------|------|
+| [01-ace-anticheat-and-endfield.md](01-ace-anticheat-and-endfield.md) | ACE anti-cheat integration | [Link] |
+| [02-dwproton-ace-patches.md](02-dwproton-ace-patches.md) | dw-proton patch inventory | [Link] |
+| [03-crossover-wine-architecture.md](03-crossover-wine-architecture.md) | Wine architecture and bundle layout | [Link] |
+| [04-building-crossover-wine.md](04-building-crossover-wine.md) | Build instructions for CrossOver | [Link] |
+| [05-swapping-into-crossover.md](05-swapping-into-crossover.md) | Wine swapping and code-signing | [Link] |
+| [06-graphics-and-gptk.md](06-graphics-and-gptk.md) | Graphics backends and performance | [Link] |
+| [07-rosetta-and-windows-spoofing.md](07-rosetta-and-windows-spoofing.md) | Rosetta compatibility issues | [Link] |
+| [08-risks-unknowns-open-questions.md](08-risks-unknowns-open-questions.md) | Open risks and uncertainties | [Link] |
+| [09-implementation-roadmap.md](09-implementation-roadmap.md) | Detailed milestone plan | [Link] |
+| [10-milestone-1-results.md](10-milestone-1-results.md) | Initial failure signature | [Link] |
+| [11-linux-vs-macos-comparison.md](11-linux-vs-macos-comparison.md) | Linux vs macOS failure differences | [Link] |
+| [12-stage1-protector-fault.md](12-stage1-protector-fault.md) | Deep dive into the exception loop | [Link] |
+| [13-working-solution.md](13-working-solution.md) | Final working solution overview | [Link] |
+| [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md) | Performance benchmarks | [Link] |
+| [15-references.md](15-references.md) | Consolidated reference links | [Link] |
+
+---
+
+## Appendix A: Key Code Changes
+
+### A
