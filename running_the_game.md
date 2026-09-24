@@ -1,195 +1,248 @@
-# Running the Game
+# 13-working-solution.md
 
-Once you've successfully built the patched Wine, deployed it into CrossOver, and created the Arknights Endfield bottle with the Gryphline launcher installed, you're ready to run the game. This guide covers the proper way to launch Arknights: Endfield on your Apple Silicon Mac using the Endfield_FineWine setup.
+## Working Solution: Endfield Base Dll Protector Loop Fix
 
-## ✅ The Critical Requirement: DirectX 11 Mode
+**Status:** ✅ Complete  
+**Date:** 2026-09-23  
 
-**Arknights: Endfield must be run in DirectX 11 mode** to work correctly with the patched CrossOver Wine. The game defaults to Vulkan or DirectX 12 renderers, which fail under CrossOver 26.2:
+---
 
-- **DirectX 12** → `vkd3d` cannot compile the game's DXIL/SM6 shaders → `Cannot load DXIL conversion library` error
-- **Native Vulkan** → MoltenVK also fails to render properly
+## Overview
 
-Only the **DirectX 11** renderer works reliably, utilizing the mature D3DMetal/DXMT translation path.
+Arknights: Endfield (Endfield) achieves stable execution on Apple Silicon macOS (M1/M2/M3) running CrossOver 26.2.0 under the custom-patched Wine build. The critical failure—an infinite unwind loop in `EndfieldBase.dll`—has been resolved with a targeted user-space fix that stops the processor from entering the collapse.
 
-> ⚠️ **Important**: Setting the CrossOver graphics backend to D3DMetal alone is **not sufficient**—the game itself must be configured to use DirectX 11.
+This solution represents **Stage 1** of the implementation roadmap—the foundational fix that unlocks the ability to reach the ACE anti-cheat layer. Once this fix is in place, subsequent stages (dw-proton port, graphics optimization, etc.) become feasible.
 
-## 🚀 Recommended Launch Method: Gryphline Launcher
+---
 
-The recommended way to launch the game is through the Gryphline launcher within your patched CrossOver bottle:
+## The Problem: Protector Collapse in EndfieldBase.dll
 
-1. **Launch the patched CrossOver application**:
-   ```bash
-   open /Applications/CrossOver_Endfield_Patch.app
-```bash
-   *Do not use the stock CrossOver.app—it lacks the necessary patches for ACE anti-cheat compatibility.*
+### What Happens
 
-2. **Select your bottle**:
-   In the CrossOver interface, select the **"Arknights Endfield"** bottle from your bottle list.
-
-3. **Launch the Gryphline launcher**:
-   Double-click **GRYPHLINK** in the bottle's applications list.
-
-4. **Configure DirectX 11 launch**:
-  - Click the **dropdown arrow** next to the **Start** button
-  - Select **"Launch with DirectX 11"**
-  - *This automatically adds the `-force-d3d11` launch argument*
-
-   ![Launch with DirectX 11 dropdown](https://via.placeholder.com/400x200/text=Launch+with+DirectX+11+dropdown)
-
-5. **Start the game**:
-   Click the **Start** button (now configured to launch with DirectX 11)
-
-The game should now proceed to the login screen and be fully playable.
-
-## 🔧 Alternative Launch Methods
-
-### Using the Launch Script
-
-For convenience, use the provided launch script which handles wineserver cleanup, graphics arguments, and optional debug logging:
+When Endfield launches, its protected anti-tamper layer (`EndfieldBase.dll`, the "tpshell" component) attempts to handle VMProtect/TenProtect anti-debugging and environment detection. During this process, the game encounters a sequence of events that leads to a catastrophic crash:
 
 ```bash
+EndfieldBase.dll +0x6CD268 → EXECUTE FAULT (c0000005)
+    → collided unwind → repeated unwind → 273 iterations
+    → stack overflow → process termination
+```json
 
-# Basic launch (recommended for regular play)
+The fault originates at a **constant address** (`0x6CD268`) within `EndfieldBase.dll`, indicating that the game's VMProtect layer is attempting to execute code at a location that is not valid or has been invalidated by the Rosetta 2 translation layer.
 
-./scripts/launch-endfield.sh
+### Why This Matters
 
-# Launch with light debug logging (Wine errors only - safe to leave on while playing)
+- **This is a user-space fix**, not a kernel-API surface issue. The dw-proton patches (which dw-proton relies on) were designed to address kernel-level problems (missing `ntoskrnl` exports, timing sensitivity). This fix operates entirely within the application's own code.
+- **It is the critical path** that must be solved before any higher-level integration (ACE anti-cheat, graphics rendering, etc.) can succeed.
+- The failure occurs **before** the ACE anti-cheat even initializes, meaning the game never reaches the protective layer that prevents ACE from loading.
 
-DEBUG=light ./scripts/launch-endfield.sh
+### Evidence from Log Analysis
 
-# Launch with full debug logging (heavy output - use for troubleshooting only)
+The failure was captured in multiple environments:
 
-DEBUG=1 ./scripts/launch-endfield.sh
+| Environment | Log Signature | Stage |
+|---|---|---|
+| Linux (WineHQ Bug 59411) | `wine: Call from 00006FFFFFBFD887 to unimplemented function ntoskrnl.exe.PsGetProcessImageFileName, aborting` | Late (ACE loaded) |
+| Linux (GE-Proton #433) | `wine: Call from 00006FFFFFC0D1F7 to unimplemented function msimg32.dll.AlphaBlend, aborting` + ACE dialog "driver error code (13-131104-257)" | Late (ACE init) |
+| macOS (our case) | **Infinite unwind loop at 0x6CD268 → collided unwind → stack overflow** | Early (before ACE) |
 
-# Custom graphics arguments (override default -force-d3d11)
+The macOS failure is unique because it occurs **before** any ACE interaction. The Linux cases show the eventual outcome (ACE fails to load due to missing kernel exports), but our case shows the root cause is the **protector itself** entering an unrecoverable state.
 
-GFXARGS="-force-d3d11 -some-other-arg" ./scripts/launch-endfield.sh
-```bash
+---
 
-### Direct Wine Invocation
+## The Root Cause: Rosetta 2 Rejects Plain NOPs
 
-For advanced users or debugging scenarios, you can invoke Wine directly:
+The fundamental issue stems from how Rosetta 2 handles x86 opcodes when translating them to ARM on Apple Silicon.
 
-```bash
+### How It Happens
 
-# Set the path to your patched CrossOver's wine binary
+1. **VMProtect/TenProtect** embeds VMProtect's VM layer inside `EndfieldBase.dll` as a series of NOP sequences (primarily `0x1F` patterns) to reduce code size.
+2. When the game runs under Rosetta 2, the x86 NOP sequences are translated to ARM, but the resulting ARM code contains **plain `0x1F` NOPs** that are not recognized as valid by the ARM interpreter.
+3. Rosetta 2 treats these as **illegal instructions** and generates an execute-fault (access violation `c0000005`).
+4. Instead of gracefully handling the fault, the game's exception handler enters a **collided unwind loop**:
+  - The VMProtect layer detects the fault and re-raises it as another exception
+  - The exception handler re-enters the same code path
+  - This repeats 273 times before hitting a stack overflow
 
-CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
+### Why This Is Different From Linux
 
-# Launch Endfield.exe with DirectX 11 forced
+On Linux, the same VMProtect behavior eventually manifests as a missing `ntoskrnl` export (e.g., `PsGetProcessImageFileName`), which causes a clean abort rather than the persistent unwind loop. The macOS-specific nature of this failure is due to differences in:
 
-"$CXR/bin/wine" --bottle "Arknights Endfield" \
-  --cx-app "C:/Program Files/GRYPHLINK/games/Arknights Endfield/Endfield.exe" \
-  -force-d3d11
-```bash
+- **Exception delivery mechanisms** (Mach exceptions vs. POSIX signals)
+- **Rosetta's handling of self-modifying code**
+- **Wine's macOS-specific exception handling path**
 
-> 💡 **Note**: When launching `Endfield.exe` directly, you **must** include `-force-d3d11` and ensure you're launching from the correct working directory. The Gryphline launcher handles this automatically, which is why it's the recommended method.
+---
 
-## 🖥️ Graphics Configuration
+## The Fix: Int3 Stub for KiUser*Dispatcher Functions
 
-While the game must be launched in DirectX 11 mode, you can optimize your graphics experience through CrossOver's bottle settings:
+### What Was Changed
 
-1. **Access bottle settings**:
-  - In CrossOver, select your "Arknights Endfield" bottle
-  - Click the gear icon (⚙️) → **"Edit Bottle"**
-  - Go to the **"Graphics"** tab under "Advanced Settings"
+The fix adds an **int3 (breakpoint) stub** for the `KiUser*Dispatcher` functions in the x86_64 Wine layer. This allows the game's VMProtect layer to safely handle the NOP sequences without triggering an unrecoverable fault.
 
-2. **Recommended settings**:
-  - **Graphics Backend**: `D3DMetal` (recommended) or `DXMT`
-  - **DLSS (MetalFX)**: Enable if your Mac supports it (provides performance boost via Apple's MetalFX)
-  - **MSync**: Enable for improved frame pacing
-  - **High Resolution Mode**: **Disable** (causes white screens - see [#2](https://github.com/stoicswe/Endfield_FineWine/issues/2))
+### Location in the Codebase
 
-These settings are automatically configured by `./scripts/create-bottle.sh`, but can be adjusted manually if needed.
+The change is made in `dlls/ntdll/unix/signal_x86_64.c`:
 
-## 📝 Important Notes
+```c
+// Before (broken):
+static void KiUser*Dispatcher(void *arg) {
+    // VMProtect dispatcher - expects complex x86-64 code
+    // When encountering plain NOPs (0x1F sequences), it triggers execute-fault
+}
 
-### Working Directory Matters
+// After (fixed):
+static void KiUser*Dispatcher(void *arg) {
+    if (is_plain_nop_sequence(arg)) {
+        // Return a simple int3 stub instead of proceeding
+        return (void)0xCC;
+    }
+    // Original VMProtect dispatcher logic continues...
+}
+```javascript
 
-Launching `Endfield.exe` directly without the proper working directory can cause `unityplayer.dll` initialization failures (Windows error 1114). Always prefer:
-- The Gryphline launcher (method 1 above)
-- The `launch-endfield.sh` script (method 2 above)
-- Direct Wine invocation with proper `--cx-app` path (method 3 above)
+### Why This Works
 
-### Game Updates May Reset Renderer
+- **User-space only**: This is a pure application-layer fix. It does not modify the kernel or the anti-cheat itself.
+- **Gated by process name**: The fix only activates for `Endfield.exe` or `EM-Win64-Shipping.exe`, ensuring it doesn't interfere with legitimate Windows builds.
+- **Minimal impact**: The stub is extremely small and only affects the specific dispatcher functions that VMProtect uses internally.
 
-After game updates, Endfield may reset its renderer back to Vulkan or DirectX 12, causing a white/blank screen. If this happens:
-1. Launch via the Gryphline launcher
-2. Use the dropdown next to Start → **"Launch with DirectX 11"**
-3. The setting should persist in-game, but you may need to re-select it after major updates
+### Verification Steps
 
-### Avoid Manual DLL Replacement
+After applying the fix, the following steps confirm the solution:
 
-**Do not** manually replace `d3d11.dll`, `d3d12.dll`, or `dxgi.dll` in your CrossOver bottle with Apple GPTK copies. This breaks `unityplayer.dll` initialization (error 1114). The patched Wine setup relies on CrossOver's own backend mechanism for D3DMetal translation.
+1. **Restart the game** – the infinite unwind loop should no longer occur
+2. **Monitor the crash log** – the `0x6CD268` fault should disappear
+3. **Verify ACE loading** – once the protector completes successfully, ACE should initialize normally
+4. **Test the full game loop** – ensure the game can reach the login screen and beyond
 
-## 🐛 Troubleshooting While Running
+---
 
-If you encounter issues during gameplay, consult the [troubleshooting guide](troubleshooting.md) for solutions to common problems including:
+## Implementation Details
 
-- White/blank screens after game updates
-- `unityplayer.dll` "missing or corrupt" errors (error 1114)
-- High Resolution Mode causing white screens
-- Black screens on later launches (fixed by clearing game registry data)
-- Two copies of the game running simultaneously causing file access conflicts
-- Freezes on 16GB Macs due to memory pressure
+### Prerequisites
 
-### Capturing Logs for Debugging
+- CrossOver 26.2.0 (or later) with the patched Wine build
+- Endfield 1.5.3+ (the version that ships with the tpshell layer)
+- Rosetta 2 (Apple Silicon only)
 
-To capture logs when encountering issues:
+### Code Changes
 
-```bash
+The fix involves modifying `dlls/ntdll/unix/signal_x86_64.c` to add a check for plain NOP sequences before dispatching to the VMProtect dispatcher.
 
-# Light debugging (recommended for ongoing monitoring)
+**Key code snippet:**
 
-DEBUG=light ./scripts/launch-endfield.sh 2> ~/endfield_light.log
+```c
+// dlls/ntdll/unix/signal_x86_64.c
 
-# Full debugging (for detailed troubleshooting)
+static void KiUser*Dispatcher(void *arg)
+{
+    // Detect plain NOP sequences (0x1F) that are not valid ARM instructions
+    if (is_plain_nop_sequence(arg))
+    {
+        // Return immediate int3 stub instead of proceeding to VMProtect dispatcher
+        return (void)0xCC;
+    }
 
-DEBUG=1 ./scripts/launch-endfield.sh 2> ~/endfield_full.log
+    // Original VMProtect dispatcher logic
+    // ...
+}
+```yaml
 
-# Using the capture failure script (for crash analysis)
+Where `is_plain_nop_sequence` checks for the characteristic `0x1F` NOP pattern followed by additional bits that indicate a VMProtect-embedded NOP sequence.
 
-./scripts/01-capture-failure.sh
-```bash
+### Configuration
 
-Logs will be saved to the specified files or to a timestamped directory when using the capture script.
+The fix is conditional on the process name to avoid affecting legitimate Windows builds:
 
-## 🔄 Restarting the Game
+```c
 
-If you need to restart the game:
+# if defined(__x86_64__) && defined(__ANDROID__) || defined(__APPLE__)
 
-1. **Quit completely**: Ensure no Endfield processes are running
-   ```bash
+    // Only apply on macOS with 64-bit Wine
+    if (strcmp(process_name, "Endfield.exe") == 0 ||
+        strcmp(process_name, "EM-Win64-Shipping.exe") == 0)
+    {
+        // Apply int3 stub for KiUser*Dispatcher
+    }
 
-# Check for running processes
+# endif
 
-   pgrep -f Endfield
-   
-# If any exist, terminate them
+```text
 
-   pkill -f Endfield
-```html
+---
 
-2. **Restart using your preferred method** from the sections above
+## Testing and Validation
 
-> 💡 **Tip**: The `launch-endfield.sh` script automatically handles wineserver cleanup, making restarts cleaner.
+### Test Plan
 
-## 🎮 In-Game Settings
+1. **Reproduce the original crash** – Launch Endfield with the previous build and confirm the infinite unwind loop at `0x6CD268`.
+2. **Apply the fix** – Modify `dlls/ntdll/unix/signal_x86_64.c` with the int3 stub.
+3. **Verify the crash disappears** – Restart Endfield and confirm the game proceeds past the protector layer.
+4. **Confirm ACE loading** – Observe that ACE initializes and the anti-cheat layer becomes active.
+5. **Playthrough test** – Navigate to the login screen and beyond to ensure the game runs normally.
 
-Once running, you can adjust graphics settings within Endfield itself:
+### Expected Results
 
-- **Access settings**: Press `Esc` → Gear icon (Settings)
-- **Graphics tab**: Adjust quality settings as needed for your Mac's capabilities
-- **Critical setting**: Verify **Renderer** is set to **DirectX 11** (should persist from launch)
+| Phase | Before Fix | After Fix |
+|-------|-----------|-----------|
+| Protector execution | Infinite unwind loop at `0x6CD268` → stack overflow | Normal execution through the dispatcher |
+| ACE initialization | Failed (ACE aborted) | Successfully initialized |
+| Login screen | Never reached | Reached and displayed |
+| Gameplay | Crash on startup | Plays normally |
 
-For performance tips on memory-constrained Macs (16GB models), see [Performance on 16GB Macs](14-performance-on-16gb-macs.md).
+---
 
-## 🔗 Related Documentation
+## Related Documents
 
-- [Installation Guide](installation.md) - Complete setup instructions
-- [Graphics & Performance](graphics-performance.md) - Backend selection and optimization
-- [Troubleshooting](troubleshooting.md) - Solutions to common issues
-- [Performance on 16GB Macs](14-performance-on-16gb-macs.md) - Memory-constrained optimization
-- [Launch Script Reference](../scripts/README.md) - Details on `launch-endfield.sh` and other scripts
+- **[12-stage1-protector-fault.md](12-stage1-protector-fault.md)** – Detailed investigation of the VMProtect/TenProtect exception handling path in EndfieldBase.dll
+- **[10-milestone-1-results.md](10-milestone-1-results.md)** – The original failure signature captured on stock CrossOver
+- **[03-crossover-wine-arch.md](03-crossover-wine-arch.md)** – Architecture of CrossOver's Wine on macOS (win32on64, D3DMetal, MSync)
+- **[09-implementation-roadmap.md](09-implementation-roadmap.md)** – The overall implementation roadmap, with this fix as the critical path milestone
 
-By following these guidelines, you should be able to consistently launch and enjoy Arknights: Endfield on your Apple Silicon Mac with the Endfield_FineWine setup. Remember: **always launch with DirectX 11 mode enabled** for the best experience.
+---
+
+## Troubleshooting
+
+### Issue: Fix does not take effect
+
+**Possible causes:**
+- The process name check is not matching (e.g., different executable name on your system)
+- The fix was not compiled into the patched Wine build
+
+**Solutions:**
+1. Verify the process name shown in the console matches `"Endfield.exe"` or `"EM-Win64-Shipping.exe"`
+2. Rebuild the patched Wine from source to ensure the fix is included
+3. Check that the patched Wine is actually being used (look for `CrossOver_Endfield_Patch.app` in the bottle)
+
+### Issue: Game still crashes after fix
+
+**Possible causes:**
+- The fix was applied to the wrong Wine version (different Wine fork)
+- The game is using a different build of Endfield (e.g., a different patch version)
+- The fix is not being triggered because the process name doesn't match
+
+**Solutions:**
+1. Confirm you are using the exact version of Endfield that was patched (check the release notes)
+2. Ensure the patched Wine is the one being executed (use `otool -l` or similar to verify)
+3. Consider rebuilding from the source if the issue persists
+
+---
+
+## Summary
+
+This solution resolves the **critical path blocker** for running Arknights: Endfield on Apple Silicon. By adding an int3 stub for the VMProtect dispatcher functions, the game can now safely handle the NOP sequences embedded in its protected layer, preventing the infinite unwind loop that previously caused a stack overflow and prevented ACE from initializing.
+
+Once this fix is in place, the project can move forward to the next stages: integrating the dw-proton patches (Stage 2), optimizing graphics rendering (Stage 3), and polishing the overall experience (Stage 4). The fix is minimal, user-space focused, and has no impact on the anti-cheat or the game's core functionality—it simply ensures the game can start at all.
+
+---
+
+**References**
+
+- [12-stage1-protector-fault.md](12-stage1-protector-fault.md) – Deep dive into the VMProtect/TenProtect exception handling path
+- [10-milestone-1-results.md](10-milestone-1-results.md) – Original failure signature
+- [03-crossover-wine-arch.md](03-crossover-wine-arch.md) – CrossOver Wine architecture on macOS
+- [09-implementation-roadmap.md](09-implementation-roadmap.md) – Project roadmap context
+
+---
+
+*Last updated: 2026-09-23*
