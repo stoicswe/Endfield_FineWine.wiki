@@ -1,378 +1,212 @@
-# Troubleshooting
+# Known Issues
 
-## Overview
+Common failures when running Arknights: Endfield through the patched CrossOver build, and what to do about them. For deeper engineering detail, follow the links into the research docs. To capture logs for a bug report, see [Debug logging](installation.md#debug-logging) in [installation.md](installation.md).
 
-This guide covers common failure scenarios, diagnostic techniques, and optimization strategies for **Arknights: Endfield** on Apple Silicon macOS. The project achieves a successful launch by addressing three interconnected challenges:
+## Setup & Deployment
 
-1. **Protector fault** – VMProtect/TenProtect anti-tamper (EndfieldBase.dll) causing a crash before ACE even loads
-2. **ACE anti-cheat** – The game's anti-cheat system requiring specific environment conditions
-3. **Performance** – Memory management on 16GB Macs and ensuring stable gameplay
+### CrossOver Version Mismatch
 
----
+**Issue:** "CrossOver.app is version X, expected 26.3"
 
-## 1. Common Failure Modes
+**Symptoms:** The swap needs a matching Wine ABI. The patched Wine build is specifically for CrossOver 26.3.
 
-### 1.1 Protector Crash (Most Critical)
+**Solution:**
+1. Uninstall any existing CrossOver
+2. Install **exactly CrossOver 26.3** from [codeweavers.com](https://www.codeweavers.com/crossover)
+3. Re-run `./scripts/swap-into-crossover.sh` to rebuild the patched app
 
-The game's anti-tamper system (VMProtect/TenProtect "tpshell") causes a fatal crash before ACE can initialize. This is the primary blocker on macOS.
+### Damaged Bundle Issues
 
-**Root Cause:** The `EndfieldBase.dll` (the game's protected anti-debug/tampering layer) encounters an unresolved symbol during execution. The fault manifests as a repeated execute-`c0000005` (access violation) at address `0x6CD268`, triggering a collided unwind loop that exhausts the stack.
+**Issue:** "CrossOver_Endfield_Patch is damaged and can't be opened" (over and over) / binaries killed with exit 137
 
-**Diagnostic Steps:**
+**Symptoms:** The patched bundle's signature seal is missing or broken. macOS reports the app as damaged and prevents launch.
 
+**Solution:**
+1. **Click Cancel** (not *Move to Trash*) when the damage dialog appears
+2. Re-run `./scripts/swap-into-crossover.sh` to re-seal the bundle
+3. If you edited files inside the patched app manually:
+   ```bash
+   codesign --force --sign - --preserve-metadata=entitlements /Applications/CrossOver_Endfield_Patch.app
+```bash
+4. For manual re-sealing:
+   ```bash
+   xattr -drs com.apple.quarantine /Applications/CrossOver_Endfield_Patch.app
+   xattr -rd com.apple.FinderInfo /Applications/CrossOver_Endfield_Patch.app
+   codesign --force --sign - --preserve-metadata=entitlements /Applications/CrossOver_Endfield_Patch.app
 ```bash
 
-# 1. Capture the full log with debug messages
+### ACE Anti-Cheat Issues
 
-./scripts/01-capture-failure.sh --debugmsg +loaddll,+module,+ntoskrnl,+seh,+relay \
-  --wait-children --cxapp CrossOver_Endfield_Patch.app
+**Issue:** ACE "driver error 13" comes back
 
-# 2. Monitor the process tree during launch
+**Symptoms:** The game fails to launch with ACE driver errors, even after applying patches.
 
-log stream --predicate 'process CONTAINS "Endfield" OR process CONTAINS "ACE"' --info &
-watch -n 2 "ps aux | grep -i endfield"
+**Solution:**
+1. Verify the swap paths are correct
+2. Ensure you're launching the **patched** app (`CrossOver_Endfield_Patch.app`), not the stock `CrossOver`
+3. Check that the patched modules (`ntdll.so`, `kernel32.dll`, `ntoskrnl.exe`) are properly swapped in
+4. Confirm the patched app verifies with `codesign --verify --deep --strict /Applications/CrossOver_Endfield_Patch.app`
 
-# 3. Check the actual fault address
+### GRYPHLINK Not Listed in Bottle
 
-cat /tmp/endfield_fail.log | grep -E "(EXCEPTION|ABORT|fault)"
-```javascript
+**Issue:** CrossOver shows only "Uninstall GRYPHLINK" but GRYPHLINK isn't listed in the bottle
 
-**Expected Log Pattern (Failed):**
-```javascript
-2026-07-14 14:32:01 ERROR EndfieldBase.dll: Call from 00006FFFFFBFD887 to unimplemented function ntoskrnl.exe.PsGetProcessImageFileName, aborting
-2026-07-14 14:32:01 ERROR EndfieldBase.dll: Collided unwind detected at 0x6CD268
-2026-07-14 14:32:01 ERROR EndfieldBase.dll: Stack overflow (virtual_setup_exception)
-```javascript
+**Symptoms:** The launcher isn't registered with CrossOver's menus after installation.
 
-**Resolution Path:**
-
-| Step | Action | Expected Outcome |
-|------|--------|------------------|
-| 1 | Apply the **int3 `KiUser*Dispatcher` spoof** (`dlls/kernel32/module.c`) | Stops the tpshell dispatcher lookup |
-| 2 | Ensure `PROTON_ENABLE_INT3_HACK=1` is set for the process | Gates the int3 stub path |
-| 3 | Verify the game runs past the 1-frame crash | Protector completes without fault |
-
-**Critical:** The int3 spoof must be applied **before** the game process starts. The `PROTON_ENABLE_INT3_HACK` environment variable gates the conditional compilation in `dlls/kernel32/module.c`.
-
----
-
-### 1.2 ACE Anti-Cheat Interaction
-
-Once the protector is bypassed, the game attempts to initialize ACE (Anti-Cheat Expert). The game relies on specific environment conditions to avoid detection.
-
-**Known Issues:**
-- **Missing `ntoskrnl.exe` exports** – ACE expects certain kernel functions (e.g., `PsGetProcessImageFileName`, `PsGetProcessExitStatus`) to be present
-- **Timing sensitivity** – ACE's kernel driver (`ACE-BASE.sys`) has strict timing requirements
-- **Architecture constraints** – The game requires x86_64 (via Rosetta 2) on Apple Silicon; native arm64 builds lack the required kernel drivers
-
-**Diagnostic Steps:**
-
+**Solution:**
+```bash
+/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/cxmenu \
+  --bottle "Arknights Endfield" \
+  --install
 ```bash
 
-# 1. Verify ACE driver is loading
+Then reopen the bottle's page and verify GRYPHLINK appears in the list.
 
-wine --version | grep -i ace
+## In-Game Graphics
 
-# Should show: ACE Base (v1.0+)
+### White / Blank Screen (Very Common After Game Updates)
 
-# 2. Check for missing exports in the game process
+**Issue:** The game shipped an update that reset its renderer to Vulkan or DirectX 12, and neither works well under CrossOver 26.3.
 
-taskset -p $(pgrep -f EndfieldBase) -L | grep -i "ntoskrnl\|PsGet\|PsSet"
+**Symptoms:** White/blank screen after game update, regardless of graphics settings.
 
-# Look for missing symbols in the process list
+**Solution:**
+1. **Run the game in DirectX 11 mode** - this is the only supported renderer
+2. Use the Gryphline launcher's **"Launch with DirectX 11"** option (dropdown next to Start button)
+3. Or launch with `-force-d3d11` flag:
+   ```bash
+   ./scripts/launch-endfield.sh
+```bash
+4. Set the renderer to DirectX 11 in the game's graphics settings (persists in `Software\Gryphline\Endfield`)
 
-# 3. Test with explicit environment variables
+**Why this happens:**
+- DX12 → `vkd3d` can't compile the game's DXIL/SM6 shaders → `Cannot load DXIL conversion library`
+- Native Vulkan → MoltenVK also fails
+- DX11 uses the mature D3DMetal/DXMT path and renders correctly
 
-export PROTOENABLEINT3HACK=1
-export PRODUCTNAME="Windows 11 Pro"
-./scripts/launch-endfield.sh
-```text
+**Do NOT attempt to fix by overwriting CrossOver's `d3d11/d3d12/dxgi.dll` with apple_gptk copies** - this breaks `unityplayer.dll` init (Windows error 1114).
 
-**Resolution:**
-- Ensure the game runs with **Windows 11 Pro** (or equivalent) as the perceived OS
-- The game must be launched through the **Gryphline launcher** (not directly via Wine) to preserve the correct environment variables and anti-cheat handshake
-- If using the raw CrossOver Wine, set `PROTOENABLEINT3HACK=1` and `PROTOOSX=1` (for OS version)
+### UnityPlayer.dll "Missing or Corrupt" (Error 1114)
 
----
+**Issue:** DLL-init failure, usually from swapping graphics DLLs or launching without proper working directory.
 
-### 1.3 Memory Pressure (16GB Macs)
+**Symptoms:** Error 1114 "The procedure entry point could not be located" or similar.
 
-On 16GB Macs (M3/M4), memory pressure is the primary cause of instability after the game launches successfully.
+**Solution:**
+1. Restore CrossOver's default `d3d11/d3d12/dxgi.dll` from stock `CrossOver.app`
+2. Launch via the Gryphline launcher (not directly from `Endfield.exe`)
+3. Ensure the game's working directory is set correctly
 
-**Symptoms:**
-- Black screen after login
-- Frequent freezes during combat
-- Game disconnects mid-match
+### High Resolution Mode
 
-**Diagnostic Steps:**
+**Issue:** The bottle's Advanced Settings renders a white screen
 
+**Solution:** Leave High Resolution Mode **off** (see issue #2 in the repository)
+
+### Black Screen on Later Launches
+
+**Issue:** Black screen on subsequent launches after initial successful launch
+
+**Symptoms:** Game launches fine initially, but subsequent launches show black screen.
+
+**Solution:**
+1. Delete the game's registry data:
+  - `HKCU\Software\Gryphline\Endfield`
+  - `HKCU\Software\Gryphline\sdk_data\...` (settings and login cache)
+2. Use CrossOver → *Run Command* → `regedit` to clear these
+3. Log in again to reset in-game settings
+
+## General Issues
+
+### Two Copies of the Game Running
+
+**Issue:** Multiple instances fighting over the same files
+
+**Symptoms:** "The process cannot access the file..." errors in `Player.log`
+
+**Solution:**
+1. Quit both instances
+2. Start only one instance
+3. Use the Gryphline launcher for the primary game session
+
+### Freeze with Sound Playing on 16 GB Macs
+
+**Issue:** Memory-pressure freeze described in [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md)
+
+**Symptoms:** Game freezes while sound continues playing, CPU maxed out
+
+**Solution:**
+1. Force-quit the game
+2. Free memory (close other applications)
+3. Relaunch the game
+4. Consider reducing in-game texture quality settings
+
+### Graphics Backend Issues
+
+**Issue:** Setting CrossOver backend to D3DMetal doesn't reroute game's DX12 off vkd3d
+
+**Symptoms:** White screen persists even with D3DMetal backend selected
+
+**Solution:**
+1. Force DirectX 11 mode via launcher or `-force-d3d11` flag
+2. The game-side DX11 setting is the fix, not the CrossOver backend selection
+3. Verify the game is actually using DX11 (check launcher dropdown)
+
+## Debug Logging
+
+### Capturing Debug Logs
+
+**Lightweight Debug (Wine errors only):**
+```bash
+DEBUG=light ./scripts/launch-endfield.sh
 ```bash
 
-# During gameplay, monitor memory usage
-
-top -b -n 1 | grep -E "(Endfield|Arknights)"|(Mem|cpu)
-
-# Check for swap thrashing
-
-sysctl vm.stat | grep -E "Swap|Active|Committed"
-
-# Identify the culprit: GPTK4/D3DMetal/DX11/DX12
-
-glxinfo | grep -i "OpenGL"  # Should show GPTK4
-wineinfo | grep -i "OpenGL"   # CrossOver's OpenGL backend
-```yaml
-
-**Optimization Strategies:**
-
-| Strategy | Impact | Configuration |
-|----------|--------|---------------|
-| **Force DX11** | Reduces GPU memory pressure | `--launch-args "-force-d3d11"` |
-| **Force D3DMetal** | Lower memory footprint, better battery life | `--launch-args "-force-d3dmetal"` |
-| **Lower texture quality** | Frees VRAM | In-game settings: Texture Quality → Low |
-| **Disable DLSS** | Removes DLSS memory overhead | `--launch-args "-disable-dlss"` |
-| **Reduce shadow quality** | Significant VRAM savings | In-game: Shadows → Off |
-
-**Example Launch Flags:**
-
+**Full Debug (Complete CrossOver log):**
+```bash
+DEBUG=1 ./scripts/launch-endfield.sh
 ```bash
 
-# Force DX11 (DirectX 11) backend
-
-./scripts/launch-endfield.sh --launch-args "-force-d3d11"
-
-# Force D3DMetal (DirectX 12 → Metal) with ML upscaling
-
-./scripts/launch-endfield.sh --launch-args "-force-d3dmetal -enable-dlss"
-
-# Disable Vulkan/MoltenVK (reduces GPU memory pressure)
-
-./scripts/launch-endfield.sh --launch-args "-disable-vulkan -disable-moltenvkl"
-```sql
-
----
-
-## 2. Graphics Backend Selection
-
-The game supports multiple graphics backends, each with different resource requirements. Choose the appropriate backend based on your hardware and preferences.
-
-### 2.1 D3DMetal (Recommended for Apple Silicon)
-
-**Pros:**
-- Direct DX11 → Metal translation (no Vulkan/MoltenVK overhead)
-- Better power efficiency on Apple Silicon
-- Supports DLSS/DLAA for upscaling
-- Most optimized for macOS
-
-**Cons:**
-- Requires recent macOS (14+)
-- Less mature than Vulkan-based backends
-
-**Configuration:**
+**Direct Wine Calls:**
 ```bash
 
-# Launch with D3DMetal (DX11) backend
+# For direct wine calls, use --debugmsg instead of WINEDEBUG
 
-./scripts/launch-endfield.sh --launch-args "-force-d3dmetal"
-```bash
+CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
+"$CXR/bin/wine" --bottle "Arknights Endfield" \
+  --debugmsg "err+all" \
+  --cx-app "C:/Program Files/GRYPHLINK/games/Arknights Endfield/Endfield.exe" -force-d3d11
+```python
 
-### 2.2 DXVK + MoltenVK (Alternative)
+**Important:** CrossOver's wrapper overwrites the `WINEDEBUG` environment variable. Use `--debugmsg` for direct calls, not `WINEDEBUG`.
 
-**Pros:**
-- Familiar Vulkan workflow
-- Good performance on older hardware
-- Works on macOS 12+
+## Common Error Messages & Solutions
 
-**Cons:**
-- Higher GPU memory usage
-- Additional translation overhead
+| Error Message | Likely Cause | Solution |
+|---------------|--------------|----------|
+| "CrossOver.app is version X, expected 26.3" | Version mismatch | Install CrossOver 26.3 exactly |
+| "CrossOver_Endfield_Patch is damaged" | Broken signature seal | Re-run swap script or re-sign |
+| "driver error 13" | ACE anti-cheat failure | Verify patched modules are loaded |
+| "missing or corrupt unityplayer.dll" | Graphics DLL swap | Restore default DLLs, use launcher |
+| "Cannot load DXIL conversion library" | DX12/Vulkan rendering | Force DirectX 11 mode |
+| "white screen" | Wrong renderer | Use DirectX 11, check game settings |
+| "stack overflow" | Protector fault | This is the stage-1 issue (see docs/12) |
 
-**Configuration:**
-```bash
-./scripts/launch-endfield.sh --launch-args "-force-dxvk -force-moltenvkl"
-```bash
+## Additional Resources
 
-### 2.3 Vulkan (Legacy)
+- [Installation Guide](installation.md) - Complete setup instructions
+- [Graphics Performance](graphics-performance.md) - Graphics backend details
+- [Performance on 16 GB Macs](14-performance-on-16gb-macs.md) - Memory-constrained Mac guidance
+- [Technical Architecture](technical.md) - Under-the-hood details
+- [Troubleshooting](troubleshooting.md) - Additional troubleshooting information
 
-**Pros:**
-- Maximum compatibility
-- Best performance on older hardware
+## Getting Help
 
-**Cons:**
-- Highest GPU memory consumption
-- No DLSS support
-- Slower on Apple Silicon
+If you're encountering an issue not covered here:
 
-**Configuration:**
-```bash
-./scripts/launch-endfield.sh --launch-args "-force-vulkan"
-```bash
+1. **Capture debug logs** using the methods above
+2. **Check the game version** - recent updates can reset graphics settings
+3. **Verify CrossOver version** - ensure you're using 26.3
+4. **Restart both the game and CrossOver** - sometimes clears temporary issues
+5. **Check for macOS updates** - newer versions may fix compatibility issues
 
----
-
-## 3. Performance Optimization Guide
-
-### 3.1 Memory Management
-
-On 16GB Macs, memory pressure is the dominant factor affecting stability. Follow these guidelines:
-
-1. **Start with D3DMetal** – lowest memory footprint
-2. **Avoid excessive shadows** – reduces VRAM by 40-60%
-3. **Disable DLSS** – saves significant memory and improves frame rate
-4. **Limit texture resolution** – especially for large environments
-
-```bash
-
-# Example: Minimal memory profile
-
-./scripts/launch-endfield.sh \
-  --launch-args "-force-d3dmetal -disable-dlss -shadow-quality=low -texture-quality=medium"
-```text
-
-### 3.2 Frame Rate Tuning
-
-| Setting | Effect | Recommendation |
-|---------|--------|----------------|
-| `FPS Cap` | Limits frame rate to prevent thermal throttling | 60 FPS for smooth gameplay |
-| `DLSS Quality` | Upscales at cost of compute | Low for maximum performance |
-| `Shadow Distance` | Controls environment lighting complexity | 500m for mobile-like performance |
-| `Post-Processing` | Bloom, motion blur, depth of field | Turn off for best performance |
-
-### 3.3 Thermal Management
-
-Apple Silicon maintains thermal limits aggressively. If the system throttles:
-
-- Reduce in-game resolution
-- Lower shadow quality
-- Close background applications
-- Allow longer cooldowns between battles
-
----
-
-## 4. Debugging Workflow
-
-### 4.1 Complete Diagnostic Script
-
-```bash
-
-# !/bin/bash
-
-# diagnose_endfield.sh - Comprehensive diagnostics
-
-echo "=== System Info ==="
-uname -m
-sw_versions
-sysctl -n machdep.cpu.brand_string
-
-echo ""
-echo "=== Wine Version ==="
-wine --version
-
-echo ""
-echo "=== Process Tree ==="
-ps aux | grep -i endfield | grep -v grep
-
-echo ""
-echo "=== Memory Usage ==="
-free -h
-top -b -n 1 | grep -E "(Endfield|Arknights)"
-
-echo ""
-echo "=== Log Analysis ==="
-if [ -f "/tmp/endfield_log.txt" ]; then
-    cat "/tmp/endfield_log.txt" | grep -E "(FAILURE|FAILED|ABORT|FAULT)" | tail -50
-fi
-
-echo ""
-echo "=== Launch Attempt ==="
-./scripts/launch-endfield.sh --launch-args "-force-d3dmetal" 2>&1 | tee launch.log
-```javascript
-
-### 4.2 Post-Mortem Analysis
-
-When the game crashes, examine the log for these indicators:
-
-| Error Type | Likely Cause | Fix |
-|------------|--------------|-----|
-| `EXCEPTION_ACCESS_VIOLATION (c0000005)` | Protector fault (EndfieldBase.dll) | Apply int3 spoof, set `PROTOENABLEINT3HACK=1` |
-| `unimplemented function ntoskrnl.exe.<X>` | Missing kernel export | Ensure `PROTOENABLEINT3HACK=1` and correct OS version |
-| `Stack overflow` | Protector loop (collided unwind) | Same as above |
-| `Vulkan context lost` | Insufficient VRAM | Lower texture/mesh quality |
-| `Out of memory` | Too many assets loaded | Reduce asset density, close background apps |
-
----
-
-## 5. Platform-Specific Considerations
-
-### 5.1 macOS vs Linux Differences
-
-| Aspect | macOS (CrossOver) | Linux (Proton) |
-|--------|---------------------|-----------------|
-| Protector | VMProtect/TenProtect (EndfieldBase.dll) | Similar but different implementation |
-| Kernel Drivers | ACE-BASE.sys (kernel module) | ACE-TRP (kernel module) |
-| Graphics | D3DMetal (primary), DXMT, DXVK | DXVK, Vulkan, MoltenVK |
-| Memory Model | Unified Memory (shared) | Separate heap per process |
-| Anticheat | Custom (ACE) | Custom (ACE) |
-
-**Key Difference:** The macOS protector fault occurs **before** ACE initialization. The Linux version typically fails later during ACE startup due to missing kernel exports. This explains why the same game works on Linux but fails on macOS.
-
-### 5.2 Apple Silicon Specifics
-
-- **Rosetta 2 translation** introduces latency that can exacerbate timing-sensitive anti-cheat checks
-- **Unified memory** means the game cannot distinguish between system RAM and GPU memory, complicating memory allocation strategies
-- **Power management** is aggressive; the game may throttle under sustained load
-
----
-
-## 6. Troubleshooting Checklist
-
-### Before Launch
-
-- [ ] Verify CrossOver version (26.3.0 or 27.0 preview)
-- [ ] Confirm `PROTOENABLEINT3HACK=1` is set for the process
-- [ ] Ensure the correct OS version is presented (Windows 11 Pro)
-- [ ] Disable unnecessary features (DLSS, high shadow quality)
-- [ ] Close background applications (browser tabs, video streaming)
-
-### At Launch
-
-- [ ] Observe the first 30 seconds for crashes
-- [ ] Check for `EXCEPTION_ACCESS_VIOLATION` in logs
-- [ ] If crash occurs, immediately capture the full log
-- [ ] If crash persists, try with `PROTOOSX=1` (OS version hint)
-
-### After Launch
-
-- [ ] Monitor memory usage during gameplay
-- [ ] Watch for black screens or freezes
-- [ ] If freezing occurs, reduce graphics settings
-- [ ] If crash occurs, restart the process and re-examine logs
-
----
-
-## 7. Known Limitations
-
-- **Protector fault is platform-specific** – The int3 spoof only works on macOS with CrossOver's specific Wine implementation. Linux may require different fixes.
-- **Memory pressure is unavoidable on 16GB systems** – The game is designed for higher-end hardware; performance degradation is expected.
-- **ACE anti-cheat is strict** – The game may refuse to launch if the environment doesn't meet its requirements (correct OS version, correct CPU architecture, etc.)
-
----
-
-## 8. Related Documentation
-
-- [Installation & Setup](installation.md) – Full requirements and build instructions
-- [Graphics Performance](graphics-performance.md) – Detailed graphics backend comparison
-- [Troubleshooting Deep Dive](troubleshooting.md) – This guide
-- [Building the Patched Wine](04-building-crossover-wine.md) – Wine compilation and patching
-- [ACE Integration](01-ace-anticheat-and-endfield.md) – Anti-cheat system architecture
-
----
-
-**Summary:** The primary path to a working build is:
-
-1. **Apply the int3 `KiUser*Dispatcher` spoof** to bypass the protector
-2. **Ensure `PROTOENABLEINT3HACK=1`** is set for the game process
-3. **Choose D3DMetal** as the primary graphics backend for optimal performance on Apple Silicon
-4. **Manage memory carefully** on 16GB Macs—reduce textures, shadows, and DLSS
-5. **Monitor logs** after each launch to identify remaining issues
-
-Following this checklist systematically eliminates the majority of common failure modes and leads to a stable, playable experience.
+For the most up-to-date information and community support, refer to the repository's issue tracker and documentation.
