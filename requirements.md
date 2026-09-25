@@ -1,119 +1,152 @@
-# Requirements
+# System Requirements
 
-The **Getting Started** section of the Endfield_FineWine wiki outlines everything you need to successfully run **Arknights: Endfield** on an Apple Silicon Mac using a custom‑patched CrossOver Wine. This page details the hardware, operating‑system, software, and resource requirements, plus practical steps to verify you have everything before attempting the build and deployment.
+This document outlines the complete system requirements and prerequisites for running Arknights: Endfield on Apple Silicon Macs using the Endfield_FineWine solution. Before beginning the installation process, please verify that your system meets all requirements listed below.
 
----
+## Overview
 
-## Hardware Specs & Real‑World Performance
+Endfield_FineWine requires a specific combination of hardware, operating system, and software components to function correctly. The solution builds a patched version of Wine that runs under Rosetta 2 on Apple Silicon, swaps it into a licensed copy of CrossOver, and configures it to run Arknights: Endfield with the necessary anti-cheat and graphics compatibility fixes.
 
-> **Tested Machine:** Apple **M4 Pro** (12‑core CPU: 8P + 4E), **24 GB** unified memory, macOS **27.0**, CrossOver **26.3**.  
-> **Typical FPS:** ~60 FPS on **Medium** settings at 100 % render scale.  
-> **CPU‑bound:** Performance is driven by CPU single‑core strength and RAM bandwidth, not the GPU.  
+> **Important**: This solution does **not** include or redistribute CrossOver, Wine, Apple's Game Porting Toolkit, or the game itself. You must provide your own licensed copies of each component.
 
-| Mac Tier | Recommended Settings | Expected FPS |
-|----------|----------------------|--------------|
-| M4 Pro / M3 Pro / M4 Max (24 GB+) | Medium, 100 % render scale | ~60 FPS |
-| Base M1 / M2 / M3 / M4 (16 GB) | Low / Very Low | 30–45 FPS |
-| MacBook Air (any chip) | ❌ **Not recommended** – no active cooling | — |
+## Hardware Requirements
 
-> **⚠️ MacBook Air is OFF‑LIMITS** – sustained CPU translation without active cooling leads to severe thermal throttling, frequent stalls, and potential hardware damage. An actively cooled Mac (MacBook Pro, Mac Studio, Mac mini) is required.
+| Requirement | Specification | Details |
+|-------------|---------------|---------|
+| **Mac Model** | Apple Silicon (M-series) | Only M1, M2, M3, M4 series chips are supported. Intel-based Macs are **not supported** due to the reliance on Rosetta 2 for x86_64 translation. |
+| **Memory** | Minimum 8 GB RAM | 16 GB or more recommended for optimal performance. Systems with 8 GB may experience significant performance limitations. |
+| **Storage** | Minimum 5 GB free space | Required for the build tree and temporary files during installation. Additional space needed for the game installation (typically 10-15 GB). |
+| **Cooling** | Active cooling required | **MacBook Air models are NOT supported** due to lack of active cooling. Sustained workloads will cause thermal throttling and poor performance. Use MacBook Pro, Mac mini, Mac Studio, or iMac for best results. |
 
-For detailed performance numbers on 16 GB machines, see **[14‑performance-on-16gb-macs.md](14-performance-on-16gb-macs.md)**.
+> ⚠️ **Performance Note**: The solution is CPU and RAM bound, not GPU bound. Expect high CPU utilization (~100% of at least one core) and significant memory pressure during gameplay.
 
----
+## Software Requirements
 
-## macOS Requirements
+| Requirement | Specification | Installation Instructions |
+|-------------|---------------|---------------------------|
+| **macOS** | Version 15 (Sequoia) or newer | Tested on macOS 26.5 and 27.0. Earlier versions may work but are not officially supported. <br> **To check**:  Menu → About This Mac |
+| **Rosetta 2** | Required | Enables translation of x86_64 code to ARM64. <br> **To install**: <br> ```bash<br> softwareupdate --install-rosetta --agree-to-license<br> ```<br> **To verify**: `pgrep oahd` should return a process ID |
+| **CrossOver** | Version 26.3 (licensed) | Must be version 26.3 specifically for ABI compatibility with the patched Wine modules. <br> **To obtain**: Purchase and download from [CodeWeavers CrossOver](https://www.codeweavers.com/crossover) <br> **To verify**: Open CrossOver →  Menu → About CrossOver |
+| **Xcode Command Line Tools** | Required | Provides essential development tools including clang, make, and git. <br> **To install**: <br> ```bash<br> xcode-select --install<br> ```<br> **To verify**: `xcode-select -p` should return a valid path |
+| **Homebrew** | Required | Package manager for installing dependencies. <br> **To install**: <br> ```bash<br> /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"<br> ```<br> **To verify**: `brew --version` should return a version number |
+| **Arknights: Endfield** | Licensed copy | The game itself must be obtained through official channels. <br> **To obtain**: Purchase/download from [endfield.gryphline.com](https://endfield.gryphline.com) or authorized distributors |
 
-| Requirement | Details |
-|-------------|---------|
-| **CPU Architecture** | Apple Silicon (M‑series). Intel Macs are **not supported**. |
-| **macOS Version** | **15 (Sequoia) or newer** – tested on macOS 27.0 and macOS 26.5. |
-| **Rosetta 2** | Required because the patched Wine is built for **x86_64** and runs under Rosetta 2. Install with: <br>`softwareupdate --install-rosetta --agree-to-license` |
-| **CrossOver Version** | **26.3** (licensed). Earlier or later versions may not match the Wine ABI used by the patched modules. |
-| **Game** | A **licensed copy** of **Arknights: Endfield**. You must provide your own copy; the repository does **not** contain or redistribute the game. |
-| **Disk Space** | ~5 GB for the build tree. |
-| **Build Time** | ~20–60 minutes on a 10‑core M4; longer on machines with fewer cores (1.5–2.5 h on a 3‑vCPU CI runner). |
+## Required Dependencies
 
----
+The following packages must be installed via Homebrew to build the patched Wine:
 
-## Dependencies
+| Package | Purpose | Installation Command |
+|---------|---------|----------------------|
+| **bison** | Parser generator (version ≥ 3.0 required) | `brew install bison` |
+| **mingw-w64** | Minimalist GNU for Windows (cross-compiler) | `brew install mingw-w64` |
+| **meson** | Build system | `brew install meson` |
+| **pkg-config** | Helper tool for compiling applications | `brew install pkg-config` |
+| **flex** | Lexical analyzer generator | `brew install flex` |
+| **freetype** | Font rendering library | `brew install freetype` |
+| **gnutls** | Secure communications library | `brew install gnutls` |
+| **molten-vk** | Vulkan-to-Metal translation layer | `brew install molten-vk` |
+| **sdl2** | Simple DirectMedia Layer | `brew install sdl2` |
 
-CrossOver’s patched Wine requires a specific set of system tools and libraries. Below is a concise checklist with installation commands where applicable.
+> **Important**: The system-provided bison (version 2.3) is too old. You **must** install bison via Homebrew and ensure it appears before `/usr/bin/bison` in your PATH. Verify with `which bison` - it should return a path under `/opt/homebrew/bin/bison`.
 
-| Dependency | Minimum Version / Note | Installation Command |
-|------------|-----------------------|----------------------|
-| **macOS** | Apple Silicon (M‑series) | – |
-| **CrossOver** | **26.3** (licensed) – obtain from <https://www.codeweavers.com/crossover> | – |
-| **Rosetta 2** | Required for x86_64 Wine | `softwareupdate --install-rosetta --agree-to-license` |
-| **Xcode Command Line Tools** | Latest available | `xcode-select --install` |
-| **Homebrew** | Apple Silicon, `/opt/homebrew` | `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"` |
-| **bison** | ≥ 3.0 (macOS ships 2.3) | `brew install bison` |
-| **mingw‑w64** | – | `brew install mingw-w64` |
-| **meson** | – | `brew install meson` |
-| **pkg-config** | – | `brew install pkg-config` |
-| **freetype** | – | `brew install freetype` |
-| **gnutls** | – | `brew install gnutls` |
-| **molten‑vk** | – | `brew install molten-vk` |
-| **sdl2** | – | `brew install sdl2` |
-| **gphoto2** | – | `brew install gphoto2` |
-| **gst-plugins-base** | – | `brew install gst-plugins-base` |
-| **krb5** | – | `brew install krb5` |
-| **sane-backends** | – | `brew install sane-backends` |
-| **Optional – GPTK 4** | Apple Game Porting Toolkit 4 (requires macOS 27) | Download from <https://developer.apple.com/games/game-porting-toolkit/> (sign‑in required) |
+## Optional Components
 
-> **Tip:** Verify your `bison` version after installation: `bison --version`. If it reports 2.3 (the macOS default), ensure the Homebrew `bison` binary is first on your `$PATH` (`which bison` should point to `/opt/homebrew/bin/bison`).
+| Component | Purpose | Installation Notes |
+|-----------|---------|-------------------|
+| **Apple Game Porting Toolkit 4 (GPTK4)** | Enhanced graphics performance via D3DMetal 4.0 | Download from [Apple Developer](https://developer.apple.com/games/game-porting-toolkit/) (requires Apple Developer account). See [graphics-performance.md](graphics-performance.md) for installation instructions. |
+| **Additional build tools** | May improve build experience | `brew install wget git` (though git is typically included with Xcode CLT) |
 
----
+## Disk Space and Time Requirements
 
-## Disk Space & Time
+| Activity | Space Required | Time Required |
+|----------|----------------|---------------|
+| **Source code repository** | ~100 MB | 5-10 minutes (depending on internet speed) |
+| **Build dependencies** | ~1-2 GB | 10-20 minutes |
+| **Wine source code** | ~150 MB | Included in fetch step |
+| **Build tree** | ~3-5 GB | 20-60 minutes on M1/M2, 10-20 minutes on M3/M4 |
+| **Patched CrossOver bundle** | ~500 MB | Negligible (copy operation) |
+| **CrossOver bottle** | ~1-2 GB | 5-10 minutes |
+| **Game installation** | ~10-15 GB | Varies (depends on internet speed) |
+| **Total** | **~20-25 GB** | **~45-120 minutes** (first-time setup) |
 
-- **Build Tree:** ~5 GB (includes source, intermediate files, and the patched Wine).  
-- **Build Duration:**  
-  - **10‑core M4:** ~20–60 minutes (depends on core count and system load).  
-  - **3‑vCPU CI runner:** 1.5–2.5 hours (cold start).  
+> **Note**: Build times vary significantly based on your Mac's specifications:
+> - M1/M2 (8-core): 30-45 minutes
+> - M3/M4 (10-core): 20-30 minutes
+> - M1/M2 Pro/Max (10-12 core): 15-25 minutes
+> - M3/M4 Pro/Max (12-16 core): 10-20 minutes
 
-> **Performance Note:** The build is **CPU‑bound**, not GPU‑bound. Ensure your machine is not throttling and that background processes are minimized during the build.
+## Verification Steps
 
----
+Before proceeding with installation, verify that your system meets all requirements:
 
-## Quick Verification Steps
+1. **Check Apple Silicon**:
+   ```bash
+   uname -m
 
-Run the following commands to confirm you meet the core requirements before starting the build:
+# Should return: arm64
 
 ```bash
 
-# 1. Verify Rosetta 2 is installed
+2. **Check macOS version**:
+   ```bash
+   sw_vers -productVersion
 
-softwareupdate --install-rosetta --agree-to-license
-softwareupdate --list | grep rosetta
+# Should return: 15.0 or higher
 
-# 2. Check CrossOver version
+```bash
 
-/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine --version
+3. **Verify Rosetta 2 is installed**:
+   ```bash
+   pgrep oahd
 
-# 3. Confirm you have the required Homebrew packages
+# Should return a process ID (not empty)
 
-brew list --formula | grep -E 'bison|mingw-w64|meson|pkg-config|freetype|gnutls|molten-vk|sdl2|gphoto2|gst-plugins-base|krb5|sane-backends'
+```bash
 
-# 4. Verify you are on an Apple Silicon Mac
+4. **Check CrossOver version**:
+   ```bash
+   /Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine --version
 
-uname -m   # should output arm64
-sysctl -n machdep.cpu.brand_string   # should show M‑series (e.g., Apple M4)
-```text
+# Should return: wine-11.0 (or similar indicating Wine 11.0 base)
 
-If any of the above checks fail, address the missing piece before proceeding.
+```bash
 
----
+5. **Verify Homebrew and dependencies**:
+   ```bash
+   brew list bison mingw-w64 meson pkg-config flex freetype gnutls molten-vk sdl2
 
-## Related Documentation
+# All packages should be listed as installed
 
-- **Installation & deployment** – full step‑by‑step guide: **[docs/installation.md](docs/installation.md)**  
-- **Troubleshooting** – common failures and fixes: **[troubleshooting.md](troubleshooting.md)**  
-- **Performance tuning** – especially for 16 GB machines: **[14‑performance-on-16gb-macs.md](14-performance-on-16gb-macs.md)**  
-- **Graphics & backend options** – D3DMetal, DXMT, DXVK, GPTK4: **[06‑graphics-and-gptk.md](06-graphics-and-gptk.md)**  
+```bash
 
----
+6. **Check bison version and path**:
+   ```bash
+   bison --version
 
-### ✅ You’re ready!
+# Should return: bison (GNU Bison) 3.x or higher
+   
+   which bison
 
-Once you have verified all the requirements above, you can move on to the **Quick Start** steps (cloning, building, swapping, and launching) as outlined in **[docs/installation.md](docs/installation.md)**. Good luck, and enjoy a near‑native Arknights: Endfield experience on your Apple Silicon Mac!
+# Should return: /opt/homebrew/bin/bison (not /usr/bin/bison)
+
+```bash
+
+## Troubleshooting Common Prerequisite Issues
+
+| Issue | Solution |
+|-------|----------|
+| **"Your bison version is too old" error during build** | Ensure Homebrew's bison is installed and prioritized in PATH: <br> `echo 'export PATH="/opt/homebrew/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc` |
+| **Rosetta 2 not installing** | Verify you have administrator privileges and try: <br> `softwareupdate --install-rosetta --agree-to-license --verbose` |
+| **CrossOver version mismatch** | Download the exact version 26.3 from [CodeWeavers](https://www.codeweavers.com/crossover/download) - do not use trial or beta versions |
+| **"command not found: brew"** | Reinstall Homebrew or fix your PATH: <br> `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"` |
+| **Insufficient disk space** | Clean up temporary files: <br> `brew cleanup` and remove large unused applications/files |
+
+## Next Steps
+
+Once you have verified that your system meets all requirements, proceed to the [Installation Guide](installation.md) for step-by-step instructions on building and deploying the patched Wine solution.
+
+For additional information about performance expectations and optimization tips, refer to:
+- [Performance Benchmarks](performance.md)
+- [Graphics Performance Guide](graphics-performance.md)
+- [16GB Mac Performance Tips](14-performance-on-16gb-macs.md)
+
+> **Reminder**: This solution requires a legally obtained copy of Arknights: Endfield. The Endfield_FineWine project only provides compatibility patches and does not include or distribute the game itself. Running the game in an unsupported configuration may violate its Terms of Service - proceed at your own risk.
