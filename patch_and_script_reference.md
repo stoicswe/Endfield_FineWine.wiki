@@ -1,77 +1,153 @@
-# Patch and Script Reference
+# Patch & Script Reference
 
-*Part of the **How It Works** section of the Endfield_FineWine wiki*  
-
-This page documents the **patches** that make Arknights: Endfield run on Apple Silicon macOS under a custom‑patched CrossOver Wine, and the **scripts** that automate building, deploying, and using those patches.  
-
-> **TL;DR** – Build a minimal 64‑bit Wine under Rosetta 2, apply the two Rosetta fixes and the dw‑proton anti‑cheat patches, swap the three patched modules into a copy of CrossOver, re‑sign the bundle, create a bottle, install the game, and launch with DirectX 11.  
-
----  
-
-## 1. Overview of the Patch Set
-
-The project uses **two independent layers of patches** that together solve the launch blocker:
-
-| Stage | Patch family | Purpose | Where it lives |
-|-------|--------------|---------|----------------|
-| **1** | **Rosetta 2 signal‑handling fixes** | Prevents Rosetta from raising illegal‑instruction faults on multi‑byte NOPs (`0F 1F`) and on privileged instructions (`mov cr3`). | `patches/stage1-macos/` |
-| **2** | **dw‑proton anti‑cheat patches** | Implements missing NT kernel functions, spoofs the `KiUser*Dispatcher` entry points, and adds timing‑sensitive `NtDelayExecution` handling. | `patches/stage2-dwproton/` |
-
-Both stages are required: the Rosetta fixes let the game’s **VMProtect/TenProtect** protector run, and the dw‑proton patches let **ACE** (Anti‑Cheat Expert) initialise and load its kernel driver.  
-
-### 1.1 Patch inventory (high‑level)
-
-| File (relative to repo root) | Function / Symbol | What it does | Confidence |
-|------------------------------|-------------------|--------------|------------|
-| `dlls/ntdll/unix/signal_x86_64.c` | `handle_cet_nop` (case `0x1F`) | Decodes and skips multi‑byte NOP instructions (`0F 1F …`). | **high** |
-| `dlls/ntdll/unix/signal_x86_64.c` | `is_privileged_instr` check in `segv_handler` | Delivers `EXCEPTION_PRIV_INSTRUCTION` instead of `EXCEPTION_ILLEGAL_INSTRUCTION` for privileged ops (e.g. `mov rbx, cr3`). | **high** |
-| `dlls/kernel32/module.c` | `int3_stub` + `needs_int3_hack()` | Returns a naked `int3` (`0xCC`) stub for `KiUserApcDispatcher` / `KiUserCallbackDispatcher` when the process name matches `Endfield.exe` or `EM-Win64-Shipping.exe` (or `PROTON_ENABLE_INT3_HACK=1`). | **high** |
-| `dlls/ntdll/unix/sync.c` | QPC‑based `NtDelayExecution` reimplementation | Replaces relative‑time waits with high‑resolution `QueryPerformanceCounter` + busy‑select loop. | **high** |
-| `dlls/ntoskrnl.exe/ntoskrnl.c` (and related `.spec`/`.h`) | 17 `ntoskrnl.exe` em‑backports | Implements the kernel functions ACE calls (mutexes, process/session info, token handling, etc.). | **high** |
-| `dlls/win32u/vulkan.c` | `SONAME_LIBVULKAN` fallback | Allows the minimal build to compile without bundled Vulkan libraries. | **medium** |
-
-All other files are unchanged upstream Wine.  
-
-> **Note:** The dw‑proton patches are **not** stored in a `patches/wine/` directory; they live in the submodule `dawn-winery/wine-dwproton` (branch `base`). The paths shown above are the *effective* locations after the submodule checkout.
+Complete reference for every patch, script, and tool in the Endfield_FineWine project. This page serves as the authoritative index for the **How It Works** section.
 
 ---
 
-## 2. Applying the Patches
+## Table of Contents
 
-### 2.1 Prerequisites
+- [Patch Inventory](#patch-inventory)
+  - [Stage 1: macOS-Specific Rosetta Fixes](#stage-1-macos-specific-rosetta-fixes)
+  - [Stage 2: dw-proton Anti-Cheat Port](#stage-2-dwproton-anti-cheat-port)
+- [Script Reference](#script-reference)
+  - [Build & Deployment Scripts](#build--deployment-scripts)
+  - [Runtime & Debug Scripts](#runtime--debug-scripts)
+  - [Graphics & MoltenVK Scripts](#graphics--moltenvk-scripts)
+- [Patcher App](#patcher-app)
+- [Patch Application Order](#patch-application-order)
+- [Script Execution Flow](#script-execution-flow)
+- [Related Documentation](#related-documentation)
 
-| Requirement | Command / Action |
-|-------------|------------------|
-| **Git** | `git clone <your-fork-url> Endfield_FineWine && cd Endfield_FineWine` |
-| **Homebrew** (Apple Silicon) | `brew install bison gcenx/wine/cx-llvm flex mingw-w64 pkgconfig` |
-| **Xcode Command Line Tools** | `xcode-select --install` |
-| **CrossOver 26.3** (licensed) | Download from <https://www.codeweavers.com/crossover> |
-| **Rosetta 2** (required for x86_64 Wine) | `softwareupdate --install-rosetta --agree-to-license` |
-| **Build tools** | `brew install meson make bison flex` (plus any missing packages shown in `scripts/build-wine.sh`) |
+---
 
-### 2.2 Step‑by‑step patch application
+## Patch Inventory
+
+All patches live under [`patches/`](../patches/) and are applied to the CrossOver Wine 11.0 source tree (`build/wine-src`). The patch set is split into two logical stages.
+
+### Stage 1: macOS-Specific Rosetta Fixes
+
+**Location:** `patches/stage1-macos/`  
+**Target file:** `dlls/ntdll/unix/signal_x86_64.c`  
+**Purpose:** Fix two Rosetta 2 bugs that break VMProtect/TenProtect and ACE on Apple Silicon.
+
+| Patch File | Function | Description |
+|------------|----------|-------------|
+| `0001-ntdll-signal_x86_64-Add-0F-1F-NOP-skip.patch` | `handle_cet_nop()` | Adds a `case 0x1F` to decode and skip multi-byte `0F 1F` NOPs (e.g., `0F 1F C1` = `nop ecx`). Rosetta 2 incorrectly faults on these; VMProtect emits ~23,000 per launch. Skipping is semantically exact (zero side effects). |
+| `0002-ntdll-signal_x86_64-Fix-privileged-instruction.patch` | `segv_handler()` → `TRAP_x86_PRIVINFLT` | Before defaulting to `EXCEPTION_ILLEGAL_INSTRUCTION`, calls Wine's `is_privileged_instr()` to detect `mov reg, cr3` (and other ring-0 instructions). If privileged, delivers `EXCEPTION_PRIV_INSTRUCTION` matching Linux behavior. Fixes ACE's `mov rbx, cr3` anti-VM probe that otherwise returned wrong exception code → "driver error 13". |
+
+**Technical details:** [12-stage1-protector-fault.md](12-stage1-protector-fault.md) · [13-working-solution.md#the-two-novel-discoveries](13-working-solution.md#the-two-novel-discoveries)
+
+---
+
+### Stage 2: dw-proton Anti-Cheat Port
+
+**Location:** `patches/stage2-dwproton/`  
+**Origin:** [Dawn Winery / dw-proton](https://dawn.wine/) release `11.0-7` (commit `e75e5bd` in `wine-dwproton` submodule `base` branch)  
+**Purpose:** Port the Linux-proven ACE compatibility patches to CrossOver's Wine tree.
+
+#### A. `ntoskrnl.exe` Em-Backports (17 functions)
+
+**Directory:** `patches/stage2-dwproton/em-backports/`  
+**Target files:** `dlls/ntoskrnl.exe/ntoskrnl.c`, `dlls/ntoskrnl.exe/ntoskrnl.exe.spec`, `dlls/ntoskrnl.exe/_private.h`, `dlls/ntoskrnl.exe/sync.c`
+
+| # | Patch | Function | Type | Notes |
+|---|-------|----------|------|-------|
+| 0001 | `0001-KeAcquireGuardedMutex.patch` | `KeAcquireGuardedMutex` | Implement | Guarded mutex primitive |
+| 0002 | `0002-KeReleaseGuardedMutex.patch` | `KeReleaseGuardedMutex` | Implement | |
+| 0003 | `0003-PsGetProcessSessionId.patch` | `PsGetProcessSessionId` | Implement | Session metadata |
+| 0004 | `0004-PsGetProcessCreateTimeQuadPart.patch` | `PsGetProcessCreateTimeQuadPart` | Implement | |
+| 0005 | `0005-PsGetThreadProcess.patch` | `PsGetThreadProcess` | Implement | Thread → process |
+| 0006 | `0006-KeRegisterBugCheckCallback.patch` | `KeRegisterBugCheckCallback` | Stub | Bug check callbacks |
+| 0007 | `0007-KeRegisterBugCheckReasonCallback.patch` | `KeRegisterBugCheckReasonCallback` | Stub | |
+| 0008 | `0008-KeDeregisterBugCheckReasonCallback.patch` | `KeDeregisterBugCheckReasonCallback` | Stub | |
+| 0009 | `0009-MmGetVirtualForPhysical.patch` | `MmGetVirtualForPhysical` | Semi-stub | Memory translation |
+| 0010 | `0010-PsGetProcessImageFileName.patch` | `PsGetProcessImageFileName` | Implement | **WineHQ 59411 blocker** |
+| 0011 | `0011-SeLocateProcessImageName.patch` | `SeLocateProcessImageName` | Implement | |
+| 0012 | `0012-PsReferencePrimaryToken.patch` | `PsReferencePrimaryToken` | Implement | Token/security |
+| 0013 | `0013-PsGetContextThread.patch` | `PsGetContextThread` | Implement | Arch-abstracted |
+| 0014 | `0014-create_process_object-fix.patch` | `create_process_object` | Fix | **Only process-creation patch**; most likely to conflict with CrossOver tree |
+| 0015 | `0015-SeLocateProcessImageName-followup.patch` | `SeLocateProcessImageName` | Fix | Follow-up |
+| 0016 | `0016-KeCapturePersistentThreadState.patch` | `KeCapturePersistentThreadState` | Stub | |
+| 0017 | `0017-MmGetPhysicalMemoryRanges.patch` | `MmGetPhysicalMemoryRanges` | Implement | Physical memory |
+| 0018 | `0018-PsGetProcessPeb.patch` | `PsGetProcessPeb` | Implement | PEB access |
+
+> **Note:** The related `Etaash-mathamsetty/wine-ntoskrnl` project implements additional functions (synchronization barriers, `KeIpiGenericCall`, `MmMapLockedPagesSpecifyCache`, flag/`INT` emulation) not all present in dw-proton. If milestone 1 reveals a missing ntoskrnl function, pull from there. See [07-rosetta-and-windows-spoofing.md#the-wine-ntoskrnl-companion-project](07-rosetta-and-windows-spoofing.md#the-wine-ntoskrnl-companion-project).
+
+#### B. Miscellaneous dw-proton Patches
+
+**Directory:** `patches/stage2-dwproton/misc/`
+
+| # | Patch | Target | Purpose | Arch Guard |
+|---|-------|--------|---------|------------|
+| 0001 | `0001-mmdevapi-allow-winealsa.patch` | `dlls/mmdevapi/` | ALSA driver under env flag | Portable |
+| 0002 | `0002-kernel32-int3-stub-spoof.patch` | `dlls/kernel32/module.c` | **int3 stub for `KiUserApcDispatcher` / `KiUserCallbackDispatcher`** — defeats tpshell dispatcher probe. Commented `/* workaround for tpshell */` in original. | ⚠️ `#ifdef __x86_64__` |
+| 0003 | `0003-kernel32-gate-int3-hack.patch` | `dlls/kernel32/module.c` | `needs_int3_hack()` gate: matches `Endfield.exe` OR `EM-Win64-Shipping.exe` + `PROTON_ENABLE_INT3_HACK=1` | ⚠️ `#ifdef __x86_64__` |
+| 0004 | `0004-ntdll-NtDelayExecution-QPC.patch` | `dlls/ntdll/unix/sync.c` | Relative waits via `NtQueryPerformanceCounter` + busy-`select()`. Commit: "Some applications are very timing sensitive." | Portable |
+| 0005 | `0005-wdfldr-stub-dll.patch` | `dlls/wdfldr.sys/` | WDF loader stub | Portable |
+| 0006 | `0006-wdfldr-WdfVersionBind.patch` | `dlls/wdfldr.sys/` | WDF bind semi-implementation | Portable |
+| 0007 | `0007-wdfldr-populate-table.patch` | `dlls/wdfldr.sys/` | WDF driver miniport unload table | Portable |
+| 0008 | `0008-ntoskrnl-KeGetCurrentIrql.patch` | `dlls/ntoskrnl.exe/` | IRQL stub | Portable |
+| 0009 | `0009-win32u-NtUserEnableMouseInPointer.patch` | `dlls/win32u/` | Mouse-in-pointer fix | Portable |
+| 0010 | `0010-kernelbase-VersionService-delay.patch` | `dlls/kernelbase/` | Timing HACK for `VersionService.exe` (process-gated) | Portable |
+| 0011 | `0011-ntdll-stop-unwinding-AV.patch` | `dlls/ntdll/` | Stop unwinding on access violation | Portable |
+| 0012 | `0012-winex11-skip-overlay.patch` | `dlls/winex11.drv/` | Overlay window skip (X11-only, **macOS-irrelevant**) | Portable |
+
+#### C. Build Fix
+
+**Directory:** `patches/stage2-dwproton/build-fix/`
+
+| Patch | Target | Purpose |
+|-------|--------|---------|
+| `0001-win32u-vulkan-SONAME-fallback.patch` | `dlls/win32u/vulkan.c` | `SONAME_LIBVULKAN` fallback so minimal build compiles |
+
+---
+
+### Historical: Removed Wintrust Bypass
+
+The dw-proton tree **formerly** carried a wintrust signature-check bypass (`0003-dna/0018-wintrust-Prevent-checking-if-winex11-winewayland-are-signed.patch`) that forced `err = 0` when verifying `winex11.drv` / `winewayland.drv`. It was:
+- The **only** detection-evasion patch dw-proton ever carried
+- Renamed to `0002-misc/0008` in commit `b816be489`
+- **Removed entirely** in `11.0-7` (absent from `wintrust_main.c`)
+- **macOS-irrelevant** — targets `winex11.drv`/`winewayland.drv`; CrossOver uses `winemac.drv`
+
+See [02-dwproton-ace-patches.md#the-wintrust-bypass--real-but-removed](02-dwproton-ace-patches.md#the-wintrust-bypass--real-but-removed).
+
+---
+
+## Script Reference
+
+All scripts live under [`scripts/`](../scripts/) and are executable (`chmod +x`). They are designed to be run from the repository root.
+
+### Build & Deployment Scripts
+
+| Script | Purpose | Key Steps | Dependencies |
+|--------|---------|-----------|--------------|
+| [`build-wine.sh`](../scripts/build-wine.sh) | **Master build orchestrator** — builds the patched 64-bit Wine | `deps` → `fetch` → `apply` → `configure` → `build` | Homebrew: `bison`, `mingw-w64`, `meson`, `pkg-config`, `git`, `make`, `flex` |
+| [`swap-into-crossover.sh`](../scripts/swap-into-crossover.sh) | Deploy patched modules into a copy of CrossOver.app | 1. Copy `/Applications/CrossOver.app` → staging<br>2. Swap 3 modules (`ntdll.so`, `kernel32.dll`, `ntoskrnl.exe`)<br>3. `install_name_tool -add_rpath "@loader_path/../../../lib64"` on `ntdll.so`<br>4. Ad-hoc re-sign bundle (`codesign --force --sign - --preserve-metadata=entitlements`)<br>5. Verify (`codesign --verify --deep --strict`)<br>6. Move to `/Applications/CrossOver_Endfield_Patch.app` | CrossOver 26.3 installed; `GPTK_DIR` optional for D3DMetal 4 |
+| [`create-bottle.sh`](../scripts/create-bottle.sh) | Create/configure the "Arknights Endfield" bottle | `cxcreatebottle` → Windows 11 64-bit → set `CX_GRAPHICS_BACKEND=d3dmetal`, `D3DM_ENABLE_METALFX=1`, `WINEMSYNC=1` | CrossOver_Endfield_Patch.app |
+| [`build-moltenvk.sh`](../scripts/build-moltenvk.sh) | Build patched MoltenVK from `patches/moltenvk/` | Full Xcode build; outputs to `build/moltenvk-build/` | Xcode (full), CMake, Python 3 |
+| [`package.sh`](../scripts/package.sh) | Package built modules for distribution | Creates tarball of patched modules + MoltenVK | — |
+| [`apply-modules.sh`](../scripts/apply-modules.sh) | Apply packaged modules to a CrossOver copy | Used by Patcher.app | — |
+
+#### `build-wine.sh` Sub-commands
 
 ```bash
+./scripts/build-wine.sh deps       # Install Homebrew dependencies
+./scripts/build-wine.sh fetch      # Download CrossOver 26.3 Wine source (~142 MB), git-init
+./scripts/build-wine.sh apply      # Git-apply all 24 patches (verified clean)
+./scripts/build-wine.sh configure  # 64-bit-only, under `arch -x86_64` (Rosetta host)
+./scripts/build-wine.sh build      # make -j$(sysctl -n hw.ncpu)
+./scripts/build-wine.sh all        # Run all of the above sequentially (~20–60 min)
+```
 
-# 1️⃣ Clone your fork (or the upstream repo if you have write access)
+**Build details:** [04-building-crossover-wine.md](04-building-crossover-wine.md) · [scripts/README.md](../scripts/README.md)
 
-git clone https://github.com/stoicswe/Endfield_FineWine.git
-cd Endfield_FineWine
+---
 
-# 2️⃣ Ensure you are on the correct branch (usually main)
+### Runtime & Debug Scripts
 
-git checkout main
-
-# 3️⃣ Apply the Rosetta‑2 stage‑1 patches
-
-git apply patches/stage1-macos/0001-rosetta-nop-skip.patch
-git apply patches/stage1-macos/0002-rosetta-priv-instr-fix.patch
-
-# 4️⃣ Apply the dw‑proton stage‑2 patches (the submodule must be checked out)
-
-git submodule update --init --recursive   # ensures wine-dwproton is present
-git apply patches/stage2-dwproton/0001-int3-spoof.patch
-git apply patches/stage2-dwproton/0002-int3-gate.patch
-git apply patches/stage2-dwproton/0003-ntoskrnl-backports.patch
-
-# (additional 14 patches are not<unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk><unk> 17
+| Script | Purpose | Usage |
+|--------|---------|-------|
+| [`launch-endfield.sh`](../scripts/launch-endfield.sh) | Launch Endfield with proper environment, graphics args, and cleanup | `./scripts/launch-endfield.sh`<br>`DEBUG=light ./scripts/launch-endfield.sh` (Wine errors only)<br>`DEBUG=1 ./scripts/launch-endfield.sh` (full CrossOver log)<br>`GFXARGS="-force-vulkan" ./scripts/launch-endfield.sh` (experimental Vulkan) |
+| [`01-capture-failure.sh`](../scripts/01-capture-failure.sh) | Capture a full failure log for bug reports | `./scripts/01-capture-failure.sh`<br>Output: `~/endfield-debug/YYYYMMDD-HHMMSS/` with `cxlog.txt`, `inventory.txt`, `macos-log.txt` |
+| [`kill-wineserver.sh`](../scripts/kill-wineserver.sh) | Force-kill

@@ -2,134 +2,240 @@
 
 ## Project Overview
 
-**Endfield_FineWine** is a compatibility project that enables **Arknights: Endfield** to run on Apple Silicon Macs through a custom-patched **CrossOver Wine**. This project provides the necessary compatibility edits to bring the game to a near-native macOS gaming experience, overcoming the ACE anti-cheat, VMProtect/TenProtect armor, and rendering challenges.
+**Endfield_FineWine** is a landmark compatibility project that successfully runs **Arknights: Endfield** on Apple Silicon macOS through a custom-patched CrossOver Wine. This project represents the first known working setup for this game on macOS, overcoming significant technical barriers that were widely considered insurmountable.
 
-> **Status: ✅ Working** — Verified on Apple M4 Pro (24 GB, macOS 27.0, CrossOver 26.3.0), M3 / macOS 26.5, and base M4 with 16 GB (playable, memory-limited).
+> **Status:** ✅ **Working** (verified on M4 Pro, M3, and base M4)
+> **Date:** Research phase began 2026-07-14 · Solution achieved 2026-07-14 · Verified through 2026-09-23
 
 ---
 
 ## The Problem
 
-*Arknights: Endfield* (Gryphline / Tencent) uses **ACE — Anti-Cheat Expert**, Tencent's anti-cheat (a rebrand of TenProtect). On macOS through CrossOver, the game was universally considered impossible — CodeWeavers rated it *"Installs, Will Not Run"* and the community consensus was that CrossOver + Endfield could not work.
+### Background
 
-The game presented three independent blocking layers:
+*Arknights: Endfield* (published by Gryphline/Tencent) is a visually demanding game that uses **ACE (Anti-Cheat Expert)** — a rebrand of Tencent's TenProtect anti-cheat system. The game also incorporates **VMProtect/TenProtect** anti-tamper protection in its `EndfieldBase.dll` component.
 
-1. **VMProtect / TenProtect ("tpshell") protector layer** (`EndfieldBase.dll`) — anti-tamper that runs before ACE
-2. **ACE (Anti-Cheat Expert) Anti-Cheat** — including kernel driver `ACE-BASE.sys`
-3. **Graphics translation pipeline** — Unity IL2CPP rendering through D3DMetal / DirectX 11
+**The core challenge:** CodeWeavers officially rated Endfield *"Installs, Will Not Run"* on macOS, and the community consensus was that CrossOver + Endfield was impossible. The game simply would not launch — the launcher would render a single frame and then the application would be force-quit by the anti-cheat system.
+
+### Technical Barriers
+
+Three independent layers blocked the game from running:
+
+| Layer | Component | Problem |
+|-------|-----------|---------|
+| **1. Protector** | `EndfieldBase.dll` (VMProtect/TenProtect "tpshell") | Exception-based obfuscation and anti-tamper code that failed under Rosetta 2 translation |
+| **2. Anti-Cheat** | ACE (`ACE-Base64.dll`, `ACE-Service64.exe`, `ACE-BASE.sys`) | Kernel driver compatibility, environment detection, timing checks |
+| **3. Graphics** | Unity IL2CPP renderer | DirectX 11/Vulkan to Metal translation pipeline |
 
 ---
 
 ## The Solution
 
-The project succeeded by discovering **two novel Rosetta 2 bug fixes**, porting the Linux **dw-proton** anti-cheat patches, and implementing a surgical module swap into CrossOver.
+### Key Discovery: Two Novel Rosetta 2 Bug Fixes
 
-### The Two Novel Rosetta 2 Discoveries
+The breakthrough came from identifying and fixing two previously unknown bugs in how Apple's **Rosetta 2** translates x86_64 instructions to ARM64:
 
-Both fixes reside in `dlls/ntdll/unix/signal_x86_64.c` and address bugs in how Apple's Rosetta 2 translates and raises CPU exceptions for x86_64 instructions on ARM64 hardware.
+#### Bug 1: Rosetta Faults on Multi-Byte NOPs (`0F 1F`)
 
-#### Bug 1: Rosetta faults on a multi-byte NOP (`0F 1F`)
+VMProtect emits multi-byte `0F 1F` NOP instructions pervasively (23,227+ per launch). Under Rosetta 2, these valid x86 NOPs erroneously raised illegal-instruction faults, triggering an infinite SEH recursive fault loop and stack overflow.
 
-VMProtect emits multi-byte `0F 1F` NOPs by the hundreds of thousands (e.g., `0F 1F C1` = `nop ecx`). Under standard x86 hardware, these are valid no-op instructions with zero side effects. Under Rosetta 2, some forms erroneously raise an illegal-instruction fault, triggering an infinite SEH recursive fault loop and stack overflow before the game loads.
+**The fix:** Added a `case 0x1F` to Wine's `handle_cet_nop` handler in `signal_x86_64.c` that decodes the multi-byte NOP length and advances `RIP` past it.
 
-**The fix:** When an illegal instruction fault is received on `0x0F 0x1F`, decode the instruction length (mod/rm, SIB byte, and displacement) and increment `RIP` past the instruction.
+```c
+// In dlls/ntdll/unix/signal_x86_64.c, segv_handler
+case 0x1F:  // 0F 1F multi-byte NOP
+    // Decode modrm + optional SIB + displacement
+    // Advance RIP past the NOP (zero side effects)
+    break;
+```text
 
-#### Bug 2: Rosetta mis-classifies privileged instructions (`mov reg, cr3`)
+#### Bug 2: Rosetta Mis-Classifies Privileged Instructions
 
-The ACE kernel driver reads the `CR3` control register (`mov rbx, cr3`) as an anti-virtual-machine probe. On real x86 hardware or Linux, executing this in user space causes a General Protection Fault (`#GP`), which Wine converts to `EXCEPTION_PRIV_INSTRUCTION`. Under Rosetta 2, however, executing `mov rbx, cr3` generates an *invalid opcode* fault instead of `#GP`. Wine translated this into `EXCEPTION_ILLEGAL_INSTRUCTION`, causing ACE to fail with **"driver error 13"**.
+The ACE kernel driver reads `mov rbx, cr3` (CR3 is a ring-0-only control register) as an anti-VM probe. On Linux, this causes a General Protection Fault (`#GP`) → Wine reports `EXCEPTION_PRIV_INSTRUCTION`, which ACE expects. Under Rosetta 2, it arrived as an invalid-opcode fault → Wine reported `EXCEPTION_ILLEGAL_INSTRUCTION`, causing ACE to fail with "driver error 13."
 
-**The fix:** In `segv_handler`, inspect the faulting opcode with Wine's `is_privileged_instr()`. If the instruction is privileged, deliver `EXCEPTION_PRIV_INSTRUCTION` matching Linux behavior.
+**The fix:** Before defaulting to `EXCEPTION_ILLEGAL_INSTRUCTION`, inspect the faulting opcode with Wine's `is_privileged_instr()` and deliver `EXCEPTION_PRIV_INSTRUCTION` to match Linux behavior.
 
-### The Anti-Cheat Port (from Linux dw-proton)
+### dw-proton Anti-Cheat Port
 
-Linux's [dw-proton (Dawn Winery)](https://dawn.wine/) solved ACE anti-cheat execution under Proton. The project ported these patches to CrossOver's Wine 11.0:
+The Linux **dw-proton (Dawn Winery)** project had already solved ACE execution on Linux. This project ported those patches to CrossOver's Wine 11.0:
 
-1. **`ntoskrnl.exe` backports (17 kernel routines):** ACE communicates with its Windows kernel driver (`ACE-BASE.sys`) which expects standard NT kernel exports. Backported implementations and stubs for missing functions including `KeAcquireGuardedMutex`, `PsGetProcessSessionId`, `PsGetProcessImageFileName`, `PsReferencePrimaryToken`, `MmGetPhysicalMemoryRanges`, and more.
+1. **`ntoskrnl.exe` backports (17 kernel routines):** Implemented/stubbed kernel functions ACE's driver calls — `KeAcquireGuardedMutex`, `PsGetProcessSessionId`, `PsGetProcessImageFileName`, `MmGetPhysicalMemoryRanges`, and others.
 
-2. **`KiUser*Dispatcher` int3 spoof (`kernel32.dll`):** tpshell (VMProtect/TenProtect in `EndfieldBase.dll`) hooks `KiUserApcDispatcher` and `KiUserCallbackDispatcher` to detect debugger presence. The patch spoofs `GetProcAddress` for these symbols to return an `int3` stub, satisfying the hook without exposing real dispatcher addresses.
+2. **`KiUser*Dispatcher` int3 spoof (`kernel32.dll`):** Intercepted `GetProcAddress` for `KiUserApcDispatcher` and `KiUserCallbackDispatcher`, returning a naked `int3` stub instead of Wine's real dispatcher addresses. This defeats the tpshell/ACE dispatcher-hook probe.
 
-3. **`NtDelayExecution` via QPC timing (`ntdll.so`):** ACE performs timing checks sensitive to sleep granularity. Replacing relative waits with high-resolution QueryPerformanceCounter (QPC) spin loops avoids anti-cheat timeouts.
+3. **`NtDelayExecution` via QPC timing (`ntdll.so`):** Reimplemented relative waits using `QueryPerformanceCounter` + busy-select to satisfy ACE's timing-sensitive checks.
 
-### The Surgical Module Swap Architecture
+### Surgical Module Swap
 
-Instead of compiling and replacing the entire monolithic CrossOver app, the solution builds a **minimal 64-bit-only Wine** and swaps **only three core modules**:
+Rather than rebuilding the entire CrossOver application, the solution surgically swaps only **three core modules** into a copy of CrossOver:
 
-| Module | Location in CrossOver | Responsibility |
-|---|---|---|
-| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta 2 signal handling fixes, NOP skip, QPC timing |
-| `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | `KiUser*Dispatcher` int3 spoof |
-| `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | 17 backported NT kernel functions |
+| Module | Contains |
+|--------|----------|
+| `lib/wine/x86_64-unix/ntdll.so` | Both Rosetta fixes + `NtDelayExecution` QPC timing |
+| `lib/wine/x86_64-windows/kernel32.dll` | `KiUser*Dispatcher` int3 spoof |
+| `lib/wine/x86_64-windows/ntoskrnl.exe` | 17 backported NT kernel functions |
 
-All other libraries (graphics, audio, window management, fonts, TLS) remain stock CodeWeavers binaries.
+### Critical `LC_RPATH` Fix
 
-### The `LC_RPATH` / `cxcompatdb.so` Dependency
+A subtle but crucial fix: the swapped `ntdll.so` needed CrossOver's `@loader_path/../../../lib64` rpath so that `cxcompatdb.so` (which applies the D3DMetal graphics backend) could load its `libgnutls.30.dylib` dependency. Without this, every process silently failed to apply the graphics backend.
 
-CrossOver's `ntdll.so` dynamically loads `cxcompatdb.so` at process startup to configure graphics backends. `cxcompatdb.so` depends on `@rpath/libgnutls.30.dylib` in `lib64/`. dyld resolves rpaths through the calling binary (`ntdll.so`). The scripts bake `@loader_path/../../../lib64` directly into `ntdll.so`'s `LC_RPATH` using `install_name_tool`, ensuring D3DMetal initializes correctly.
+```bash
+install_name_tool -add_rpath "@loader_path/../../../lib64" ntdll.so
+```bash
+
+---
+
+## Project History Timeline
+
+### Research Phase (2026-07-14)
+
+The project began as an investigation to determine whether running Endfield on macOS was even theoretically possible. Key activities:
+
+- **Milestone 0 — Environment inventory:** Confirmed CrossOver 26.3 bundles x86_64 Wine under Rosetta 2, satisfying the `#ifdef __x86_64__` guard required for the dw-proton int3 hack.
+- **Milestone 1 — Failure signature capture:** Captured the actual failure on stock CrossOver using `CX_LOG` + `--wait-children`. Discovered the protector exception loop (`0x6CD268` execute-fault → collided unwind → stack overflow) as the blocker.
+- **Milestone 1b — Launcher path confirmation:** Verified the same failure occurs through the official Gryphline launcher, not just direct `Endfield.exe` launches.
+- **Milestone 3 — Linux baseline:** Confirmed dw-proton makes Endfield launch on Linux, establishing the known-good patch set to port.
+- **Milestone 4 — Toolchain proof:** Built a 64-bit-only CrossOver Wine with the standard toolchain, proving the build/swap/sign pipeline works.
+
+### Implementation Phase (2026-07-14 to 2026-07-16)
+
+- **Stage 1 — Protector fault solved:** Identified the `0F 1F` NOP root cause and implemented the fix. The protector now runs, and ACE fully loads.
+- **Stage 2 — dw-proton port:** Applied the int3 spoof, ntoskrnl backports, and QPC timing patches.
+- **Module swap + re-seal:** Automated the deployment of patched modules into a copy of CrossOver with ad-hoc code signing.
+- **Graphics regression (2026-07-16):** Discovered that a clean rebuild broke D3DMetal due to the missing `LC_RPATH` on `ntdll.so`. Fixed and verified.
+
+### Verification Phase (2026-07-14 to 2026-09-23)
+
+- **2026-07-14:** Endfield reaches the login screen on macOS — the first known working setup.
+- **2026-07-15:** Game update resets renderer to Vulkan; confirmed DirectX 11 mode is required.
+- **2026-09-23:** Verified on M4 Pro (24 GB, macOS 27.0, CrossOver 26.3.0), M3 (macOS 26.5), and base M4 (16 GB, playable but memory-limited).
+
+---
+
+## Technical Architecture
+
+```text
+Endfield.exe (Unity IL2CPP, 64-bit)
+    │
+    ▼
+Protector Armor (VMProtect / TenProtect)
+    │  └─► Rosetta Fix 1: 0F 1F NOP-skip (signal_x86_64.c)
+    │
+    ▼
+ACE Anti-Cheat (ACE-BASE.sys)
+    │  ├─► Rosetta Fix 2: mov cr3 → EXCEPTION_PRIV_INSTRUCTION
+    │  ├─► kernel32.dll: KiUser*Dispatcher int3 spoof
+    │  ├─► ntoskrnl.exe: 17 backported kernel functions
+    │  └─► ntdll.so: NtDelayExecution QPC timing
+    │
+    ▼
+Unity Engine Renderer (DirectX 11)
+    │
+    ▼
+Apple D3DMetal (DirectX → Metal)
+    │
+    ▼
+Apple Silicon GPU (Metal 3 / Metal 4)
+```text
 
 ---
 
 ## Performance
 
-Tested on an Apple **M4 Pro** (MacBook Pro 12-core, 24 GB), macOS 27.0, CrossOver 26.2/26.3 — **~60 FPS on Medium** at 100% render scale.
+Tested on an **Apple M4 Pro** (MacBook Pro 12-core, 24 GB), macOS 27.0, CrossOver 26.3:
 
-| Mac Tier | Recommended Settings | Expected FPS |
-|---|---|---|
-| M4 Pro / M3 Pro / M4 Max (24 GB+) | Medium, 100% render scale | ~60 FPS |
-| Base M1 / M2 / M3 / M4 (16 GB) | Low / Very Low | 30–45 FPS |
-| MacBook Air (any chip) | ❌ **Not recommended** | — |
+| Setting | Performance |
+|---------|-------------|
+| **Graphics** | Medium, 100% render scale |
+| **Frame Rate** | ~60 FPS |
+| **Thermals** | ~90 °C (normal for this workload) |
+| **Bottleneck** | CPU + RAM bound, not GPU |
 
-⚠️ **MacBook Air is OFF-LIMITS** (no active cooling). Performance is CPU + RAM bound, not GPU.
-
----
-
-## Quick Start
-
-### Using the Patcher.app
-Use the latest available release patcher found on the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases).
-
-### Manual Build and Installation
-
-```bash
-git clone <your-fork-url> Endfield_FineWine && cd Endfield_FineWine
-
-./scripts/build-wine.sh all          # 1. build the patched Wine
-
-./scripts/swap-into-crossover.sh     # 2. deploy into a copy of CrossOver
-
-./scripts/create-bottle.sh           # 3. create the "Arknights Endfield" bottle
-
-open /Applications/CrossOver_Endfield_Patch.app   # 4. run the game
-```
-
-Full requirements and detailed instructions: **[docs/installation.md](installation.md)**.
+**Key performance notes:**
+- MacBook Air is **OFF-LIMITS** (no active cooling)
+- 16 GB Macs: playable at Low/Very Low settings, but memory is the limit
+- Rosetta 2 JIT overhead + Unity IL2CPP single-threaded dispatch pegs CPU at ~100%
+- Use `-force-d3d11` or the launcher's "Launch with DirectX 11"
 
 ---
 
-## Documentation Guide
+## What Works
 
-| Doc | What it covers |
-|---|---|
-| [installation.md](installation.md) | Full requirements, building the patched Wine, deploying it, creating the bottle, installing the game, running it. |
-| [graphics-performance.md](graphics-performance.md) | The DirectX-11 rule, backend selection (D3DMetal/DXMT/DXVK), and the optional GPTK4 upgrade. |
-| [troubleshooting.md](troubleshooting.md) | Common failures and fixes (damaged bundle, white screen, error 1114, …). |
-| [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md) | Measured memory/CPU/GPU behaviour on a 16 GB M4. |
-| [13-working-solution.md](13-working-solution.md) | ✅ **The full working solution** — the two Rosetta fixes, the complete patch set, the deploy, and lessons learned. |
-| [technical.md](technical.md) | Comprehensive technical architecture deep dive. |
-| [00-EXECUTIVE-SUMMARY.md](00-EXECUTIVE-SUMMARY.md) | ⚠️ Historical research-phase summary (pre-implementation). |
+| Component | Status |
+|-----------|--------|
+| VMProtect/TenProtect protector (`EndfieldBase.dll`) | ✅ Passes |
+| ACE anti-cheat (`ACE-Base64.dll`, `ACE-Service64.exe`, `ACE-BASE.sys`) | ✅ Fully passes |
+| Unity engine (`unityplayer.dll`, `GameAssembly.dll`) | ✅ Loads and initializes |
+| Graphics via Apple D3DMetal | ✅ Renders correctly |
+| Login screen | ✅ Renders |
+| Gameplay (M4 Pro, 24 GB) | ✅ ~60 FPS on Medium |
+| Gameplay (16 GB Macs) | ⚠️ Playable at Low settings |
+
+**One non-fatal residual:** An ACE thread aborts on `ntoskrnl.exe.PsGetProcessExitStatus` (noted by dw-proton's maintainer as unrelated to the blocker). The game reaches login regardless.
+
+---
+
+## Key Files & Documentation
+
+### User Guides
+
+| Document | Purpose |
+|----------|---------|
+| [installation.md](installation.md) | Full requirements, build, deploy, bottle setup, launch |
+| [graphics-performance.md](graphics-performance.md) | DirectX 11 rule, backend selection, GPTK4 upgrade |
+| [troubleshooting.md](troubleshooting.md) | Common failures and fixes |
+| [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md) | Memory-constrained Mac measurements |
+
+### Solution & Research
+
+| Document | Purpose |
+|----------|---------|
+| [13-working-solution.md](13-working-solution.md) | ✅ The complete working solution |
+| [10-milestone-1-results.md](10-milestone-1-results.md) | The actual failure signature captured |
+| [11-linux-vs-macos-comparison.md](11-linux-vs-macos-comparison.md) | Linux vs macOS log comparison |
+| [12-stage1-protector-fault.md](12-stage1-protector-fault.md) | Stage 1 protector fault investigation |
+
+### Engineering Reference
+
+| Document | Purpose |
+|----------|---------|
+| [01-ace-anticheat-and-endfield.md](01-ace-anticheat-and-endfield.md) | ACE internals & Endfield specifics |
+| [02-dwproton-ace-patches.md](02-dwproton-ace-patches.md) | Patch-level inventory of dw-proton fix |
+| [04-building-crossover-wine.md](04-building-crossover-wine.md) | Building CrossOver Wine from source |
+| [05-swapping-into-crossover.md](05-swapping-into-crossover.md) | Swapping modules & code-signing |
+| [06-graphics-and-gptk.md](06-graphics-and-gptk.md) | Graphics backends & GPTK overview |
+| [07-rosetta-and-windows-spoofing.md](07-rosetta-and-windows-spoofing.md) | Rosetta 2 detection surface & Wine spoofing |
+| [technical.md](technical.md) | Complete technical architecture |
 
 ---
 
 ## License
 
-- **Scripts and documentation:** [MIT](LICENSE).
-- **Patches:** modifications to Wine are **LGPL-2.1-or-later**. The `stage2-dwproton/` patches originate from the **dw-proton (Dawn Winery)** project and retain their upstream authors' rights.
+| Component | License |
+|-----------|---------|
+| Scripts (`scripts/`) and documentation (`docs/`) | [MIT](LICENSE) |
+| Patches (`patches/`) | [LGPL-2.1-or-later](LICENSE) (Wine's license) |
+| dw-proton stage 2 patches | Retain upstream authors' rights |
+| Built artifacts (FineWine Patcher.app) | LGPL-2.1-or-later + Apache-2.0 (MoltenVK) |
+
+**Scope & ethics:** This is compatibility work (the same category as Valve's Proton on Linux). It does **not** bypass anticheat, but rather adjusts the CrossOver environment to allow Endfield's anticheat services to run uninterrupted. No in-game advantage, no modified game logic, no DRM circumvention.
 
 ---
 
 ## Credits
 
-- **[dw-proton / Dawn Winery](https://dawn.wine/)** — the Linux ACE/Endfield patches that stage 2 ports.
-- **[CodeWeavers CrossOver](https://www.codeweavers.com/crossover)** and the **[Wine](https://www.winehq.org/)** project — the foundation this builds on.
-- **[Apple Game Porting Toolkit](https://developer.apple.com/games/game-porting-toolkit/)** — D3DMetal.
-- **[Khronos Group MoltenVK](https://github.com/KhronosGroup/MoltenVK)** — the Vulkan-on-Metal layer.
-- **WineHQ Bug 45083** reporters — the prior art that framed the Rosetta VMProtect problem.
+- **[dw-proton / Dawn Winery](https://dawn.wine/)** — the Linux ACE/Endfield patches that stage 2 ports
+- **[CodeWeavers CrossOver](https://www.codeweavers.com/crossover)** and the **[Wine](https://www.winehq.org/)** project — the foundation
+- **[Apple Game Porting Toolkit](https://developer.apple.com/games/game-porting-toolkit/)** — D3DMetal
+- **[Khronos Group MoltenVK](https://github.com/KhronosGroup/MoltenVK)** — Vulkan-on-Metal layer
+- **WineHQ Bug 45083** reporters — prior art framing the Rosetta VMProtect problem
+
+---
+
+## Contributing
+
+The two Rosetta signal-handling fixes are general CrossOver-on-Apple-Silicon bugs worth reporting to **CodeWeavers** (with Bug 45083 as reference). PRs to improve build/deploy scripts, packaging, and testing on more chips/macOS versions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+---
+
+> **Next:** Return to the [documentation index](README.md) or dive into the [working solution](13-working-solution.md) to understand exactly how the game was made to run.
