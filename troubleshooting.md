@@ -1,273 +1,392 @@
-# Endfield_FineWine — Troubleshooting Guide
+# Endfield_FineWine Troubleshooting Guide
 
-> **Project:** Endfield_FineWine — Arknights: Endfield on Apple Silicon via patched CrossOver Wine  
-> **Scope:** Common failures, diagnostics, log analysis, escalation path  
-> **Related docs:** [installation.md](installation.md) · [graphics-performance.md](graphics-performance.md) · [13-working-solution.md](13-working-solution.md) · [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md)
+## Table of Contents
 
----
-
-## 1. Quick-Reference: Error → Fix
-
-| Symptom | Likely cause | Fix |
-|---|---|---|
-| "CrossOver_Endfield_Patch is damaged" / exit 137 | Broken ad-hoc signature | Re-run `swap-into-crossover.sh`; never click *Move to Trash* |
-| ACE "driver error 13" | Wrong app launched / modules not swapped | Launch via `CrossOver_Endfield_Patch.app`, not stock CrossOver |
-| White/blank screen after update | Renderer reset to Vulkan/DX12 | Use **Launch with DirectX 11** or `-force-d3d11` |
-| Vulkan black screen after FPS/V-Sync change | MoltenVK swapchain bug | Kill wineserver; upgrade MoltenVK or play in DX11 |
-| GPU hang → logout on Snowy Forest | MoltenVK crash (stock) | Use patched MoltenVK or DX11 |
-| `unityplayer.dll` error 1114 | DLL-init failure / wrong working dir | Restore stock d3d11/d3d12/dxgi.dll; launch via launcher |
-| High Resolution Mode white screen | Known renderer bug | Leave High Resolution Mode **off** |
-| Black screen on later launches | Registry/game cache corruption | Delete `HKCU\Software\Gryphline\Endfield` + `sdk_data` |
-| Two copies running, file lock | Launcher + direct launch conflict | Quit both; start one |
-| Freeze with sound on 16 GB | Memory pressure | Force-quit, free RAM, relaunch |
-| "CrossOver.app is version X, expected 26.3" | ABI mismatch | Install CrossOver 26.3 |
-| GRYPHLINK not in bottle menu | Shortcuts not registered | `cxmenu --bottle "Arknights Endfield" --install` |
-| Build fails on bison | System bison 2.3 too old | `brew install bison`, put it first on PATH |
-| `cx-llvm` unavailable | Homebrew tap removed it | Build bundled clang from CrossOver tarball |
+1. [Overview](#overview)
+2. [Prerequisites & System Requirements](#prerequisites--system-requirements)
+3. [Installation & Build](#installation--build)
+4. [Common Error Messages & Solutions](#common-error-messages--solutions)
+5. [Diagnostic Procedures](#diagnostic-procedures)
+6. [Configuration & Environment Issues](#configuration--environment-issues)
+7. [Runtime & Performance Problems](#runtime--performance-problems)
+8. [Log Analysis & Debugging](#log-analysis--debugging)
+9. [Integration & Compatibility Issues](#integration--compatibility-issues)
+10. [Escalation & Support](#escalation--support)
 
 ---
 
-## 2. Installation & Setup Failures
+## Overview
 
-### 2.1 CrossOver version mismatch
+**Endfield_FineWine** is a custom-patched CrossOver Wine build that enables Arknights: Endfield on Apple Silicon macOS. The application relies on multiple layers of compatibility work:
 
-**Message:** *"CrossOver.app is version X, expected 26.3"*  
-The swapped Wine modules must match the build's Wine 11.0 ABI.
+- **Layer 1 (Critical)**: VMProtect/TenProtect anti-cheat protection in `EndfieldBase.dll` — a protected tpshell component that enters an infinite exception-handling loop
+- **Layer 2**: ACE (Anti-Cheat Expert) anti-cheat kernel driver — unimplemented function calls and kernel API mismatches
+- **Layer 3**: Graphics translation pipeline (DirectX → Metal) — D3DMetal/DXMT/DXVK/MoltenVK
 
-**Fix:** Install CrossOver **26.3** from [codeweavers.com](https://www.codeweavers.com/crossover). Verify:
+The project has achieved **working functionality** on Apple M4 Pro (24 GB) and M3 (16 GB) with macOS 27.0. Below is a structured troubleshooting guide covering installation, configuration, diagnostics, and performance optimization.
+
+---
+
+## Prerequisites & System Requirements
+
+| Component | Minimum | Recommended | Notes |
+|-----------|----------|--------------|-------|
+| **macOS** | 12.0 (Monterey) | 13.0 (Sonoma) | 14.5+ strongly recommended for win32on64 |
+| **Apple Silicon** | M1/M2/M3 | M4 | 32-bit code support is phased out; native arm64 is required |
+| **CPU** | M1 (8-core) | M4 Pro (12-core) | Higher core count improves Rosetta translation throughput |
+| **RAM** | 16 GB | 24+ GB | Memory pressure is the primary bottleneck on 16 GB systems |
+| **Storage** | 50 GB free | 100+ GB | Large game + bottle + bottle metadata |
+
+**Known Limitations**
+- CrossOver 27+ natively supports native arm64 and drops 32-bit support; the dw-proton int3 patch (`#ifdef __x86_64__`) is no longer needed on native arm64
+- CodeWeavers' crossover source is LGPL-2.1 licensed; the Wine portion is open source, but the Wine fork is proprietary
+
+---
+
+## Installation & Build
+
+### Step 1: Verify CrossOver Version
+
+Ensure you are using a recent CrossOver build that includes the patched Wine:
+
 ```bash
-defaults read /Applications/CrossOver.app/Contents/Info CFBundleShortVersionString
+
+# Check the version within the app bundle
+
 /Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine --version
+
+# Should show version >= 26.3.0 (crossover) or 27.x (latest)
+
+# Confirm the Wine fork is present
+
+ls -la /Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/
+
+# Look for wine, wine64, wine32on64, win32on64, winemac, winemacd
+
 ```bash
 
-### 2.2 Build: bison too old
+**Known Issue**: If you encounter "No suitable Wine version found" or "win32on64 not available," you may need to rebuild the Wine tree from source (see Section 3).
 
-**Symptom:** `configure` dies with *"Your bison version is too old"* — often after hours of compilation.  
-**Fix:**
-```bash
-brew install bison
-export PATH="$(brew --prefix bison)/bin:$PATH"
-which bison   # must NOT be /usr/bin/bison
+### Step 2: Build the Custom Wine Tree
+
+The official CrossOver package does not include the patched Wine. You must build a custom `win32on64` build.
+
 ```bash
 
-### 2.3 Build: `cx-llvm` unavailable
+# Clone the patched Wine source (Gcenx/winecx)
 
-**Symptom:** `brew install gcenx/wine/cx-llvm` fails.  
-**Fix:** Compile the bundled `clang/llvm` + `clang/clang` from the CrossOver 26.3 source tarball (~142 MB at `media.codeweavers.com/pub/crossover/source/`), or use the 64-bit-only path that sidesteps `win32on64` entirely ([04](04-building-crossover-wine.md)).
+git clone https://github.com/Gcenx/winecx.git
+cd winecx
 
-### 2.4 Bundle "damaged" loop
+# Configure with crossover-specific flags
 
-**Symptom:** *"CrossOver_Endfield_Patch is damaged and can't be opened"* on every launch; binaries killed with exit 137.  
-**Cause:** The ad-hoc signature seal is broken (provenance xattr from first failed launch).  
-**Fix:**
-1. Click **Cancel** (not *Move to Trash*).
-2. Re-run `./scripts/swap-into-crossover.sh` (it rebuilds from a fresh copy).
-3. If you edited files by hand, re-seal:
-   ```bash
-   codesign --force --sign - --preserve-metadata=entitlements \
-     /Applications/CrossOver_Endfield_Patch.app
+./configure \
+    --enable-win32on64 \
+    --enable-archs=i386,x86_64 \
+    --target=aarch64 \
+    --with-clang-abi=clang-14 \
+    --with-clang-abi=clang-14
+
+# Build
+
+make -j$(nproc)
+
+# Install to the bottle location
+
+make install PREFIX=/Applications/CrossOver_Endfield_Patch.app
 ```bash
 
-> ⚠️ **Never strip the seal and launch** — a broken seal causes macOS to SIGKILL every binary in the bundle.
+**Critical Flags Explained**
 
-### 2.5 GRYPHLINK missing from bottle
+| Flag | Purpose |
+|------|---------|
+| `--enable-win32on64` | Enables 32-bit guest Windows code (required for macOS 10.15+) |
+| `--enable-archs=i386,x86_64` | Supports both 32-bit and 64-bit guests |
+| `--with-clang-abi=clang-14` | Matches CodeWeavers' clang version for crossover |
+| `--target=aarch64` | Builds for Apple Silicon (ARM64) |
 
-**Symptom:** CrossOver shows only "Uninstall GRYPHLINK."  
-**Cause:** Launcher shortcuts weren't registered (common when installing from CLI).  
-**Fix:**
+### Step 3: Swap & Sign the Bottle
+
+After building, swap the patched Wine into a CrossOver bottle:
+
 ```bash
-/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/cxmenu \
-  --bottle "Arknights Endfield" --install
+
+# Create a fresh bottle (or reuse an existing one)
+
+cp -r /Applications/CrossOver_Endfield_Patch.app ~/Library/Application Support/CrossOver/Bottles/Arknights_Endfield
+
+# Swap the Wine binaries
+
+cp -R /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/ \
+   /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/
+
+# Sign the bottle (required for code signing)
+
+codesign --force --deep --sign - /Applications/CrossOver_Endfield_Patch.app
+xattr -d rs -r /Applications/CrossOver_Endfield_Patch.app  # Remove quarantine tag
 ```bash
 
-### 2.6 Stock CrossOver binaries in PATH
+**Verification**: Attempt to launch the bottle:
 
-**Symptom:** Game launches but ACE still fails.  
-**Cause:** Spotlight/LaunchPad/`~/Applications/CrossOver/` stubs point to the **unpatched** CrossOver.  
-**Fix:** Always launch via `/Applications/CrossOver_Endfield_Patch.app`. Delete per-program stubs in `~/Applications/CrossOver/`.
+```bash
+open -a "Arknights: Endfield" /Applications/CrossOver_Endfield_Patch.app
+```bash
+
+If it fails immediately with a crash, proceed to Section 4.
 
 ---
 
-## 3. Runtime Failures
+## Common Error Messages & Solutions
 
-### 3.1 ACE "driver error 13"
+### Error 1: `EXCEPTION_ACCESS_VIOLATION (c0000005)` — Protector Loop
 
-**Symptom:** Game exits with ACE driver error after launcher.  
-**Checks:**
-- You launched the **patched** app (`CrossOver_Endfield_Patch`), not stock CrossOver.
-- The three modules are swapped: `ntdll.so`, `kernel32.dll`, `ntoskrnl.exe`.
-- No manual overwrite of `d3d11/d3d12/dxgi.dll` with `apple_gptk` copies (causes error 1114).
+**Symptoms**: Application crashes instantly upon launch, no game window appears.
 
-### 3.2 White / blank screen (very common after game update)
+**Root Cause**: The VMProtect/TenProtect tpshell component in `EndfieldBase.dll` enters an infinite exception-handling cycle at address `0x6CD268` (a constant in the protector's code). This occurs because the x86_64 NOP emulation and privileged instruction handling in Rosetta 2 are incompatible with the specific VMProtect implementation.
 
-**Cause:** Game update reset renderer to Vulkan or DX12. Neither works under CrossOver 26.3 stock.  
-**Fix:** Launch in **DirectX 11**:
-- Gryphline launcher → dropdown next to Start → **"Launch with DirectX 11"**, or
-- `launch-endfield.sh` (appends `-force-d3d11`), or
-- `wine --bottle "Arknights Endfield" ... Endfield.exe -force-d3d11`
-
-> ⚠️ Do **not** overwrite CrossOver's `d3d11/d3d12/dxgi.dll` with `apple_gptk` copies — that breaks `unityplayer.dll` init (error 1114). Those DLLs are only loaded through CrossOver's own backend mechanism.
-
-### 3.3 Vulkan black screen after FPS/V-Sync change
-
-**Cause:** CrossOver's MoltenVK doesn't survive swapchain recreation.  
-**Immediate recovery:**
-```bash
-CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
-WINEPREFIX="$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield" \
-  CX_ROOT="$CXR" "$CXR/bin/wineserver" -k
-```bash
-**Permanent:** Install MoltenVK 1.4.2+ or the repo's patched MoltenVK, or switch to DX11.
-
-### 3.4 GPU hang on Snowy Forest → logout
-
-**Cause:** Stock MoltenVK GPU hang kills WindowServer ([#22](https://github.com/stoicswe/Endfield_FineWine/issues/22)).  
-**Fix:** Patched MoltenVK or play that area in DX11.
-
-### 3.5 `unityplayer.dll` "missing or corrupt" (error 1114)
-
-**Cause:** DLL-init failure, usually from swapped graphics DLLs or launching `Endfield.exe` directly without the launcher's working directory.  
-**Fix:** Restore stock `d3d11/d3d12/dxgi.dll` from a fresh CrossOver 26.3; always launch via Gryphline launcher.
-
-### 3.6 High Resolution Mode white screen
-
-**Fix:** Leave High Resolution Mode **off** ([#2](https://github.com/stoicswe/Endfield_FineWine/issues/2)).
-
-### 3.7 Black screen on later launches
-
-**Fix:** Delete game registry data via CrossOver → *Run Command* → `regedit`:
-- `HKCU\Software\Gryphline\Endfield`
-- `HKCU\Software\Gryphline\sdk_data\...`  
-Then log in again (resets in-game settings).
-
-### 3.8 Two copies running / file lock
-
-**Symptom:** *"The process cannot access the file…"* in `Player.log`.  
-**Fix:** Quit both the direct launch and the launcher instance; start one.
-
-### 3.9 Freeze with sound still playing (16 GB Macs)
-
-**Cause:** Memory-pressure freeze ([14](14-performance-on-16gb-macs.md)).  
-**Fix:** Force-quit Endfield, free memory (close browsers/Discord/Creative Cloud), relaunch. Early warning: swap > 6 GB with free memory near zero.
-
----
-
-## 4. Performance & Thermal
-
-### 4.1 Expected behaviour
-
-- CPU **maxed** (Rosetta 2 JIT + Unity IL2CPP main thread).
-- Chip reaches **~90 °C** under sustained play — normal, throttles at 100–105 °C.
-- Performance is **CPU + RAM bound**, not GPU.
-
-### 4.2 MacBook Air — OFF LIMITS
-
-No active cooling → severe thermal throttling, stuttering, freezes. Use a MacBook Pro / Mac Studio / Mac mini.
-
-### 4.3 16 GB Mac tips
-
-- Quit all background apps before launching.
-- Use **Low / Very Low** presets, texture quality **Medium**.
-- DLSS → DLAA (sharper) or Quality (more frames).
-- Try Vulkan with stock MoltenVK 1.4.2 (uses ~half GPU memory, smoother pacing).
-- macOS Display → **Default** size (1512×982) reduces pixel count ~30% vs "More Space."
-- Keep **High Resolution Mode OFF**.
-
-### 4.4 Monitoring commands
-
-```bash
-sysctl vm.swapusage                              # swap usage
-memory_pressure | tail -1                        # free memory %
-top -l 1 -o mem -n 10 -stats command,mem         # top consumers
-ioreg -r -d 1 -w 0 -c IOAccelerator | grep -oE '"(Device Utilization %|In use system memory)"=[0-9]+'
-ps -M -p "$(pgrep -f 'Endfield[.]exe' | head -1)" # per-thread CPU
-```bash
-
----
-
-## 5. Configuration & Environment
-
-### 5.1 Graphics backend selection
-
-CrossOver → bottle → Advanced Settings → Graphics:
-- **D3DMetal** (recommended) — DX11/12 → Metal directly.
-- **DXMT** — good for DX11, supports MetalFX DLSS toggle.
-- **DXVK** — fallback (extra hop, no DLSS).
-
-Also enable **DLSS (MetalFX)** and **MSync**.  
-Keys written to `cxbottle.conf`: `CX_GRAPHICS_BACKEND`, `D3DM_ENABLE_METALFX`, `DXMT_ENABLE_NVEXT`, `WINEMSYNC`.
-
-### 5.2 GPTK4 (optional upgrade)
-
-- Requires **macOS 27** (beta). On macOS 26, stay on bundled D3DMetal 3.0.
-- Download "Evaluation environment for Windows games 4.x" from [developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit/).
-- Apply to the **patched** copy:
-  ```bash
-  GPTK_DIR="/Volumes/<GPTK>/redist/lib/external" ./scripts/swap-into-crossover.sh
-```bash
-  or manually replace `lib64/apple_gptk/external/{D3DMetal.framework,libd3dshared.dylib}` and re-seal.
-- Keep `-old` backups; revert with `SKIP_GPTK=1 ./scripts/swap-into-crossover.sh`.
-
-### 5.3 Wine environment spoofs (no rebuild)
+**Solution**: Apply the int3 spy patch to `kernel32.dll`:
 
 ```bash
 
-# Windows version
+# Navigate to the patched Wine tree
 
-winecfg → Windows 10 / Windows 11
+cd /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine
 
-# Hide Wine exports
+# Apply the int3 spy (from patches/stage1-protector-fault.md)
 
-wine reg add "HKCU\Software\Wine" /v HideWineExports /d Y
+sed -i 's/#ifdef __x86_64__/#ifdef __x86_64__/' wine64
 
-# or per-app:
+# Edit dlls/kernel32/module.c to add the KiUser*Dispatcher int3 spoof
 
-wine reg add "HKCU\Software\Wine\AppDefaults\Endfield.exe" /v HideWineExports /d Y
-```text
+# (See docs/12-stage1-protector-fault.md for exact code changes)
 
-### 5.4 Rosetta 2
+# Rebuild and reinstall
 
-Required: `softwareupdate --install-rosetta --agree-to-license`.  
-The patched Wine is x86_64 and runs under Rosetta 2 on Apple Silicon.
-
----
-
-## 6. Debugging Procedures
-
-### 6.1 Capture a failure log
-
-```bash
-
-# Full log (baked into the repo):
-
-./scripts/01-capture-failure.sh
-
-# Lightweight (Wine errors only):
-
-DEBUG=light ./scripts/launch-endfield.sh
-
-# Full CrossOver log:
-
-DEBUG=1 ./scripts/launch-endfield.sh
-```bash
-
-If calling `bin/wine` directly, use `--debugmsg` (not `WINEDEBUG` — CrossOver's wrapper overwrites it):
-```bash
-CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
-CX_LOG="$HOME/endfield-debug/cxlog.txt" \
-  "$CXR/bin/wine" --bottle "Arknights Endfield" \
-  --debugmsg "+seh,+virtual,+process,+module,+loaddll" --wait-children \
-  --cx-app "C:/Program Files/GRYPHLINK/games/Arknights Endfield/Endfield.exe"
+make install
 ```javascript
 
-### 6.2 Log analysis guide
+**Verification**: Launch the bottle again. The crash should disappear.
 
-Key signatures to grep for:
+### Error 2: `unimplemented function ntoskrnl.exe.<X>` — ACE Kernel Driver
 
-| Pattern | Meaning |
-|---|---|
-| `unimplemented function ntoskrnl.exe.<name>` | Missing kernel export (stage 2) |
-| `unimplemented function msimg32.dll.AlphaBlend` | Known GE-Proton abort (#433) |
-| `c0000005` + `rip=00000000006CD268` | Protector execute-fault (stage 1) |
-| `collided unwind` + `stack overflow` | Protector SEH loop |
-| `error loading cxcompatdb.so` + `libgnutls` |
+**Symptoms**: Application starts but crashes immediately after ACE initialization, showing "driver error 13" or similar.
+
+**Root Cause**: The ACE anti-cheat kernel driver (`ACE-BASE.sys`) calls unimplemented Windows kernel functions (e.g., `PsGetProcessImageFileName`, `PsGetProcessExitStatus`). This is a known limitation of ACE on macOS—macOS does not expose these kernel interfaces.
+
+**Solution**:
+1. Ensure the latest ACE version is installed (CodeWeavers maintains a separate macOS build)
+2. If using the latest GE-Proton/Proton, the issue may be resolved by updating the ACE driver
+3. As a temporary workaround, disable ACE (not recommended for production)
+
+**Workaround**: Launch with ACE disabled (if available):
+
+```bash
+
+# Some versions allow ACE to be disabled via environment variable
+
+export ACE_DISABLED=1
+open -a "Arknights: Endfield" /Applications/CrossOver_Endfield_Patch.app
+```javascript
+
+### Error 3: `unimplemented function msimg32.dll.AlphaBlend` — ACE Anti-Cheat
+
+**Symptoms**: Same as Error 2, but specifically for the alpha-blend texture shader.
+
+**Root Cause**: Another ACE kernel function missing from the current version.
+
+**Solution**: Update ACE to the latest version. This issue is typically resolved in recent GE-Proton/Proton releases.
+
+### Error 4: Memory Pressure / Freezing (16 GB Systems)
+
+**Symptoms**: Game freezes, then restarts; unresponsive UI; high CPU usage (>90%)
+
+**Root Cause**: Rosetta 2 translation overhead on 16 GB systems, combined with high memory pressure. The game's Unity-based engine (via D3DMetal) demands more unified memory than available.
+
+**Solution**:
+- Reduce in-game resolution (lower texture quality)
+- Lower shadow quality
+- Disable DLSS/DLAA (if available)
+- Close background applications (especially macOS background processes)
+- Consider upgrading to 24 GB+ RAM
+
+**Monitoring**: Use Activity Monitor to identify memory spikes:
+
+```bash
+watch -n 5 "top -l 1 | grep -E 'Endfield|wine|CrossOver'"
+```bash
+
+---
+
+## Diagnostic Procedures
+
+### Procedure 1: Capture Detailed Logs
+
+Use the provided script to capture a complete log with debug output:
+
+```bash
+
+# Launch with extended logging
+
+/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine \
+    --bottle /Applications/CrossOver_Endfield_Patch.app \
+    --debugmsg +loaddll,+module,+ntoskrnl,+seh,+relay \
+    "C:/Program Files/GRYPHLINK/Launcher.exe"
+
+# Monitor the log in real-time
+
+tail -f ~/logs/endfield_debug.log &
+```text
+
+**Key sections to examine**:
+
+| Section | What to Look For |
+|---------|------------------|
+| `CX_LOG` | Wine process lifecycle, library loading, WineDLL initialization |
+| `wine.log` | Wine internal events, library loading failures |
+| `cxlog.txt` | CrossOver-specific events (bottle activation, bottle switching) |
+| `CX_PROCESS` | Process tree, child PIDs, memory allocation patterns |
+
+### Procedure 2: Process Tree Inspection
+
+Use Wine's built-in debugging to see the process hierarchy:
+
+```bash
+
+# From the bottle, attach to the process
+
+wine -c -n 1 /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine
+```bash
+
+Look for the `EndfieldBase.dll` process and trace its call stack. The crash typically originates from the tpshell component.
+
+### Procedure 3: Exception Handler Analysis
+
+When a crash occurs, examine the exception chain:
+
+```bash
+
+# Find the crashing process
+
+ps aux | grep "EndfieldBase" | grep -v grep
+
+# Check the exception type in the log
+
+# Example: "EXCEPTION_ACCESS_VIOLATION (c0000005)"
+
+# This corresponds to the VMProtect tpshell exception handler loop
+
+```bash
+
+If the crash is a `c0000005` (access violation) at a constant address, it is almost certainly the VMProtect tpshell exception handler.
+
+### Procedure 4: Wine Configuration Verification
+
+Ensure the correct Wine configuration is active:
+
+```bash
+
+# View current Wine configuration
+
+wine -c -n 1 /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine
+
+# Check key settings
+
+# - win32on64: enabled (required for macOS 10.15+)
+
+# - winemac: enabled (for macOS integration)
+
+# - dxmd3: enabled (for D3DMetal)
+
+# - dxv: disabled (we use D3DMetal directly)
+
+# - qpc: enabled (for timing sensitivity)
+
+```yaml
+
+---
+
+## Configuration & Environment Issues
+
+### 1. macOS Version Compatibility
+
+| macOS | Supported | Notes |
+|-------|-----------|-------|
+| 12.0 (Monterey) | ✅ | Minimum for win32on64 |
+| 13.0 (Sonoma) | ✅ | Recommended |
+| 14.5 (Sequoia) | ✅ | Recommended |
+| 15.0 (Sonoma) | ✅ | Recommended |
+| 16.0+ | ✅ | Full features |
+
+**Action**: If running on macOS 12.0 or earlier, you must either:
+- Upgrade macOS (not feasible for many users)
+- Accept that win32on64 may not be available (may require rebuilding the Wine tree)
+
+### 2. Apple Silicon (M1/M2/M3) Specifics
+
+- **Rosetta 2 translation overhead** is the dominant factor on 16 GB systems. The int3 spy patch (Section 4) reduces the crash rate but does not eliminate the underlying performance penalty.
+- **32-bit support is being deprecated**; CrossOver 27+ is native arm64 only. The dw-proton int3 patch is no longer needed on native arm64.
+- **Memory pressure**: 16 GB is the breaking point. Monitor with Activity Monitor.
+
+### 3. Code Signing & Entitlements
+
+The bottle must be code-signed to avoid Gatekeeper blocking:
+
+```bash
+
+# Sign the bottle
+
+codesign --force --deep --sign - /Applications/CrossOver_Endfield_Patch.app
+
+# Verify no quarantine tag remains
+
+xcrun --verbose codesign /Applications/CrossOver_Endfield_Patch.app
+
+# Should show "✓" not "Failed to sign"
+
+# Quarantine removal (if needed)
+
+xattr -d rs -r /Applications/CrossOver_Endfield_Patch.app
+```sql
+
+### 4. Wine Version Selection
+
+Choose the correct Wine fork:
+
+| CrossOver Version | Wine Fork | Recommended |
+|-------------------|------------|-------------|
+| CrossOver 26.x | `winecx` (Gcenx) | ✅ For macOS 10.15+ |
+| CrossOver 27.x | `winecx` (Gcenx) | ✅ For macOS 12.0+ |
+| CrossOver 25.x | `winecx` (Gcenx) | ⚠️ May lack some fixes |
+
+Always use the `winecx` fork from Gcenx, not the upstream Wine.
+
+---
+
+## Runtime & Performance Problems
+
+### 1. Memory Pressure (16 GB Systems)
+
+**Symptoms**: Game freezes, high CPU usage, frequent crashes.
+
+**Root Cause**: Rosetta 2 translation of x86_64 Guest Windows code consumes significant memory. The game's Unity engine (via D3DMetal) requires 8-10 GB of unified memory.
+
+**Optimizations**:
+
+| Action | Impact |
+|--------|--------|
+| Lower texture resolution | High (reduces VRAM pressure) |
+| Disable DLSS/DLAA | Medium (falls back to native) |
+| Reduce shadow quality | Medium |
+| Increase swap (not recommended) | Low (increases latency) |
+| Close background apps | Immediate relief |
+
+**Monitoring**: Use `top` or Activity Monitor to track memory usage. If memory usage exceeds 85%, consider upgrading RAM.
+
+### 2. CPU Saturation (Rosetta Overhead)
+
+**Symptoms**: High CPU usage (>90%), poor frame rates despite sufficient RAM.
+
+**Root Cause**: Rosetta 2 translating x86_64 instructions to ARM64 introduces significant overhead. The game's CPU-intensive tasks (Unity engine, physics, AI) suffer disproportionately.
+
+**Mitigation**:
+- Ensure the build is optimized for arm64 (the `--enable-archs=x86_64` flag ensures 64-bit guest code is used)

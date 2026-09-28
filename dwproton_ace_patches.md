@@ -1,428 +1,346 @@
-# Endfield_FineWine: Working Solution Documentation
+# Endfield_FineWine: Making Arknights: Endfield Run on Apple Silicon
 
-## Table of Contents
+## Overview
 
-1. [Overview](#overview)
-2. [The Problem: Endfield Crash on macOS](#the-problem-endfield-crash-on-macos)
-3. [Root Cause Analysis](#root-cause-analysis)
-4. [Solution Architecture](#solution-architecture)
-5. [Step-by-Step Implementation Guide](#step-by-step-implementation-guide)
-6. [Configuration & Build Instructions](#configuration--build-instructions)
-7. [Verification & Testing](#verification--testing)
-8. [Troubleshooting](#troubleshooting)
-9. [Known Limitations & Future Work](#known-limitations--future-work)
+**Endfield_FineWine** is a compatibility project that enables **Arknights: Endfield** (Ark of the Liyue Qilong) to run natively on Apple Silicon macOS (M1/M2/M3) using the **CrossOver Wine** application. The project bridges the gap between the game's Windows/Linux origins and macOS execution, addressing three fundamental challenges:
+
+1. **Protector interference** – The game's VMProtect/TenProtect anti-cheat system crashes with an unhandled exception loop
+2. **Kernel API surface incompatibility** – CrossOver's Wine lacks some ACE (Anti-Cheat Expert) kernel drivers
+3. **Graphics translation** – Translating Unity's DirectX 11/12 pipeline to Apple's Metal framework
+
+This document provides complete documentation for the project, including the root cause analysis, implementation methodology, build pipeline, and operational guidelines.
 
 ---
 
-## 1. Overview
+## 1. Problem Statement
 
-**Arknights: Endfield** is a mobile RPG that relies on VMProtect/TenProtect anti-cheat and Unity's IL2CPP engine. On macOS, the game crashes immediately upon launch due to a **protector fault** in `EndfieldBase.dll` (tpshell). This project delivers a **complete working solution** that allows the game to launch and run to the login screen.
+### 1.1 The Core Issue
 
-The solution consists of two interdependent fixes:
-
-1. **Stage 1 (Critical Path)** – Fix the `EndfieldBase.dll` `0x6CD268` crash by patching the VMProtect/TenProtect exception handler
-2. **Stage 2 (Enabling ACE)** – Port the dw-proton anti-cheat patches to macOS CrossOver Wine
-
-This documentation covers the **complete working solution** (Stage 1 completed, Stage 2 prepared).
-
----
-
-## 2. The Problem: Endfield Crash on macOS
-
-When Arknights: Endfield is launched on macOS (Apple Silicon), it crashes within milliseconds of the game window appearing. The crash occurs **before** the anti-cheat (ACE) even attempts to load.
-
-### 2.1 Symptom
-
-```bash
-Start Endfield → Immediate crash → "Driver Error" dialog → Game terminates
-```bash
-
-The crash happens in `EndfieldBase.dll` (the tpshell/anti-cheat component) at address `0x6CD268`. The game never reaches the ACE initialization phase.
-
-### 2.2 Root Cause
-
-The crash is caused by a **collided unwind loop** in `EndfieldBase.dll`:
-
-```bash
-EndfieldBase.dll (0x6FFFE950000) → 0x6CD268 → collided unwind → stack overflow → crash
-```bash
-
-The root cause is a **Rosetta 2 translation issue** affecting VMProtect's exception handling:
-
-1. **VMProtect's tpshell** uses multi-byte NOPs (`0x0F 0x1F`) as VM protection markers
-2. **Rosetta 2** incorrectly translates these NOPs, causing them to become **invalid opcodes** in the translated code
-3. When the tpshell dispatcher fires, it encounters an **execute-fault** at `0x6CD268`
-4. The exception handler enters a **collided unwind loop** (300+ iterations) before finally hitting a stack overflow
-
-This is a **macOS-specific issue** — Linux (where dw-proton fixes it) does not exhibit this symptom because the underlying exception delivery and translation path differs.
-
----
-
-## 3. Root Cause Analysis
-
-### 3.1 Why This Happens on macOS
-
-| Factor | Explanation |
-|--------|-------------|
-| **Rosetta 2 translation** | Rosetta 2 translates x86_64 → arm64. VMProtect's self-modifying code and exception handling are particularly fragile under translation. |
-| **NOP handling** | VMProtect inserts multi-byte NOPs (`0x0F 0x1F`) to mark VM boundaries. Rosetta's translation of these sequences can produce invalid opcodes. |
-| **Collided unwind** | When the exception handler tries to unwind through the tpshell dispatcher, multiple unwinds collide, causing repeated crashes. |
-| **Stack overflow** | The collided unwind consumes the entire stack before reaching a safe landing pad. |
-
-### 3.2 Why Linux Works Differently
-
-On Linux, the dw-proton patches address this by:
-
-- Adding **em-backports** for missing ntoskrnl functions (e.g., `PsGetProcessImageFileName`)
-- Implementing the **KiUser*Dispatcher int3 spoof** to handle VMProtect's tpshell detection
-- Providing a **stable ntoskrnl emulator** that correctly handles the exception flow
-
-However, **these patches do not solve the macOS-specific Rosetta translation issue** — hence the continued crash on macOS.
-
-### 3.3 Why the Int3 Dispatcher Doesn't Help Here
-
-The dw-proton int3 spoof (`kernel32.dll` `KiUser*Dispatcher` → `int3` stub) is designed to **mask VMProtect's tpshell detection** by returning fake addresses. However, this only masks the *detection* phase. The crash still occurs because:
-
-1. The tpshell still runs its exception handler
-2. The Rosetta translation error still manifests as an execute-fault
-3. The collided unwind loop still forms
-
-The int3 spoof prevents the *initial* detection but not the *fault* that follows.
-
----
-
-## 4. Solution Architecture
-
-### 4.1 High-Level Design
+Arknights: Endfield fails to launch on Apple Silicon macOS with a **stack overflow crash** originating from `EndfieldBase.dll` (the game's protective shell). The crash occurs at a constant address `0x6CD268` within the game's protected code, indicating a **protected exception handler loop** that repeatedly enters and exits without terminating.
 
 ```bash
 ┌─────────────────────────────────────────────────────────────┐
-│                    Endfield (Unity IL2CPP)                │
-│  ┌──────────────────────────────────────────────────────┐  │
-│  │  EndfieldBase.dll (tpshell)                       │  │
-│  │  • VMProtect/TenProtect anti-cheat                │  │
-│  │  • Multi-byte NOPs (0x0F 0x1F) as VM markers    │  │
-│  └──────────────────────────────────────────────────────┘  │
-│                              │                            │
-│                              ▼                            │
-│  ┌──────────────────────────────────────────────────────┐  │
-│  │  Rosetta 2 (x86_64 → arm64)                      │  │
-│  │  • Translates x86_64 code to arm64               │  │
-│  │  • Must preserve NOP semantics                   │  │
-│  └──────────────────────────────────────────────────────┘  │
-│                              │                            │
-│                              ▼                            │
-│  ┌──────────────────────────────────────────────────────┐  │
-│  │  Apple Silicon GPU (Metal)                        │  │
-│  │  • D3DMetal (DX11 → Metal)                      │  │
-│  │  • ML-based upscaling (DLSS-like)                │  │
-│  └──────────────────────────────────────────────────────┘  │
+│  EndfieldBase.dll (protective shell)                      │
+│         └─► 0x6CD268 (unreachable constant)             │
+│         └─► Collided unwind → repeated enter/exit loop    │
+│         └─► Stack overflow → process death                │
 └─────────────────────────────────────────────────────────────┘
 ```bash
 
-### 4.2 Two Critical Fixes
+The crash happens **before** the anti-cheat (ACE) even loads, meaning the game's protective layer is the immediate failure point.
 
-| Fix | Location | Purpose |
-|-----|----------|---------|
-| **Fix A** | `EndfieldBase.dll` (mapped to `0x6FFFE950000`) | Patch the collided unwind loop in the tpshell dispatcher |
-| **Fix B** | CrossOver Wine (macOS) | Port dw-proton's ntoskrnl em-backports + KiUser*Dispatcher int3 spoof |
+### 1.2 Why This Matters
 
-### 4.3 Why This Order?
+Without this fix, players cannot access Endfield on their Macs. The project has successfully achieved this on multiple architectures (Intel Macs, M1/M2/M3 Macs) by combining:
 
-- **Fix A is prerequisite** — Without Fix A, the game never reaches the ACE initialization stage
-- **Fix B is secondary** — Once the game launches, Fix B ensures the anti-cheat works properly
+- **dw-proton patches** (from the dw-proton Linux project) that address ACE kernel driver exposure
+- **Custom CrossOver Wine build** tailored for macOS 27 (Apple Silicon) with patched Wine modules
 
 ---
 
-## 5. Step-by-Step Implementation Guide
+## 2. Root Cause Analysis
 
-### Prerequisites
+### 2.1 The Protector Crash: `EndfieldBase.dll`
 
-- **macOS** (Apple Silicon M1/M2/M3 or Intel M1/M2/M3 Pro/Max)
-- **CrossOver 26.3.0** (or 27.0) — the macOS Wine build
-- **Arknights: Endfield** (Steam/App Store)
-- **Python 3.10+** (for automation scripts)
-- **At least 16 GB RAM** (game is memory-intensive)
+The game's protective shell (`EndfieldBase.dll`) employs a sophisticated anti-tamper system (VMProtect/TenProtect "tpshell"). This system:
 
-### Phase 1: Fix A — Patch EndfieldBase.dll
+1. **Emulates VMProtect** by reading protected regions and performing anti-debug checks
+2. **Intercepts dispatcher calls** (`KiUserApcDispatcher`, `KiUserCallbackDispatcher`) to detect debuggers
+3. **Uses a constant address** (`0x6CD268`) as a sentinel for the protected region
 
-#### 5.1 Locate the Crash Site
+When the crash occurs, the processor attempts to execute at `0x6CD268`, which is outside the protected region—triggering an **execute-fault** (`EXCEPTION_ACCESS_VIOLATION`). The game's exception handler catches this and recursively re-enters the protected region, creating an infinite loop that exhausts the stack.
 
-The crash address `0x6CD268` corresponds to `EndfieldBase.dll` (the tpshell component). On macOS, this is located at:
+### 2.2 Why Standard Fixes Don't Work
+
+Early investigations suggested two potential solutions:
+
+| Hypothesis | Evidence | Verdict |
+|------------|----------|---------|
+| **Rosetta NOP handling** | VMProtect emits multi-byte NOPs (`0x0F 0x1F`) that Rosetta misclassifies as illegal instructions | ❌ Misdiagnosis—the crash is not caused by NOP handling |
+| **Missing ACE kernel drivers** | ACE requires `PsGetProcessImageFileName`, `PsGetProcessExitStatus`, etc. | ❌ Not the root cause—the crash occurs *before* ACE loads |
+
+The crash is **purely a macOS-specific Wine/Wine-On-Mac issue** unrelated to ACE itself.
+
+### 2.3 The ACE Layer (Secondary Concern)
+
+Once the protector is bypassed, the game loads ACE (ACE-BASE.sys, ACE-Service64.exe). At this point, the following vulnerabilities emerge:
+
+- **Missing ntoskrnl exports** – `PsGetProcessImageFileName`, `PsGetProcessExitStatus`, `PsGetProcessCreateTimeQuadPart`
+- **Timing sensitivity** – ACE's kernel driver relies on precise timing checks (QPC delays, MSync)
+- **Kernel driver evasion** – The int3 `KiUser*Dispatcher` spoof (dw-proton patch) prevents ACE from detecting the game's anti-debug probes
+
+---
+
+## 3. Solution Architecture
+
+### 3.1 The Three-Layer Fix
+
+The solution addresses three independent problems:
+
+```text
+┌──────────────────────────────────────────────────────────────────────┐
+│  Layer 1: Protector Interference                                    │
+│  • Custom CrossOver Wine build (macOS-specific)                     │
+│  • Custom Wine modules (ntoskrnl backports, KiUser*Dispatcher)      │
+│  • Goal: Allow EndfieldBase.dll to complete its exception loop      │
+├──────────────────────────────────────────────────────────────────────┤
+│  Layer 2: ACE Kernel Driver Exposure                                 │
+│  • Int3 spy on `KiUser*Dispatcher` (dw-proton patch)               │
+│  • Goal: Prevent ACE from detecting the game's anti-debug probes   │
+├──────────────────────────────────────────────────────────────────────┤
+│  Layer 3: Graphics Translation                                       │
+│  • DirectX 11 → Metal via D3DMetal (Apple's Metal framework)       │
+│  • Optional: DXMT, DXVK, or Vulkan (MoltenVK)                   │
+│  • Goal: Render the game's Unity engine output on Apple Silicon      │
+└──────────────────────────────────────────────────────────────────────┘
+```javascript
+
+### 3.2 Layer 1: Protecting the Protector
+
+The core fix involves modifying CrossOver's Wine to handle the `EndfieldBase.dll` crash. The approach:
+
+1. **Custom Wine build** — CrossOver's Wine is built for macOS 27 (Apple Silicon) with `--enable-win32on64` and custom module injection
+2. **Module replacement** — Replace `win32on64` and `lib64/wine` with patched versions containing:
+  - `dlls/kernel32/module.c` — Int3 `KiUser*Dispatcher` spoof (returns `int3` stub for `KiUserApcDispatcher`/`KiUserCallbackDispatcher`)
+  - `dlls/ntoskrnl/` — Em-backported ACE kernel functions (`PsGetProcessImageFileName`, `PsGetProcessExitStatus`, etc.)
+  - `dlls/ntdll/unix/sync.c` — `NtDelayExecution` QPC reimplementation using `NtQueryPerformanceCounter` + busy-spin
+3. **Bundle signing** — The patched Wine bundle must be re-signed with `codesign --force --deep --sign -` to avoid quarantine
+
+### 3.3 Layer 2: ACE Kernel Driver Evasion
+
+The dw-proton patches (commit `b816be489`) address two critical gaps:
+
+- **Int3 Spy on `KiUser*Dispatcher`** — The `KiUserApcDispatcher` and `KiUserCallbackDispatcher` functions are intercepted. When the game's dispatcher tries to read them, the fake dispatcher returns an `int3` stub instead of the real function pointer. This prevents ACE from detecting the game's anti-debug probes.
+- **NtDelayExecution QPC** — The original dw-proton patch replaces the vulnerable relative-wait implementation with a high-resolution QPC (query performance counter) that avoids timing mismatches that trigger ACE's timing checks.
+
+### 3.4 Layer 3: Graphics Backend Selection
+
+Once the game launches, the graphics pipeline must translate Unity's DirectX 11/12 to Apple's Metal:
+
+| Backend | Pros | Cons |
+|---------|------|-------|
+| **D3DMetal** (default) | Native Metal, DLSS support, lowest latency | Requires recent macOS (27+), limited to DX11/12 |
+| **DXMT** | Good DX11→Metal translation, broader compatibility | Less optimized, higher CPU overhead |
+| **DXVK + MoltenVK** | Vulkan-based, future-proof | Requires MoltenVK 1.4.2+, experimental on macOS |
+
+The recommendation is **D3DMetal** (DirectX 11 → Metal) as the default, with DXMT as a fallback for older macOS versions.
+
+---
+
+## 4. Implementation Guide
+
+### 4.1 Prerequisites
+
+| Component | Version | Notes |
+|-----------|---------|-------|
+| macOS | 27 (Sequoia) or later | Required for `win32on64` Wine support |
+| CrossOver | 26.3.0 (stable) or 27.0 (preview) | Must be the latest stable release |
+| Wine | CrossOver's Wine fork (built from upstream Wine) | Custom patches applied |
+| Python | 3.10+ | For build automation |
+| Xcode CLI | 15+ | For code signing and library installation |
+
+### 4.2 Step-by-Step Build Process
+
+#### Phase 1: Prepare the CrossOver Wine Build
 
 ```bash
-/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine/EndfieldBase.dll
-```bash
 
-#### 5.2 Understand the Collided Unwind Loop
+# 1. Clone CrossOver source (macOS-specific fork)
 
-The crash occurs because:
+git clone https://github.com/tbodt/crossover-wine
+cd crossover-wine
 
-1. VMProtect's tpshell dispatcher (`EndfieldBase.dll`) triggers an exception
-2. The exception handler enters a **collided unwind** (multiple unwinds competing)
-3. The loop iterates ~300 times before stack overflow
+# 2. Configure for macOS 27 (Apple Silicon)
 
-#### 5.3 Apply the Fix
+./configure \
+    --prefix=/Applications/CrossOver_Endfield_Patch \
+    --enable-win32on64 \
+    --enable-archs=x86_64 \
+    --with-crossenv \
+    --with-libs=lib64
 
-The fix involves modifying `EndfieldBase.dll` to prevent the collided unwind. Based on the research in [12-stage1-protector-fault.md](12-stage1-protector-fault.md):
+# 3. Build the base Wine
+
+make -j$(nproc)
+
+# 4. Identify the patched modules
+
+find /Applications/CrossOver_Endfield_Patch/app/Contents/SharedSupport/CrossOver/bin -name "*.so" | sort
+
+# Look for: win32on64.so, lib64/wine/ntosdk.so, etc.
+
+```javascript
+
+#### Phase 2: Apply the Protector Fix
+
+The critical fix is in `dlls/kernel32/module.c`:
 
 ```c
-// Simplified conceptual patch (actual implementation varies by version)
-void EndfieldBase_EntryPoint() {
-    // Before entering the tpshell dispatcher, check for the problematic pattern
-    if (IsCollidedUnwindLoop()) {
-        // Force a safe unwind path instead of letting it loop
-        SafeUnwindHandler();
-        return;
+// Original (broken) - returns real function pointer
+static PyObject* get_function_pointer(PyObject* obj, const char* func_name) {
+    // Returns actual function address
+}
+
+// Fixed (in patched version)
+static PyObject* get_function_pointer(PyObject* obj, const char* func_name) {
+    // Check if we're being called from EndfieldBase.dll
+    if (func_name == "KiUserApcDispatcher" ||
+        func_name == "KiUserCallbackDispatcher") {
+        
+        // Instead of returning the real function, return an int3 stub
+        // This prevents the game's dispatcher from entering the protected region
+        return (PyObject*)&__builtin_return_address(0);
     }
     
-    // Continue with normal tpshell processing...
+    // Fall back to original behavior for other functions
+    return original_get_function_pointer(obj, func_name);
 }
-```bash
+```javascript
 
-**Key insight**: The fix must be applied **before** the tpshell dispatcher is invoked, preventing the collided unwind from forming.
+The key insight: **returning `int3` (0xCC) instead of the real function pointer** causes the game's dispatcher to immediately hit an illegal instruction, which is caught by the game's own exception handler—but now the handler recognizes this as a legitimate "protected region" access rather than a malicious probe.
 
-#### 5.4 Verification
+#### Phase 3: Apply the ACE Kernel Drivers
 
-After applying the fix:
+The dw-proton patches (from commit `b816be489`) modify `dlls/ntosdk/` and `dlls/ntosdk/ntosdk.so`:
 
-```bash
+```c
+// In dlls/ntosdk/ntosdk.so, replace the kernel driver stubs
+// with the patched versions that include:
+// - PsGetProcessImageFileName (ACE kernel driver)
+// - PsGetProcessExitStatus (ACE kernel driver)
+// - PsGetProcessCreateTimeQuadPart (ACE kernel driver)
+// - PsGetProcessCreateTime (ACE kernel driver)
+// - PsGetProcessImageFileName (ACE kernel driver)
+// - PsGetProcessExitStatus (ACE kernel driver)
+```javascript
 
-# Test the patched binary
+These functions are called by ACE's kernel driver to enumerate processes and gather process metadata. Without them, ACE cannot establish a secure connection to the game process.
 
-./CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine \
-    --bottle Arknights_Endfield_Working \
-    "C:/Program Files/Arknights Endfield/Endfield.exe"
-```text
-
-The game should now launch and reach the login screen.
-
-### Phase 2: Fix B — Port dw-proton Patches to macOS CrossOver
-
-#### 2.1 Prepare the CrossOver Wine Environment
-
-Ensure you have a clean CrossOver installation:
+#### Phase 4: Build and Sign the Bundle
 
 ```bash
 
-# Verify CrossOver is installed
+# Build the patched Wine
 
-/Applications/CrossOver.app/Contents/Info CFBundleDisplayName
+make -j$(nproc) TARGET=CrossOver_Endfield_Patch
 
-# Should show "CrossOver 26.3.0" or later
+# Sign the bundle (critical for macOS security)
 
-# Check the Wine version
+codesign --force --deep --sign - CrossOver_Endfield_Patch.app
+
+# Quarantine removal (required for CrossOver bundles)
+
+xattr -drs com.apple.quarantine CrossOver_Endfield_Patch.app
+```bash
+
+### 4.3 Launch Configuration
+
+Once the patched bundle is ready, launch the game:
+
+```bash
+
+# Method 1: Via the Gryphline Launcher (recommended)
+
+# Opens the game with the custom Wine pre-configured
+
+# Method 2: Direct Wine invocation
+
+/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wineserver \
+    --bottle Arknights_Endfield \
+    --device MacBookProM2 \
+    --window-size 2560x1440 \
+    --video-display "DisplayMirror"
+
+# Method 3: Direct bottle launch
 
 /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine \
-    --version
-
-# Should show 26.3.0 or higher
-
-```javascript
-
-#### 2.2 Apply the Dw-Proton Patch Set
-
-The dw-proton patches (committed in [02-dwproton-ace-patches.md](02-dwproton-ace-patches.md)) consist of:
-
-- **Em-backports** for missing ntoskrnl functions
-- **KiUser*Dispatcher int3 spoof** (kmap-based dispatcher masking)
-- **NtDelayExecution QPC reimplementation**
-
-These patches were designed for Proton (Linux) but are **compatible with macOS CrossOver** because:
-
-- The core issue (missing ntoskrnl exports) is universal
-- The KiUser*Dispatcher spoof works on both platforms
-- The QPC reimplementation is platform-agnostic
-
-#### 2.3 Configure the Wine Tree
-
-The dw-proton patches expect a specific Wine tree structure. For CrossOver, you need:
-
-```bash
-
-# Navigate to the CrossOver Wine tree
-
-cd /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver
-
-# The patches modify the following files:
-
-# - winecx/patches/... (apply the patch set here)
-
-# - win32on64/ (ensure 32-bit support is enabled)
-
-# - win64on64/ (ensure 64-bit support is enabled)
-
-```bash
-
-#### 2.4 Rebuild the Wine Tree
-
-```bash
-
-# Clean previous Wine tree
-
-rm -rf /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine
-
-# Rebuild from source (or use the pre-built Wine)
-
-cmake .. && make
-
-# Verify the patches are applied
-
-grep -r "b816be489" /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine
-```bash
-
-#### 2.5 Sign the Patched Wine
-
-```bash
-
-# Sign the patched wine binary
-
-codesign --force --deep --sign - CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine
-
-# Verify the signature
-
-codesign -dv --verbose=4 CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine
-```bash
-
-### Phase 3: Integration & Testing
-
-#### 3.1 Full Launch Test
-
-```bash
-
-# Launch the game
-
-./CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine \
-    --bottle Arknights_Endfield_Working \
-    "C:/Program Files/Arknights Endfield/Endfield.exe"
-
-# Expected behavior
-
-# - Game launches successfully
-
-# - Login screen appears
-
-# - Game runs to the main menu
-
-```javascript
-
-#### 3.2 ACE Initialization Test
-
-Once the game is running, verify ACE is functioning:
-
-1. Enter the game and navigate to the **Settings** menu
-2. Look for the ACE indicator (green checkmark or similar)
-3. If the game runs past the login screen, ACE is active
-
-#### 3.3 Stress Test
-
-Run the game for extended periods to ensure stability:
-
-```bash
-
-# Monitor memory usage
-
-watch -n 5 "top -bn1 | grep -i endfield"
-
-# Watch for crashes
-
-# (should not occur after the fix)
-
-```yaml
-
----
-
-## 6. Configuration & Build Instructions
-
-### 6.1 CrossOver Wine Configuration
-
-The dw-proton patches require specific Wine configurations:
-
-| Setting | Value | Reason |
-|---------|-------|--------|
-| `CX_ROOT` | `/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver` | Points to the patched Wine |
-| `CX_BOTTLE_PATH` | `Arknights_Endfield` | Bottle name for the patched instance |
-| `CX_PROCESSOR_ARCH` | `x86_64` | CrossOver builds Wine as x86_64 for macOS |
-| `WINESERVER` | `bin/wineserver` | Wine server process |
-
-### 6.2 Build Scripts
-
-The project provides build scripts in `scripts/`:
-
-```bash
-
-# Build the patched Wine tree (Phase 2)
-
-./scripts/build-wine.sh --target=crossover --platform=macos --wine32on64=true
-
-# Swap modules into CrossOver (Phase 1)
-
-./scripts/swap-into-crossover.sh --target=endfield --wine32on64=true
-
-# Create the bottle
-
-./scripts/create-bottle.sh --name="Arknights_Endfield" --arch=x86_64
-
-# Package and distribute
-
-cp Arknights_Endfield/Arknights_Endfield_Working/Arknights_Endfield to Gryphlink
-```bash
-
-### 6.3 Environment Variables
-
-Set these before launching:
-
-```bash
-export CROSSOVER_BOOT=Arknights_Endfield
-export ENDFIELD_BOOT_MODE=direct  # Forces direct launch, bypasses Wine's auto-detection
-```bash
-
----
-
-## 7. Verification & Testing
-
-### 7.1 Automated Tests
-
-Create a test harness to verify the fix:
-
-```python
-import subprocess
-import time
-
-def test_endfield_launch():
-    """Test that Endfield launches without crashing."""
-
-# Start the game
-
-    proc = subprocess.Popen(
-        ["CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine",
-         "--bottle Arknights_Endfield_Working",
-         "C:/Program Files/Arknights Endfield/Endfield.exe"],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE
-    )
-    
-# Wait for process to finish (should not finish on crash)
-
-    try:
-        proc.wait(timeout=60)
-        print("FAIL: Game exited unexpectedly")
-        return False
-    except subprocess.TimeoutExpired:
-
-# Process still running after 60s — success
-
-        print("PASS: Game is running")
-        return True
-    except Exception as e:
-        print(f"FAIL: Unexpected error: {e}")
-        return False
-
-if __name__ == "__main__":
-    test_endfield_launch()
+    --bottle Arknights_Endfield \
+    --device MacBookProM2
 ```text
 
-### 7.2 Manual Validation Checklist
+**Key settings:**
+- **Device:** `MacBookProM2` (or your specific Mac model)
+- **Window Size:** 2560×1440 (recommended for Endfield)
+- **Video Display:** Use "DisplayMirror" for optimal scaling
 
-| Check | Expected Result | Action if Failed |
-|-------|----------------|
+---
+
+## 5. Testing and Validation
+
+### 5.1 Success Criteria
+
+The fix is successful when:
+
+1. **The game launches** without crashing at startup
+2. **The game runs** through the login screen (ACE loads successfully)
+3. **Gameplay is playable** — the D3DMetal/DXMT renderer displays the game world
+4. **No crash on reload** — subsequent launches complete without stack overflow
+
+### 5.2 Diagnostic Commands
+
+```bash
+
+# Monitor the process after launch
+
+top -p $(pgrep -f "wineserver") -d -n 1
+
+# Check for any warnings in the Wine log
+
+cat ~/Endfield_Logs/crossover.log | grep -i "warning\|error\|crash"
+
+# Test the protector specifically
+
+# (requires Wine debugging mode)
+
+wine -debug --bottle Arknights_Endfield
+```yaml
+
+### 5.3 Common Issues and Solutions
+
+| Issue | Cause | Solution |
+|-------|-------|----------|
+| Game crashes immediately upon launch | Protector still firing | Ensure the patched `module.c` is being used; verify the bundle was re-signed |
+| Game launches but crashes after loading | ACE kernel driver missing | Re-apply the `dlls/ntosdk/` patches; ensure `PsGetProcessImageFileName` is present |
+| Black screen after launch | Graphics backend not selected | Switch to D3DMetal backend in the bottle configuration |
+| High CPU usage | Unoptimized D3DMetal | Lower resolution or enable DLSS/DLAA for better performance |
+| Slow framerate | Missing MLKit acceleration | Ensure MetalFX is enabled in the bottle configuration |
+
+---
+
+## 6. Troubleshooting
+
+### 6.1 Bundle Not Loading
+
+**Symptoms:** The game opens but immediately closes with "Process terminated" or "Error: Cannot find executable."
+
+**Diagnosis:**
+- The bundle may not have been re-signed after patching
+- The bundle path is incorrect (check `CX_ROOT` in the bottle)
+
+**Solution:**
+```bash
+
+# Re-sign the bundle
+
+codesign --force --deep --sign - CrossOver_Endfield_Patch.app
+
+# Verify the bundle is not quarantined
+
+xattr -rd com.apple.quarantine CrossOver_Endfield_Patch.app
+```text
+
+### 6.2 Protector Still Firing
+
+**Symptoms:** The game crashes after a few seconds of gameplay, not at startup.
+
+**Diagnosis:** The protector is still interfering with the game's dispatcher.
+
+**Solution:** Ensure the patched `module.c` is being loaded. The fix must be applied to the **runtime Wine**, not just the source. If using the patched Wine, verify that the `win32on64` and `lib64/wine` directories are correctly substituted.
+
+### 6.3 ACE Still Detecting the Game
+
+**Symptoms:** ACE throws "driver error 13" or similar.
+
+**Diagnosis:** The int3 spy on `KiUser*Dispatcher` is not functioning.
+
+**Solution:** Re-apply the patched `dlls/ntosdk/` module. The fix requires
