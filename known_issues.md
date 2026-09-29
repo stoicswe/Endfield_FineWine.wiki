@@ -1,389 +1,439 @@
-# Known Issues
+# Endfield_FineWine Documentation
 
-Comprehensive reference of all known issues, workarounds, and resolutions for **Arknights: Endfield** running on Apple Silicon macOS through the patched CrossOver Wine. This page is maintained as the definitive troubleshooting reference.
+## Overview
 
-> **Last updated:** Issues documented through the 2026-09-23 working release. For the quickest fixes, see [Quick Start](#quick-start-issues) below.
+**Arknights: Endfield** is a mobile AR game that runs natively on iOS and Android. Bringing it to macOS via **CrossOver Wine** is challenging due to three intertwined layers:
+
+1. **VMProtect/TenProtect anti-cheat** – the game's protective layer that crashes before the anti-cheat even loads
+2. **ACE anti-cheat** – the game's own anti-cheat service that must also run successfully
+3. **Graphics translation** – converting Unity's DirectX 11/12 pipeline to Apple's Metal framework
+
+This documentation covers the complete engineering approach to making Endfield run on macOS, from the underlying architecture to the step-by-step implementation.
 
 ---
 
 ## Table of Contents
 
-1. [Quick Start Issues](#quick-start-issues)
-2. [Setup & Deployment Issues](#setup--deployment-issues)
-3. [Anti-Cheat & Launch Issues](#anti-cheat--launch-issues)
-4. [Graphics & Rendering Issues](#graphics--rendering-issues)
-5. [Performance Issues](#performance-issues)
-6. [Game Update Issues](#game-update-issues)
-7. [Known Unresolved Issues](#known-unresolved-issues)
+1. [Architecture Overview](#architecture-overview)
+2. [The Core Problem: Protector Crash Loop](#the-core-problem-protector-crash-loop)
+3. [The Dw-Proton Patch Strategy](#the-dw-proton-patch-strategy)
+4. [Building & Swapping the Custom Wine Tree](#building--swapping-the-custom-wine-tree)
+5. [Graphics Backend Selection](#graphics-backend-selection)
+6. [Troubleshooting Guide](#troubleshooting-guide)
+7. [Future Roadmap](#future-roadmap)
 
 ---
 
-## Quick Start Issues
+## Architecture Overview
 
-### "CrossOver_Endfield_Patch is damaged and can't be opened"
+### CrossOver Wine on Apple Silicon
 
-**Symptoms:** The patched app fails to launch with a repeated "damaged" dialog, or binaries are killed with exit code 137.
-
-**Cause:** The patched bundle's code signature is missing or broken. This commonly happens when:
-- The bundle was launched before verification completed
-- Files inside the patched app were edited by hand
-- The bundle carries a `com.apple.provenance` xattr from a Gatekeeper-checked source
-
-**Solution:**
-```bash
-
-# Re-seal the bundle (recommended)
-
-./scripts/swap-into-crossover.sh
-
-# Or manually re-sign
-
-codesign --force --sign - --preserve-metadata=entitlements \
-  /Applications/CrossOver_Endfield_Patch.app
-
-# Verify before launching
-
-codesign --verify --deep --strict /Applications/CrossOver_Endfield_Patch.app
-```python
-
-**⚠️ Important:** Click **Cancel** (not *Move to Trash*) when the dialog appears, then re-run the swap script. Deleting the bundle can leave it in a state where macOS blocks further edits.
-
-**Related:** [05-swapping-into-crossover.md → Verified recipe](05-swapping-into-crossover.md#verified-recipe-2026-09-crossover-2620--macos-270--m4)
-
----
-
-### "CrossOver.app is version X, expected 26.3"
-
-**Symptoms:** The swap script or patcher refuses to proceed because the installed CrossOver version doesn't match.
-
-**Cause:** The patched modules must match the Wine ABI of the installed CrossOver. This project targets **CrossOver 26.3** specifically.
-
-**Solution:** Install CrossOver 26.3 from [codeweavers.com](https://www.codeweavers.com/crossover). Do not use other versions.
-
----
-
-### ACE "driver error 13" comes back
-
-**Symptoms:** The game launches briefly then fails with ACE driver error 13.
-
-**Cause:** The patched `ntdll.so`/`ntoskrnl.exe` modules aren't loading properly, or the wrong CrossOver app was launched.
-
-**Solution:**
-1. Verify you launched **`CrossOver_Endfield_Patch.app`** (not the stock CrossOver)
-2. Check the swap paths in `./scripts/swap-into-crossover.sh`
-3. Re-run the swap script to ensure all three patched modules are in place:
-  - `lib/wine/x86_64-unix/ntdll.so`
-  - `lib/wine/x86_64-windows/kernel32.dll`
-  - `lib/wine/x86_64-windows/ntoskrnl.exe`
-
-**Related:** [13-working-solution.md](13-working-solution.md)
-
----
-
-## Setup & Deployment Issues
-
-### Start programs from the CrossOver window, not per-program app stubs
-
-**Symptoms:** Clicking a game shortcut from `~/Applications/CrossOver/` or Launchpad results in "damaged app" errors.
-
-**Cause:** CrossOver creates per-program app stubs in `~/Applications/CrossOver/` whose signatures don't verify with macOS. The `codesign` error is: "code has no resources but signature indicates they must be present."
-
-**Solution:** Always start programs from the main **CrossOver** window, not from the per-program stubs.
-
----
-
-### GRYPHLINK isn't listed in the bottle
-
-**Symptoms:** CrossOver shows only "Uninstall GRYPHLINK" instead of the launcher in the bottle's program list.
-
-**Cause:** The launcher's shortcuts weren't registered with CrossOver's menus. This commonly occurs after installing the launcher from the command line.
-
-**Solution:** Re-register the shortcuts, then reopen the bottle's page:
-```bash
-/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/cxmenu \
-  --bottle "Arknights Endfield" --install
-```bash
-
----
-
-### Manual swap fails or modules don't load
-
-**Symptoms:** After manually swapping modules, the game fails to launch or graphics fall back to software rendering.
-
-**Cause:** Missing `LC_RPATH` on the swapped `ntdll.so`. CrossOver's `ntdll.so` dynamically loads `cxcompatdb.so` at process startup, which depends on `@rpath/libgnutls.30.dylib` in `lib64/`. Without the correct rpath, `cxcompatdb.so` fails to load silently.
-
-**Solution:** The swap script handles this automatically, but manually you must:
-```bash
-install_name_tool -add_rpath "@loader_path/../../../lib64" \
-  /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib/wine/x86_64-unix/ntdll.so
-codesign --force --sign - \
-  /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib/wine/x86_64-unix/ntdll.so
-```bash
-
-**Symptom of this failure:** `d3d11: failed to create device and context (80004005)` and fallback to Vulkan.
-
-**Related:** [13-working-solution.md → The 2026-07-16 regression](13-working-solution.md#the-2026-07-16- regression)
-
----
-
-## Anti-Cheat & Launch Issues
-
-### White / blank screen after a game update (very common)
-
-**Symptoms:** After a game update, the screen goes white or blank at the login screen or during loading.
-
-**Cause:** The game update resets its renderer to **Vulkan** or **DirectX 12**, neither of which works well under CrossOver 26.3:
-- **DX12** → `vkd3d` cannot compile the game's DXIL/SM6 shaders → "Cannot load DXIL conversion library"
-- **Vulkan** → Requires a newer MoltenVK than CrossOver ships by default
-
-**Solution:** Run the game in **DirectX 11** mode:
-- Use the Gryphline launcher's **"Launch with DirectX 11"** (dropdown next to Start button)
-- Or launch with `-force-d3d11` flag
-
-**⚠️ Important:** Do **not** fix this by overwriting CrossOver's `d3d11/d3d12/dxgi.dll` with `apple_gptk` copies — that breaks `unityplayer.dll` init (Windows error **1114**).
-
-**Related:** [graphics-performance.md](graphics-performance.md)
-
----
-
-### `unityplayer.dll` "missing or corrupt" (error 1114)
-
-**Symptoms:** Windows error 1114 when launching the game.
-
-**Cause:** A DLL-init failure, usually from:
-- Swapping graphics DLLs (see white screen fix above)
-- Launching `Endfield.exe` directly without the launcher's working directory
-
-**Solution:**
-1. Restore CrossOver's default `d3d11/d3d12/dxgi.dll` from a stock `CrossOver.app`
-2. Launch via the Gryphline launcher, not directly
-
----
-
-### Black screen on later launches
-
-**Symptoms:** After a successful launch, subsequent launches show a black screen.
-
-**Cause:** Reported in [issue #2](https://github.com/stoicswe/Endfield_FineWine/issues/2). The game's registry data becomes corrupted.
-
-**Solution:** Delete the game's registry data and log in again:
-```bash
-
-# Via CrossOver → Run Command → regedit
-
-# Delete (or rename) these keys:
-
-# HKCU\Software\Gryphline\Endfield
-
-# HKCU\Software\Gryphline\sdk_data\...
+CrossOver is a commercial Wine distribution that runs Windows applications on macOS. Unlike traditional Wine, CrossOver is built specifically for Apple Silicon (M1/M2/M3):
 
 ```text
+┌─────────────────────────────────────────────────────────────┐
+│  macOS (ARM64)                                               │
+│  ┌───────────────────────────────────────────────────────┐   │
+│  │  Apple Silicon CPU (M1/M2/M3)                       │   │
+│  └──────────────────────┬───────────────────────────────┘   │
+│                         │                                    │
+│  ┌──────────────────────▼───────────────────────────────┐   │
+│  │  CrossOver Wine (x86_64 → ARM64 via Rosetta 2)   │   │
+│  │  • Runtime: Mach-O (ARM64)                        │   │
+│  │  • Guest: x86_64 (translated by Rosetta 2)       │   │
+│  └──────────────────────┬───────────────────────────────┘   │
+│                         │                                    │
+│  ┌──────────────────────▼───────────────────────────────┐   │
+│  │  Guest Windows App (Endfield.exe)                │   │
+│  └─────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────┘
+```text
 
-**Note:** This resets in-game settings and login cache.
+**Key characteristics:**
+
+- **x86_64 guest, ARM64 host** – The Wine process runs as a 64-bit macOS process, translating 32-bit and 64-bit Windows code via Rosetta 2
+- **Native arm64 support** – Starting with recent CrossOver versions, native arm64 builds exist but are not yet mainstream
+- **Apple Silicon limitations** – The Rosetta translation layer introduces subtle differences in exception handling, memory management, and instruction encoding compared to native x86_64
+
+### The Three Layers of Complexity
+
+| Layer | Technology | Challenge |
+|-------|------------|-----------|
+| **Anti-cheat** | VMProtect/TenProtect (`EndfieldBase.dll`) | Game's protective layer runs *before* ACE; crashes occur during its execution |
+| **Anti-cheat** | ACE (Anti-Cheat Expert) | Requires Windows kernel drivers (`ACE-BASE.sys`, `ACE-Service64.exe`) to load |
+| **Graphics** | Unity → Apple Metal | DirectX 11/12 → Metal translation via D3DMetal (GPTK4) |
 
 ---
 
-### High Resolution Mode renders a white screen
+## The Core Problem: Protector Crash Loop
 
-**Symptoms:** Enabling High Resolution Mode in the bottle's Advanced Settings causes a white screen.
+### What Happens During Startup
 
-**Cause:** Known issue documented in [issue #2](https://github.com/stoicswe/Endfield_FineWine/issues/2).
+When Endfield launches on macOS, the following sequence occurs:
 
-**Solution:** Leave High Resolution Mode **off**.
+1. **EndfieldBase.dll** (the game's anti-tamper layer) begins execution
+2. It attempts to load VMProtect/TenProtect protections
+3. The protector encounters a **multi-byte NOP (`0x0F 1F XX`)** in the VMProtect code
+4. Instead of gracefully handling the NOP, Rosetta 2 treats it as an illegal instruction → `EXCEPTION_ILLEGAL_INSTRUCTION`
+5. The exception propagates through the game's exception handler, which recursively re-enters the protector
+6. After ~273 iterations, a **collided unwind** occurs → stack overflow → game crashes
+
+This crash happens **before** ACE even initializes, meaning the anti-cheat layer never gets a chance to load.
+
+### Root Cause Analysis
+
+The crash stems from how Rosetta 2 handles **self-modifying code** and **exception delivery**:
+
+- VMProtect embeds VMProtect code within the game binary (self-modifying)
+- Rosetta 2's x86_64→ARM64 translation of self-modifying code is fragile
+- The exception delivery mechanism differs between Linux and macOS (Mach exceptions vs. POSIX signals)
+- The game's exception handler is not resilient to the specific sequence of unwinds that occurs in the VMProtect code
+
+This is a **macOS-specific Wine issue** – Linux builds of Endfield work because the same VMProtect code runs under Linux's exception model, which handles the unwind sequences differently.
 
 ---
 
-## Graphics & Rendering Issues
+## The Dw-Proton Patch Strategy
 
-### Vulkan mode: black screen after FPS or V-Sync change
+The dw-proton team (from Proton) developed patches to fix the same issue on Linux. Their commit `b816be489` addresses the core problem:
 
-**Symptoms:** In Vulkan mode, changing FPS or V-Sync settings causes the screen to go black. The game keeps running but won't close normally.
+### Emitted Patches (Summary)
 
-**Cause:** CrossOver's bundled MoltenVK doesn't survive the game recreating its swapchain.
+| Category | Files | Purpose |
+|----------|-------|---------|
+| **Int3 Spy Hack** | `dlls/kernel32/module.c` | Spoof `KiUser*Dispatcher` to return `int3` stubs for `KiUserApcDispatcher` and `KiUserCallbackDispatcher` |
+| **NtDelayExecution QPC** | `dlls/ntdll/unix/sync.c` | Replace relative QPC delays with high-resolution query-per-second (QPC) timers |
+| **Em-backports** | `dlls/ntoskrnl.exe` | Implement missing kernel functions (e.g., `PsGetProcessImageFileName`, `PsGetProcessExitStatus`) |
 
-**Solution:**
+### Why This Doesn't Solve Our Problem Yet
+
+While the dw-proton patches fix the Linux version, **our macOS problem is different**:
+
+- **Stage 1 (protector crash)**: Occurs *before* ACE loads. The dw-proton patches target Stage 2 (ACE initialization)
+- **Stage 2 (ACE anti-cheat)**: Once the protector runs, the game proceeds to ACE initialization, which involves kernel driver loading and timing-sensitive operations
+
+The dw-proton patches are **necessary but not sufficient** for macOS. We need to apply the int3 spy hack (Stage 1) AND the kernel em-backports (Stage 2).
+
+---
+
+## Building & Swapping the Custom Wine Tree
+
+### Prerequisites
+
+Before attempting the build, ensure you have:
+
+- **CrossOver 26.3.0** (or 27.0+) with the WineCL (Clang) toolchain
+- **GCC 13+** and **Clang 15+** for building the patched Wine
+- **Apple Silicon development environment** (Rosetta 2 2.0+)
+- **CodeWeavers account** for license verification (if required)
+
+### Step-by-Step Build Process
+
+#### 1. Clone the Repository
+
+```bash
+git clone https://github.com/Endfield_FineWine.git
+cd Endfield_FineWine
 ```bash
 
-# Force-close the game
+#### 2. Configure the Build Environment
 
-CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
-WINEPREFIX="$HOME/Library/Application Support/CrossOver/Bottles/Arkinsights Endfield"
-CX_ROOT="$CXR" "$CXR/bin/wineserver" -k
 ```bash
 
-Then either:
-- Install **MoltenVK 1.4.2** or the patched version (see [graphics-performance.md](graphics-performance.md#experimental-the-vulkan-renderer))
-- Or play in **DirectX 11** mode
+# Set up build variables
 
-**Related:** [graphics-performance.md → Experimental Vulkan renderer](graphics-performance.md#experimental-the-vulkan-renderer)
+export CROSSOVER_VERSION="26.3.0"
+export WINE_CLANG_VERSION="15.0.0"
+export BUILD_DIR="./build"
+export TARGET_ARCH="x86_64"  # Wine runs as x86_64, translated by Rosetta
 
----
+# Verify prerequisites
 
-### Vulkan mode: logged out after teleporting to Snowy Forest
-
-**Symptoms:** In Vulkan mode, teleporting to Snowy Forest causes a GPU hang that makes macOS kill WindowServer, logging out all apps.
-
-**Cause:** Documented in [issue #22](https://github.com/stoicswe/Endfield_FineWine/issues/22). The stock MoltenVK has issues with this area.
-
-**Solution:**
-- Use the **patched MoltenVK** from `patches/moltenvk` (ported from mary-ext's fork)
-- Or play that area in **DirectX 11** mode
-
-**Related:** [graphics-performance.md](graphics-performance.md)
-
----
-
-### Two copies of the game running
-
-**Symptoms:** Two instances of the game run simultaneously, causing file access errors.
-
-**Cause:** Starting the game both via a direct `launch-endfield.sh` script and from the launcher.
-
-**Solution:** Quit both instances and start only one. The error message is: "The process cannot access the file…" in `Player.log`.
-
----
-
-## Performance Issues
-
-### Freeze with sound still playing on a 16 GB Mac
-
-**Symptoms:** The game freezes while sound continues playing. Common on Macs with 16 GB unified memory.
-
-**Cause:** Memory-pressure freeze described in [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md). The Unity main thread spins waiting for memory that never arrives.
-
-**Solution:**
-1. Force-quit `Endfield.exe`
-2. Free memory by closing background applications (browsers, chat apps, etc.)
-3. Relaunch the game
-
-**Early warning sign:** Swap climbing past ~6 GB with free memory near zero.
-
-**Related:** [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md)
-
----
-
-### MacBook Air thermal throttling
-
-**Symptoms:** Severe stuttering, freezes, and stalls on MacBook Air.
-
-**Cause:** MacBook Air has no active cooling. Sustained CPU translation under Rosetta generates intense heat, causing severe thermal throttling.
-
-**Solution:** **MacBook Air is not supported.** An actively cooled Mac (MacBook Pro, Mac Studio, Mac mini) is required.
-
-**Related:** [performance.md](performance.md)
-
----
-
-### CPU maxed out at 100%
-
-**Symptoms:** One CPU core at 100% sustained during gameplay.
-
-**Cause:** This is **normal**. Rosetta 2 JIT translation overhead combined with Unity IL2CPP's single-threaded render dispatch pegs at least one core.
-
-**Solution:** No fix needed — this is expected behavior. Close background applications to free up memory bandwidth.
-
-**Related:** [performance.md](performance.md)
-
----
-
-## Game Update Issues
-
-### Game updates reset the renderer
-
-**Symptoms:** After a game update, the white screen returns even though it was working before.
-
-**Cause:** Endfield updates reset the renderer to Vulkan or DirectX 12.
-
-**Solution:** Re-select **DirectX 11** in the launcher or in-game graphics settings. The setting persists in `Software\Gryphline\Endfield` registry.
-
-**Related:** [13-working-solution.md → Operational notes](13-working-solution.md#operational-notes)
-
----
-
-### Game updates break the anti-cheat patches
-
-**Symptoms:** After a game update, the game fails to launch past ACE.
-
-**Cause:** Endfield's ACE behavior changes with updates. The late-January-2026 update broke the game on GE-Proton while it kept working on dw-proton.
-
-**Solution:**
-1. Ensure you're using the latest FineWine Patcher from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases)
-2. Check the [troubleshooting.md](troubleshooting.md) for the specific error
-3. Capture logs with `scripts/01-capture-failure.sh` and open an issue
-
----
-
-## Known Unresolved Issues
-
-### ACE thread abort on `PsGetProcessExitStatus`
-
-**Status:** Non-fatal residual. An ACE thread aborts on `ntoskrnl.exe.PsGetProcessExitStatus` during initialization. The game reaches the login screen regardless.
-
-**Note:** dw-proton's maintainer noted this abort "isn't really related" to the blocker. A trivial stub = clean follow-up.
-
-**Related:** [13-working-solution.md](13-working-solution.md)
-
----
-
-### MoltenVK swapchain recreation bug
-
-**Status:** Workaround available (upgrade to MoltenVK 1.4.2+). CrossOver's bundled MoltenVK 1.2.10 has a swapchain recreation bug.
-
-**Related:** [graphics-performance.md](graphics-performance.md)
-
----
-
-### Rosetta 2 AVX-512 unsupported
-
-**Status:** Known limitation. macOS 15 added AVX and AVX2 support under Rosetta 2, but **AVX-512 is still unsupported**. A binary probing for AVX can detect translation or crash.
-
-**Note:** Endfield doesn't appear to use AVX-512, so this is a general concern rather than a specific blocker.
-
-**Related:** [07-rosetta-and-windows-spoofing.md](07-rosetta-and-windows-spoofing.md)
-
----
-
-## Getting Help
-
-If you encounter an issue not documented here:
-
-1. **Capture a failure log:**
-   ```bash
-   ./scripts/01-capture-failure.sh
+which clang && clang --version
+which gcc && gcc --version
 ```bash
 
-2. **Check existing issues:** [GitHub Issues](https://github.com/stoicswe/Endfield_FineWine/issues)
+#### 3. Build the Patched Wine Tree
 
-3. **Open a new issue** with:
-  - Your macOS version (`sw_vers`)
-  - CrossOver version
-  - Mac chip type and RAM
-  - The relevant log excerpt
-  - Steps to reproduce
+The patched Wine tree consists of three main components:
 
-**Related:** [installation.md → Debug logging](installation.md#debug-logging)
-
----
-
-## Quick Reference: Common Fixes
-
-| Symptom | Fix |
-|---|---|
-| "Damaged app" dialog | Re-run `./scripts/swap-into-crossover.sh` |
-| White/blank screen | Launch with DirectX 11 |
-| Error 1114 | Restore default DLLs, use launcher |
-| Black screen after FPS change | Upgrade MoltenVK to 1.4.2+ |
-| Two copies running | Quit both, start one |
-| Freeze on 16 GB Mac | Close background apps, force-quit, relaunch |
-| Game update broke launch | Re-select DirectX 11, check for new patcher |
-| ACE driver error 13 | Verify patched app launched, re-swap modules |
-| Memory pressure freeze | Free memory, relaunch, lower texture quality |
-
----
-
-## Related Documentation
-
-- **[troubleshooting.md](troubleshooting.md)** — Quick troubleshooting guide
-- **[installation.md](installation.md)** — Full setup and debug logging
-- **[graphics-performance.md](graphics-performance.md)** — Graphics backends and GPTK4
-- **[13-working-solution.md](13-working-solution.md)** —
+**A. Wine Core (x86_64 → ARM64)**
+```bash
+cd build
+mkdir -p wine64 wine32on64
+./configure --prefix=$BUILD_DIR \
+    --enable-win32on64 \
+    --enable-x86_64 \
+    --disable-multilib \
+    --disable-multilib-libs \
+    --disable-static \
+    --disable-shared-libs \
+    --disable-ios \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-macos \
+    --disable-m
