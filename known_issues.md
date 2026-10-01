@@ -1,439 +1,221 @@
-# Endfield_FineWine Documentation
+# Known Issues
 
-## Overview
+> **Status:** This page documents known issues, workarounds, and their resolution status for **Endfield_FineWine** (Arknights: Endfield on Apple Silicon via patched CrossOver Wine). Issues marked **✅ RESOLVED** are fixed in the current patch set; others have documented workarounds.
 
-**Arknights: Endfield** is a mobile AR game that runs natively on iOS and Android. Bringing it to macOS via **CrossOver Wine** is challenging due to three intertwined layers:
-
-1. **VMProtect/TenProtect anti-cheat** – the game's protective layer that crashes before the anti-cheat even loads
-2. **ACE anti-cheat** – the game's own anti-cheat service that must also run successfully
-3. **Graphics translation** – converting Unity's DirectX 11/12 pipeline to Apple's Metal framework
-
-This documentation covers the complete engineering approach to making Endfield run on macOS, from the underlying architecture to the step-by-step implementation.
+For general troubleshooting steps, see [troubleshooting.md](troubleshooting.md). For graphics-specific guidance, see [graphics-performance.md](graphics-performance.md). For performance on 16 GB Macs, see [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md).
 
 ---
 
-## Table of Contents
+## Quick Reference Table
 
-1. [Architecture Overview](#architecture-overview)
-2. [The Core Problem: Protector Crash Loop](#the-core-problem-protector-crash-loop)
-3. [The Dw-Proton Patch Strategy](#the-dw-proton-patch-strategy)
-4. [Building & Swapping the Custom Wine Tree](#building--swapping-the-custom-wine-tree)
-5. [Graphics Backend Selection](#graphics-backend-selection)
-6. [Troubleshooting Guide](#troubleshooting-guide)
-7. [Future Roadmap](#future-roadmap)
-
----
-
-## Architecture Overview
-
-### CrossOver Wine on Apple Silicon
-
-CrossOver is a commercial Wine distribution that runs Windows applications on macOS. Unlike traditional Wine, CrossOver is built specifically for Apple Silicon (M1/M2/M3):
-
-```text
-┌─────────────────────────────────────────────────────────────┐
-│  macOS (ARM64)                                               │
-│  ┌───────────────────────────────────────────────────────┐   │
-│  │  Apple Silicon CPU (M1/M2/M3)                       │   │
-│  └──────────────────────┬───────────────────────────────┘   │
-│                         │                                    │
-│  ┌──────────────────────▼───────────────────────────────┐   │
-│  │  CrossOver Wine (x86_64 → ARM64 via Rosetta 2)   │   │
-│  │  • Runtime: Mach-O (ARM64)                        │   │
-│  │  • Guest: x86_64 (translated by Rosetta 2)       │   │
-│  └──────────────────────┬───────────────────────────────┘   │
-│                         │                                    │
-│  ┌──────────────────────▼───────────────────────────────┐   │
-│  │  Guest Windows App (Endfield.exe)                │   │
-│  └─────────────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────┘
-```text
-
-**Key characteristics:**
-
-- **x86_64 guest, ARM64 host** – The Wine process runs as a 64-bit macOS process, translating 32-bit and 64-bit Windows code via Rosetta 2
-- **Native arm64 support** – Starting with recent CrossOver versions, native arm64 builds exist but are not yet mainstream
-- **Apple Silicon limitations** – The Rosetta translation layer introduces subtle differences in exception handling, memory management, and instruction encoding compared to native x86_64
-
-### The Three Layers of Complexity
-
-| Layer | Technology | Challenge |
-|-------|------------|-----------|
-| **Anti-cheat** | VMProtect/TenProtect (`EndfieldBase.dll`) | Game's protective layer runs *before* ACE; crashes occur during its execution |
-| **Anti-cheat** | ACE (Anti-Cheat Expert) | Requires Windows kernel drivers (`ACE-BASE.sys`, `ACE-Service64.exe`) to load |
-| **Graphics** | Unity → Apple Metal | DirectX 11/12 → Metal translation via D3DMetal (GPTK4) |
+| Category | Issue | Status | Workaround |
+|---|---|---|---|
+| **Setup** | "CrossOver.app is version X, expected 26.3" | ✅ Resolved | Install CrossOver 26.3 exactly |
+| **Setup** | "CrossOver_Endfield_Patch is damaged" / exit 137 | ✅ Resolved | Re-run `swap-into-crossover.sh` (re-seals bundle) |
+| **Setup** | ACE "driver error 13" returns | ✅ Resolved | Verify patched modules loaded; launch patched app |
+| **Setup** | GRYPHLINK not listed in bottle | ✅ Resolved | Re-register shortcuts via `cxmenu` |
+| **Graphics** | White/blank screen after game update | 🔄 Recurring | Select **Launch with DirectX 11** in launcher |
+| **Graphics** | Vulkan: black screen after FPS/V-Sync change | ⚠️ Known | Use MoltenVK 1.4.2+ or play in DX11 |
+| **Graphics** | Vulkan: logout on Snowy Forest teleport | ⚠️ Known | Use patched MoltenVK or play in DX11 |
+| **Graphics** | Vulkan: stretched polygons (bushes/grass) | ⚠️ Known | Delete `vulkan_pso_cache.bin` after MoltenVK update |
+| **Graphics** | Vulkan: pipeline compile failures (sampler OOB) | ⚠️ Known | Upstream MoltenVK limitation; use DX11 |
+| **Graphics** | `unityplayer.dll` error 1114 | ✅ Resolved | Restore stock `d3d11/d3d12/dxgi.dll`; launch via launcher |
+| **Graphics** | High Resolution Mode → white screen | ⚠️ Known | Leave **off** (CrossOver Advanced Settings) |
+| **Graphics** | Black screen on later launches | 🔄 Recurring | Delete game registry keys (`regedit`) and re-login |
+| **Performance** | Freeze with sound on 16 GB Mac | ⚠️ Known | Quit background apps; monitor swap usage |
+| **Performance** | Two game instances running | ✅ Resolved | Quit both; start only one |
+| **Core** | Protector exception loop (0x6CD268) | ✅ **Fixed** | Patched in `stage1-macos` (NOP skip + priv-instr fix) |
+| **Core** | Collided unwind → stack overflow | ✅ **Fixed** | Same as above |
 
 ---
 
-## The Core Problem: Protector Crash Loop
+## Setup & Deployment Issues
 
-### What Happens During Startup
+### 1. CrossOver Version Mismatch
 
-When Endfield launches on macOS, the following sequence occurs:
+**Symptom:**  
+`"CrossOver.app is version X, expected 26.3"` during `swap-into-crossover.sh`.
 
-1. **EndfieldBase.dll** (the game's anti-tamper layer) begins execution
-2. It attempts to load VMProtect/TenProtect protections
-3. The protector encounters a **multi-byte NOP (`0x0F 1F XX`)** in the VMProtect code
-4. Instead of gracefully handling the NOP, Rosetta 2 treats it as an illegal instruction → `EXCEPTION_ILLEGAL_INSTRUCTION`
-5. The exception propagates through the game's exception handler, which recursively re-enters the protector
-6. After ~273 iterations, a **collided unwind** occurs → stack overflow → game crashes
+**Cause:**  
+The patched Wine modules are built against CrossOver 26.3's Wine 11.0 ABI. Other versions have incompatible module interfaces.
 
-This crash happens **before** ACE even initializes, meaning the anti-cheat layer never gets a chance to load.
-
-### Root Cause Analysis
-
-The crash stems from how Rosetta 2 handles **self-modifying code** and **exception delivery**:
-
-- VMProtect embeds VMProtect code within the game binary (self-modifying)
-- Rosetta 2's x86_64→ARM64 translation of self-modifying code is fragile
-- The exception delivery mechanism differs between Linux and macOS (Mach exceptions vs. POSIX signals)
-- The game's exception handler is not resilient to the specific sequence of unwinds that occurs in the VMProtect code
-
-This is a **macOS-specific Wine issue** – Linux builds of Endfield work because the same VMProtect code runs under Linux's exception model, which handles the unwind sequences differently.
+**Resolution:**  
+Install **CrossOver 26.3** exactly from [codeweavers.com](https://www.codeweavers.com/crossover). Do not use 26.2, 26.4, or 27 Preview.
 
 ---
 
-## The Dw-Proton Patch Strategy
+### 2. "CrossOver_Endfield_Patch is damaged and can't be opened" / Binaries Killed (Exit 137)
 
-The dw-proton team (from Proton) developed patches to fix the same issue on Linux. Their commit `b816be489` addresses the core problem:
+**Symptom:**  
+macOS reports the patched app as "damaged" repeatedly. Clicking "Move to Trash" doesn't help. Running any binary inside (e.g., `wineserver --version`) exits with code 137 (SIGKILL).
 
-### Emitted Patches (Summary)
+**Cause:**  
+The bundle's code signature seal is broken or missing. On macOS 27 (Tahoe), a `com.apple.provenance` extended attribute triggers strict signature validation on first launch. If the seal is stripped (as CXPatcher does) but not replaced with a valid ad-hoc signature, **every binary in the bundle is killed by the kernel**.
 
-| Category | Files | Purpose |
-|----------|-------|---------|
-| **Int3 Spy Hack** | `dlls/kernel32/module.c` | Spoof `KiUser*Dispatcher` to return `int3` stubs for `KiUserApcDispatcher` and `KiUserCallbackDispatcher` |
-| **NtDelayExecution QPC** | `dlls/ntdll/unix/sync.c` | Replace relative QPC delays with high-resolution query-per-second (QPC) timers |
-| **Em-backports** | `dlls/ntoskrnl.exe` | Implement missing kernel functions (e.g., `PsGetProcessImageFileName`, `PsGetProcessExitStatus`) |
+**Resolution:**  
+1. Click **Cancel** (not *Move to Trash*) on the damaged-app dialog.
+2. Re-run `./scripts/swap-into-crossover.sh` — it stages a fresh copy, swaps modules, and **re-seals the outer bundle with an ad-hoc signature preserving CodeWeavers' entitlements**.
+3. If you edited files inside the app manually, re-seal it:
+   ```bash
+   xattr -drs com.apple.quarantine /Applications/CrossOver_Endfield_Patch.app
+   xattr -rd com.apple.FinderInfo /Applications/CrossOver_Endfield_Patch.app
+   codesign --force --sign - --preserve-metadata=entitlements /Applications/CrossOver_Endfield_Patch.app
+   codesign --verify --deep --strict /Applications/CrossOver_Endfield_Patch.app
+```bash
 
-### Why This Doesn't Solve Our Problem Yet
-
-While the dw-proton patches fix the Linux version, **our macOS problem is different**:
-
-- **Stage 1 (protector crash)**: Occurs *before* ACE loads. The dw-proton patches target Stage 2 (ACE initialization)
-- **Stage 2 (ACE anti-cheat)**: Once the protector runs, the game proceeds to ACE initialization, which involves kernel driver loading and timing-sensitive operations
-
-The dw-proton patches are **necessary but not sufficient** for macOS. We need to apply the int3 spy hack (Stage 1) AND the kernel em-backports (Stage 2).
+**Reference:** [05-swapping-into-crossover.md → Verified recipe](05-swapping-into-crossover.md#verified-recipe-2026-09-crossover-2620--macos-270--m4)
 
 ---
 
-## Building & Swapping the Custom Wine Tree
+### 3. ACE "Driver Error 13" Returns After Working
 
-### Prerequisites
+**Symptom:**  
+The game previously launched, but now shows ACE "driver error 13" again.
 
-Before attempting the build, ensure you have:
+**Cause:**  
+The patched `ntdll.so`, `kernel32.dll`, or `ntoskrnl.exe` are not loading. Common causes:
+- You launched the **stock** `CrossOver.app` instead of `CrossOver_Endfield_Patch.app`
+- A CrossOver update overwrote the patched copy
+- The module swap didn't complete (verify files in `lib/wine/`)
 
-- **CrossOver 26.3.0** (or 27.0+) with the WineCL (Clang) toolchain
-- **GCC 13+** and **Clang 15+** for building the patched Wine
-- **Apple Silicon development environment** (Rosetta 2 2.0+)
-- **CodeWeavers account** for license verification (if required)
-
-### Step-by-Step Build Process
-
-#### 1. Clone the Repository
-
+**Resolution:**  
+1. Ensure you open **`CrossOver_Endfield_Patch.app`** (not the original CrossOver).
+2. Verify the patched modules exist:
+   ```bash
+   ls -la /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib/wine/x86_64-unix/ntdll.so
+   ls -la /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib/wine/x86_64-windows/kernel32.dll
+   ls -la /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib/wine/x86_64-windows/ntoskrnl.exe
 ```bash
-git clone https://github.com/Endfield_FineWine.git
-cd Endfield_FineWine
+3. If missing, re-run `./scripts/swap-into-crossover.sh`.
+
+---
+
+### 4. Launching from Spotlight/Launchpad/~/Applications/CrossOver Stubs Fails
+
+**Symptom:**  
+Clicking the Endfield icon in Launchpad, Spotlight, or `~/Applications/CrossOver/` shows "damaged" or fails to launch.
+
+**Cause:**  
+CrossOver creates per-program app stubs in `~/Applications/CrossOver/`. These stubs have **invalid signatures** (`codesign` reports: "code has no resources but signature indicates they must be present"). macOS flags them as damaged.
+
+**Resolution:**  
+**Always start programs from the CrossOver window** (`CrossOver_Endfield_Patch.app` → Bottles → Arknights Endfield → GRYPHLINK). Do not use the stubs in `~/Applications/CrossOver/`, Spotlight, or Launchpad.
+
+---
+
+### 5. GRYPHLINK Not Listed in Bottle (Only "Uninstall GRYPHLINK" Shows)
+
+**Symptom:**  
+In CrossOver's bottle view, GRYPHLINK shows only "Uninstall GRYPHLINK" — no "Launch" or "Run Command" options.
+
+**Cause:**  
+The launcher's shortcuts weren't registered with CrossOver's menu system (common after installing the launcher via command line).
+
+**Resolution:**  
+Re-register the shortcuts:
 ```bash
-
-#### 2. Configure the Build Environment
-
+/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/cxmenu \
+  --bottle "Arknights Endfield" --install
 ```bash
+Then reopen the bottle's page in CrossOver.
 
-# Set up build variables
+---
 
-export CROSSOVER_VERSION="26.3.0"
-export WINE_CLANG_VERSION="15.0.0"
-export BUILD_DIR="./build"
-export TARGET_ARCH="x86_64"  # Wine runs as x86_64, translated by Rosetta
+## Graphics & Rendering Issues
 
-# Verify prerequisites
+### 6. White / Blank Screen (Very Common After Game Update) 🔄 **Recurring**
 
-which clang && clang --version
-which gcc && gcc --version
+**Symptom:**  
+Game launches but shows a white or blank screen. Often happens after a game update.
+
+**Cause:**  
+The game update **resets the renderer to Vulkan or DirectX 12**. Neither works well under CrossOver 26.3:
+- **DX12** → `vkd3d` cannot compile the game's DXIL/SM6 shaders → `Cannot load DXIL conversion library`
+- **Vulkan** → Needs newer MoltenVK than CrossOver ships (see Issue 8)
+
+**Resolution:**  
+**Force DirectX 11 mode:**
+- In the Gryphline launcher: click the **dropdown next to the Start button → "Launch with DirectX 11"**
+- Or launch with `-force-d3d11` (done automatically by `scripts/launch-endfield.sh`)
+
+**Do NOT** try to "fix" this by overwriting CrossOver's `d3d11.dll`, `d3d12.dll`, or `dxgi.dll` with the `apple_gptk` (D3DMetal) copies. Those DLLs are only meant to load through CrossOver's backend mechanism; dropping them in as defaults breaks `unityplayer.dll` init (Windows error **1114**).
+
+**Background:** [graphics-performance.md](graphics-performance.md) · [13-working-solution.md → Operational notes](13-working-solution.md#operational-notes-graphics-renderer--game-updates-learned-2026-07-15)
+
+---
+
+### 7. Vulkan Mode: Black Screen After Changing FPS or V-Sync
+
+**Symptom:**  
+Running in Vulkan mode (default), changing FPS limit or V-Sync in settings causes the screen to go black. The game process stays alive but won't close normally.
+
+**Cause:**  
+CrossOver's bundled MoltenVK (1.2.10) doesn't survive swapchain recreation ([KhronosGroup/MoltenVK#2722](https://github.com/KhronosGroup/MoltenVK/pull/2722)).
+
+**Workaround:**  
+Force-close the game:
 ```bash
-
-#### 3. Build the Patched Wine Tree
-
-The patched Wine tree consists of three main components:
-
-**A. Wine Core (x86_64 → ARM64)**
+CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
+WINEPREFIX="$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield" \
+  CX_ROOT="$CXR" "$CXR/bin/wineserver" -k
 ```bash
-cd build
-mkdir -p wine64 wine32on64
-./configure --prefix=$BUILD_DIR \
-    --enable-win32on64 \
-    --enable-x86_64 \
-    --disable-multilib \
-    --disable-multilib-libs \
-    --disable-static \
-    --disable-shared-libs \
-    --disable-ios \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-macos \
-    --disable-m
+Then either:
+- Install **MoltenVK 1.4.2+** (see [graphics-performance.md → Experimental: the Vulkan renderer](graphics-performance.md#experimental-the-vulkan-renderer))
+- **Play in DirectX 11** (recommended)
+
+---
+
+### 8. Vulkan Mode: Logged Out After Teleporting to Snowy Forest
+
+**Symptom:**  
+Teleporting to the Snowy Forest area causes a GPU hang; macOS kills WindowServer, logging you out completely.
+
+**Cause:**  
+A GPU hang in the Vulkan → MoltenVK → Metal path ([#22](https://github.com/stoicswe/Endfield_FineWine/issues/22)).
+
+**Workaround:**  
+- Use the **patched MoltenVK** from this repo (`patches/moltenvk`, built via `scripts/build-moltenvk.sh` + `scripts/apply-modules.sh`)
+- Or **play that area in DirectX 11**
+
+---
+
+### 9. Vulkan Mode: Stretched/Blocky Polygons (Bushes, Grass) After MoltenVK Update
+
+**Symptom:**  
+After updating MoltenVK (or changing `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS`), vegetation renders as odd stretched polygons or blocky lines.
+
+**Cause:**  
+The game's Vulkan pipeline cache (`vulkan_pso_cache.bin`) was compiled by the **previous** MoltenVK build. When the module changes, the game reuses stale pipeline entries with mismatched shader/descriptor data.
+
+**Resolution:**  
+Delete the pipeline cache and let it rebuild:
+```bash
+rm "$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield/drive_c/users/crossover/AppData/LocalLow/Gryphline/Endfield/vulkan_pso_cache.bin"
+```python
+The next launch will be slower while pipelines recompile (normal cold-cache behavior). **Only the Vulkan renderer is affected — DirectX 11 is not.**
+
+This project deliberately does **not** delete the cache automatically.
+
+---
+
+### 10. Vulkan Mode: Pipeline Compile Failures (Sampler Attribute Out of Bounds)
+
+**Symptom:**  
+Log shows: `VkShaderModule … 'sampler' attribute parameter is out of bounds: must be between 0 and 15`
+
+**Cause:**  
+MoltenVK binds descriptors for **push-descriptor** sets individually (Metal argument buffers disabled for them). A shader using >16 combined image samplers exceeds Metal's 16-slot limit, so its pipeline isn't created. Usually affects unused material permutations; if a visible object is missing/black, this is the cause.
+
+**Status:**  
+Upstream MoltenVK limitation. Visible with `MVK_CONFIG_LOG_LEVEL=3` in a `diagnose-vulkan.sh` capture. **Use DirectX 11 for guaranteed correctness.**
+
+---
+
+### 11. `unityplayer.dll` "Missing or Corrupt" (Error 1114)
+
+**Symptom:**  
+Game fails to launch with Windows error 1114: `unityplayer.dll` missing or corrupt.
+
+**Cause:**  
+DLL initialization failure, usually from:
+- Swapping graphics DLLs (`d3d11/d3d12/dxgi.dll`) with

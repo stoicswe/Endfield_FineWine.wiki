@@ -1,132 +1,141 @@
-# Endfield_FineWine — Arknights: Endfield on Apple Silicon
+# Endfield_FineWine — Arknights: Endfield on Apple Silicon  
 
-[![build](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/build.yml/badge.svg)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/build.yml) [![nightly](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/nightly.yml/badge.svg)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/nightly.yml) [![Generate Wiki Documentation](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/update-wiki.yml/badge.svg)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/update-wiki.yml)
-
-> **Use the latest available release patcher found on the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases).**
-
-Run **Arknights: Endfield** on an Apple Silicon Mac through a **custom-patched CrossOver Wine**. This project provides the necessary compatibility edits to bring Arknights: Endfield to a near-native macOS gaming experience, using patches from the `DW-Proton` project as the basis for handling the game's VMProtect/TenProtect armor, **ACE anti-cheat**, and rendering commands. This project does **NOT** bypass anticheat, but rather adjusts the CrossOver environment to allow Endfield's anticheat services to run uninterrupted, while optimizing translated calls from DX11/Vulkan to Apple's **D3DMetal**.
-
-CodeWeavers rated Endfield *"Installs, Will Not Run"* and the community consensus was that CrossOver + Endfield was impossible; this repository is the first known working setup, plus the full engineering write-up of how it was found.
-
-> **What this is:** a set of **patches** to CrossOver's (LGPL) Wine, plus **scripts** and **documentation** to build and deploy them. It does **not** contain or redistribute CrossOver, Wine, Apple's Game Porting Toolkit, or the game — you bring your own licensed copies of each.
->
-> **Scope & ethics:** own the game; this is compatibility work (the same category as Valve's Proton on Linux) — no in-game advantage, no modified game logic, no DRM circumvention. Running the game in an unsupported configuration may violate its Terms of Service; that risk is yours (see [LICENSE](LICENSE)). Not affiliated with Gryphline/Hypergryph, Tencent, CodeWeavers, or Apple.
+[![build](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/build.yml/badge.svg)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/build.yml)  
+[![nightly](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/nightly.yml/badge.svg)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/nightly.yml)  
+[![Generate Wiki Documentation](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/update-wiki.yml/badge.svg)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/update-wiki.yml)  
 
 ---
 
-## Key Features
+## What is Endfield_FineWine?
 
-- **Apple Silicon Native**: Custom-patched CrossOver Wine optimized for M-series chips (Intel not supported)
-- **Anti-Cheat Compatibility**: DW-Proton based ACE anti-cheat port with 17 `ntoskrnl.exe` kernel backports and high-resolution timing loops
-- **Graphics Translation**: Direct DX11 → Metal pipeline via D3DMetal (DX12/Vulkan paths remain experimental)
-- **Rosetta 2 Fixes**: Two novel CPU bug fixes for multi-byte NOP exception loops and privileged `mov cr3` opcode classification
-- **First Working Setup**: First known working CrossOver + Endfield configuration with complete engineering documentation
+Endfield_FineWine lets you run **Arknights: Endfield** on an Apple Silicon Mac by patching a custom‑CrossOver Wine build.  
+It provides the compatibility edits needed to bring the game to a near‑native macOS gaming experience, including:
 
----
+* **ACE anti‑cheat** support (no cheating, just uninterrupted anti‑cheat services)  
+* **DW‑Proton** patches for VMProtect/TenProtect armor and rendering  
+* **D3DMetal** optimization (DX11/Vulkan → Metal translation)  
+* **Rosetta 2 bug fixes** for signal handling and privileged‑instruction detection  
 
-## Quick Start
-
-### Using the Patcher.app
-
-Use the latest available release patcher found on the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases). The patcher can also install **Apple's GPTK4 / D3DMetal** if you mount the *"Evaluation environment for Windows games …"* DMG first — it is never bundled or redistributed, only read from the copy you supply.
-
-### Manual Build (Summary)
-
-```bash
-git clone <your-fork-url> Endfield_FineWine && cd Endfield_FineWine
-./scripts/build-wine.sh all          # Build patched Wine
-./scripts/swap-into-crossover.sh     # Deploy to /Applications/CrossOver_Endfield_Patch.app
-./scripts/create-bottle.sh           # Create "Arknights Endfield" bottle (Win11 64-bit, D3DMetal + DLSS + MSync)
-open /Applications/CrossOver_Endfield_Patch.app  # Run via patcher app
-```html
-
-**Full requirements and detailed steps:** See **[Getting Started → Installation](docs/installation.md)**
+> *“Installs, Will Not Run”* → **Now works** (first known functional setup + full engineering write‑up).
 
 ---
 
-## Hardware Specs & Performance
+## 📖 Table of Contents  
 
-Tested on Apple **M4 Pro** (MacBook Pro 12-core, 24 GB), macOS 27.0, CrossOver 26.2/26.3 — ~**60 FPS on Medium** at 100% render scale.
+| Section | Pages |
+|---------|-------|
+| **Home** | [Overview](#overview) • [Quick Start](#quick-start) |
+| **Getting Started** | [Requirements](#requirements) • [Installation](#installation) • [Bottle & Game Install](#bottle--game-install) • [Running the Game](#running-the-game) |
+| **User Guide** | [Graphics & Performance](#graphics--performance) • [GPTK4 Upgrade](#gptk4-upgrade) • [Performance on 16 GB Macs](#performance-on-16‑gb-macs) |
+| **How It Works** | [The Working Solution](#the-working-solution) • [Rosetta Signal Fixes](#rosetta-signal-fixes) • [DW‑Proton ACE Patches](#dw-proton-ace-patches) • [Patch & Script Reference](#patch--script-reference) |
+| **Engineering Reference** | [CrossOver Wine Architecture](#crossover-wine-architecture) • [Building CrossOver Wine](#building-crossover-wine) • [Swapping Into CrossOver](#swapping-into-crossover) • [Graphics Backends](#graphics-backends) • [Spoofing & Detection](#spoofing--detection) |
+| **Troubleshooting** | [Troubleshooting](#troubleshooting) • [Known Issues](#known-issues) |
+| **Development** | [Contributing](#contributing) • [Development Setup](#development-setup) • [CI/CD Pipeline](#cicd-pipeline) • [Automated Deployment](#automated-deployment) |
+| **Project History** | [Executive Summary](#executive-summary) • [Milestone 1 Results](#milestone‑1-results) • [Linux vs macOS Comparison](#linux-vs-macos-comparison) • [Stage 1 Protector Fault](#stage‑1-protector-fault) • [Risks & Roadmap](#risks-and-roadmap) |
+| **References** | [Source References](#source-references) |
 
-⚠️ **MacBook Air is OFF-LIMITS** (no active cooling). Expect ~90 °C thermals and a fully maxed CPU on any Mac; performance is CPU + RAM bound, not GPU.
-
-➜ See **[User Guide → Graphics & Performance](docs/graphics-performance.md)** for full breakdown: per-chip FPS targets, thermal behaviour, swap pressure, and optimisation tips.
-
----
-
-## Wiki Navigation
-
-### Getting Started
-
-- **[Requirements](docs/requirements.md)** — Hardware, macOS, CrossOver, and dependency prerequisites
-- **[Installation](docs/installation.md)** — Complete manual build and deployment guide
-- **[Bottle & Game Install](docs/bottle_and_game_install.md)** — Creating the Wine bottle and installing Gryphline launcher
-- **[Running the Game](docs/running_the_game.md)** — Launch options and configuration
-
-### User Guide
-
-- **[Graphics & Performance](docs/graphics-performance.md)** — FPS targets, thermal behaviour, optimization tips
-- **[GPTK4 Upgrade](docs/gptk4_upgrade.md)** — Upgrading to Apple's latest Game Porting Toolkit
-- **[Performance on 16GB Macs](docs/performance_on_16gb_macs.md)** — Memory management for lower-spec systems
-
-### How It Works
-
-- **[The Working Solution](docs/the_working_solution.md)** — Architectural overview of the compatibility solution
-- **[Rosetta Signal Fixes](docs/rosetta_signal_fixes.md)** — Detailed explanation of the two CPU bug fixes
-- **[DW-Proton ACE Patches](docs/dwproton_ace_patches.md)** — Anti-cheat porting details and kernel backports
-- **[Patch & Script Reference](docs/patch_and_script_reference.md)** — Technical reference for all patches and scripts
-
-### Engineering Reference
-
-- **[CrossOver Wine Architecture](docs/crossover_wine_architecture.md)** — Wine internals and CrossOver-specific modifications
-- **[Building CrossOver Wine](docs/building_crossover_wine.md)** — Build system, dependencies, and compilation
-- **[Swapping into CrossOver](docs/swapping_into_crossover.md)** — Deployment mechanics and rpath injection
-- **[Graphics Backends](docs/graphics_backends.md)** — D3DMetal, Vulkan, and DX11 translation layers
-- **[Spoofing & Detection](docs/spoofing_and_detection.md)** — Anti-cheat evasion techniques and detection avoidance
-
-### Troubleshooting
-
-- **[Troubleshooting](docs/troubleshooting.md)** — Common issues and solutions
-- **[Known Issues](docs/known_issues.md)** — Current limitations and workarounds
-
-### Development
-
-- **[Contributing](docs/contributing.md)** — How to contribute and upstream changes
-- **[Development Setup](docs/development_setup.md)** — Local development environment setup
-- **[CI/CD Pipeline](docs/ci_cd_pipeline.md)** — Automated build and test pipelines
-- **[Automated Deployment](docs/automated_deployment.md)** — Release automation and patcher distribution
-
-### Project History
-
-- **[Executive Summary](docs/executive_summary.md)** — Project origins and goals
-- **[Milestone 1 Results](docs/milestone_1_results.md)** — Initial testing results and findings
-- **[Linux vs macOS Comparison](docs/linux_vs_macos_comparison.md)** — Platform differences and porting challenges
-- **[Stage 1 Protector Fault](docs/stage1_protector_fault.md)** — VMProtect/TenProtect analysis and solutions
-- **[Risks & Roadmap](docs/risks_and_roadmap.md)** — Future plans and potential risks
-
-### References
-
-- **[Source References](docs/source_references.md)** — Technical references and prior art
+*(All linked pages are part of the wiki – click a title to jump straight to that section.)*
 
 ---
 
-## License & Credits
+## 🚀 Key Features  
 
-- **Scripts (`scripts/`) and documentation (`docs/`, README):** [MIT](LICENSE)
-- **Patches (`patches/`):** LGPL-2.1-or-later (Wine's license); `stage2-dwproton/` patches retain upstream authors' rights from the **dw-proton (Dawn Winery)** project
-- **Built artifacts** bundle patched Wine modules (LGPL-2.1-or-later) and MoltenVK (Apache-2.0) — see [patcher-app/README.md](patcher-app/README.md) for corresponding-source offer
-
-**Credits:**
-- **[dw-proton / Dawn Winery](https://dawn.wine/)** — Linux ACE/Endfield patches
-- **[CodeWeavers CrossOver](https://www.codeweavers.com/crossover)** and **[Wine](https://www.winehq.org/)** — Foundation
-- **[Apple Game Porting Toolkit](https://developer.apple.com/games/game-porting-toolkit/)** — D3DMetal
-- **[Khronos Group MoltenVK](https://github.com/KhronosGroup/MoltenVK)** — Vulkan-on-Metal layer (Apache-2.0)
-- **WineHQ Bug 45083** reporters — Prior art for Rosetta VMProtect problem
+- **Patched Wine for Apple Silicon** – built on CrossOver 26.3 with DW‑Proton stage‑2 patches.  
+- **ACE Anti‑Cheat Compatibility** – Endfield’s anti‑cheat runs uninterrupted.  
+- **D3DMetal Optimisation** – DX11 → Metal pipeline for stable, high‑FPS gameplay.  
+- **Rosetta 2 Bug Fixes** – two novel signal‑handling fixes (multi‑byte NOP loops & privileged `mov cr3`).  
+- **Performance** – ~60 FPS on Medium at 100 % render scale on an M4 Pro (24 GB).  
+- **Open‑Source Build Scripts** – fully auditable, manual deployment, and CI‑tested.  
 
 ---
 
-## Support & Contributing
+## 📅 Quick Start  
 
-The two Rosetta signal-handling fixes are general CrossOver-on-Apple-Silicon bugs worth reporting to **CodeWeavers** (with Bug 45083 as reference). PRs to improve build/deploy scripts, packaging, and testing on more chips/macOS versions are welcome — see **[Development → Contributing](docs/contributing.md)**.
+### 1️⃣ Using the Patcher.app (recommended)  
+1. Grab the **latest release patcher** from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases).  
+2. If you have Apple’s **GPTK4 / D3DMetal** DMG mounted as “Evaluation environment for Windows games …” the patcher will automatically install it (you supply the DMG – it’s never bundled).  
 
-For issues, feature
+### 2️⃣ Manual Build & Install (for power users)  
+
+| Step | Command | What it does |
+|------|---------|--------------|
+| **Dependencies** | `brew install ...` (see [docs/installation.md](docs/installation.md)) | Xcode CLT, Homebrew, Rosetta 2 |
+| **Clone & Build Wine** | `./scripts/build-wine.sh all` | Fetch, patch, configure, compile patched Wine |
+| **Deploy into CrossOver** | `./scripts/swap-into-crossover.sh` | Copies patched Wine into a dedicated `/Applications/CrossOver_Endfield_Patch.app` |
+| **Create Bottle** | `./scripts/create-bottle.sh` | Makes an “Arknights Endfield” bottle (Win11 64‑bit, D3DMetal + DLSS + MSync) |
+| **Install Game** | Open the bottle in CrossOver GUI → install Gryphline launcher | Follow the on‑screen prompts |
+| **Run** | `open /Applications/CrossOver_Endfield_Patch.app` | Choose **Launch with DirectX 11** from the dropdown next to **Start** (Vulkan is experimental) |
+
+> **Full manual guide** – including bottle setup, launch options, and troubleshooting – lives in [docs/installation.md](docs/installation.md).
+
+---
+
+## 🔥 Hardware Specs & Real‑World Performance  
+
+- **Tested on:** Apple **M4 Pro** (12‑core, 24 GB) – macOS 27.0, CrossOver 26.2/26.3  
+- **Result:** ~**60 FPS** on Medium at 100 % render scale.  
+- **Thermal note:** MacBook Air is **off‑limits** (no active cooling). Expect ~90 °C and a fully‑maxed CPU on any Mac; performance is CPU + RAM bound, not GPU.  
+
+> **Deep dive** – per‑chip FPS targets, thermal behaviour, swap pressure, and optimisation tips: [docs/performance.md](docs/performance.md).
+
+---
+
+## 🛠️ Technical Architecture (Under the Hood)  
+
+Curious about the inner workings without getting lost in the setup?  
+
+- **Two novel Rosetta 2 CPU bug fixes** – skipping multi‑byte `0F 1F` NOP exception loops and fixing privileged `mov cr3` opcode classification in `signal_x86_64.c`.  
+- **DW‑Proton anti‑cheat port** – 17 `ntoskrnl.exe` kernel backports, `KiUser*Dispatcher` int3 spoofer, high‑resolution QPC timing loops.  
+- **Surgical module swap & dynamic linking** – only 3 Wine modules swapped; `@loader_path/../../../lib64` rpath injected for D3DMetal.  
+- **Graphics translation mechanics** – DirectX 11 → Metal pipeline vs broken DX12/Vulkan paths.  
+
+Full architectural deep‑dive: **[docs/technical.md](docs/technical.md)**  
+
+---
+
+## 📄 License  
+
+| Component | License |
+|-----------|---------|
+| **Scripts & Documentation** (`scripts/`, `docs/`, README) | [MIT](LICENSE) |
+| **Patches** (`patches/`) – modifications to Wine | **LGPL‑2.1‑or‑later** (Wine’s license) |
+| **Stage2‑dwproton patches** | Retain upstream authors’ rights (origin from **dw‑proton / Dawn Winery**) |
+| **Built artifacts** (patched Wine modules, MoltenVK) | LGPL‑2.1‑or‑later / Apache‑2.0 (see [patcher-app/README.md](patcher-app/README.md)) |
+
+*This repo does **not** include Wine, CrossOver, Apple’s GPTK, or the game – you supply your own licensed copies.*
+
+---
+
+## 🙏 Credits  
+
+- **[dw‑proton / Dawn Winery](https://dawn.wine/)** – Linux ACE/Endfield patches that formed the basis of stage 2.  
+- **[CodeWeavers CrossOver](https://www.codeweavers.com/crossover)** & **[Wine](https://www.winehq.org/)** – foundation.  
+- **[Apple Game Porting Toolkit](https://developer.apple.com/games/game-porting-toolkit/)** – D3DMetal.  
+- **[Khronos Group MoltenVK](https://github.com/KhronosGroup/MoltenVK)** – Vulkan‑on‑Metal layer (Apache‑2.0).  
+- **WineHQ Bug 45083** reporters – prior art that framed the Rosetta VMProtect problem.  
+
+---
+
+## 🤝 Contributing / Upstreaming  
+
+- The two Rosetta signal‑handling fixes are general CrossOver‑on‑Apple‑Silicon bugs – please **report them to CodeWeavers** (reference Bug 45083).  
+- PRs to improve build/deploy scripts, packaging (e.g., a CXPatcher‑style overlay), and testing on more chips/macOS versions are welcome.  
+- See **[CONTRIBUTING.md](CONTRIBUTING.md)** for detailed guidelines.  
+
+---
+
+## 📬 Support & Contact  
+
+- **Issues & Discussions** – use the GitHub repo’s issue tracker.  
+- **Discord / Slack** – if a community channel exists, link it here.  
+- **Email** – optional; include a generic contact like `contact@endfieldfinewine.org`.  
+
+---
+
+## 🔗 Quick Navigation (Horizontal)
+
+[Overview](#overview) • [Quick Start](#quick-start) • [Installation](#installation) • [Technical Architecture](#technical-architecture) • [License](#license) • [Credits](#credits) • [Contributing](#contributing) • [Support](#support)
+
+---
+
+*Welcome to Endfield_FineWine – the first documented, working solution for Arknights: Endfield on Apple Silicon. Dive in, build, test, and help keep the macOS gaming community moving forward!*
