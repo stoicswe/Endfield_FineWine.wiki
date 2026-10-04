@@ -1,188 +1,149 @@
-# Risks & Roadmap — Project History
+# Risks and Roadmap — Endfield_FineWine Wiki
 
-> **Section:** Project History · **Status:** Active · **Last Updated:** 2026-09-23
+## Page: Project History > Risks and Roadmap
 
-This page consolidates the **risk register** and **implementation roadmap** that guided the Endfield_FineWine project from initial research through to a working build. It is the single source of truth for:
-
-- What could have killed the project (and how each risk was mitigated or resolved)
-- The ordered, de-risking plan of record (milestones 0–14)
-- Current status of each milestone
-- Open questions and future work
+*This page documents the risk analysis, implementation roadmap, and current status of the Endfield_FineWine project. It serves as the central reference for understanding the project's de-risking journey, from initial problem identification through to the working solution.*
 
 ---
 
-## Quick Status Summary
+## 📋 Document Conventions
 
-| Area | Status | Notes |
-|---|---|---|
-| **Overall Project** | ✅ **Working** | Endfield reaches the login screen and is playable on Apple Silicon |
-| **Anti-Cheat (ACE)** | ✅ **Bypassed** | Via Rosetta signal fixes + dw-proton stage-2 patches |
-| **Protector (Stage 1)** | ✅ **Solved** | Rosetta `0F 1F` NOP fault + privileged `mov cr3` classification |
-| **Graphics** | ✅ **Working** | DirectX 11 → D3DMetal → Metal 3/4 |
-| **Build Pipeline** | ✅ **Automated** | `scripts/build-wine.sh`, `swap-into-crossover.sh`, `create-bottle.sh` |
-| **Remaining Risks** | ⚠️ **Low / Tracked** | See [Open Risks](#open-risks) below |
+- **Confidence levels** are tagged inline as `[confidence: high/medium/low]` on claims where they matter.
+- **⚠️ VERIFIER CAUTION** marks places where adversarial fact-checking downgraded, corrected, or refuted original findings.
+- **macOS-specific unknowns** are called out explicitly, as nearly all primary evidence is from Linux/Proton.
+- Docs numbered `00`–`09` were written during the research/planning phase; `10`–`14` track implementation results.
 
 ---
 
-## 1. The Risk Register
+## 🛡️ Risk Analysis
 
-The following risks were ranked by likelihood of killing the project. Each entry shows the original assessment, the mitigation, and the current status.
+### Primary Risks (Ranked by Likelihood to Block Progress)
 
-### 1.1 Risk #1 — ACE runs a macOS check no user-space patch can satisfy
+| # | Risk | Status | Notes |
+|---|------|--------|-------|
+| **1** | **ACE runs a macOS check no user-space Wine patch can satisfy** | ⬇️ **Downgraded** | Milestone 1 evidence shows the actual failure is a protector exception-dispatch loop *before* ACE loads, not a categorical ACE force-quit. However, the faithful launcher path (1b) remains untested. |
+| **2** | **Linux fixes don't port to CrossOver's Wine** | ⬇️ **Mitigated** | The DIY FOSS build produces an x86_64 Wine under Rosetta 2 — exactly where the `#ifdef __x86_64__` int3 hack compiles. Risk is future-facing (native arm64) and rebase-conflict-facing (winecx vs Proton). |
+| **3** | **Build-toolchain unavailability** | ✅ **Resolved** | Roadmap milestone 4 validated the build/swap/sign pipeline with an unmodified Wine. |
+| **4** | **Rosetta 2 timing/sync mismatch** | ⚠️ **Ongoing** | ACE is timing-sensitive; QPC busy-wait + MSync validated only on Linux x86_64. Under Rosetta 2 translation, timing may diverge. |
+| **5** | **macOS code-signing/hardened runtime blocks swapped Wine** | ✅ **Resolved** | Verified recipe: ad-hoc re-sign of outer bundle + `xattr -drs com.apple.quarantine` works for CrossOver 26.3/macOS 27.0/M4. |
+| **6** | **Graphics (lowest — downstream of "launch")** | ⬇️ **Not a launch blocker** | Endfield defaults to Vulkan; D3DMetal's DX12 path has high CPU sync overhead. Does not threaten the stated goal of making it *launch*. |
 
-| | |
-|---|---|
-| **Original Severity** | 🔴 **Critical / Existential** |
-| **Current Status** | 🟢 **Downgraded — Resolved** |
-| **Evidence** | [10-milestone-1-results.md](project-information/10-milestone-1-results.md) |
+### Contradictions Between Sources (Resolve Before Relying on Either Side)
 
-**The concern:** ACE (Anti-Cheat Expert) ships a real Windows kernel driver (`ACE-BASE.sys`). Wine/CrossOver cannot load a real kernel driver, so any game that *hard-requires* the driver is a dead end. CodeWeavers observed ACE **force-quitting** Endfield on CrossOver after a single launcher frame.
+1. **How (or whether) dw-proton hides Wine from ACE** — **RESOLVED**: dw-proton's only detection-evasion patch was a wintrust signature-check bypass (hiding `winex11`/`winewayland` from ACE), which was **real historically but has been removed**, and is **macOS-irrelevant** (targets `winex11.drv`, not `winemac.drv`). dw-proton does **no** `wine_get_version`/registry hiding. Conclusion: on Linux, ACE tolerates Wine's fingerprints; export/OS spoofing is a *try-it* lever for macOS (milestone 2), **not a known requirement**.
 
-**How it was resolved:** Milestone 1 captured the **actual failure signature** on real hardware (Apple M3, CrossOver 26.3). The failure was **not** a categorical force-quit and **not** a missing-function abort — it was an **exception-dispatch loop in `EndfieldBase.dll`'s VMProtect/TenProtect anti-tamper** (repeated execute-`c0000005` → colliding unwind → stack overflow), occurring *before* ACE even loads. That is a **user-space-fixable class**, squarely on the dw-proton path.
+2. **Is `ntoskrnl.exe` actually the Endfield blocker?** — **RESOLVED BY MILESTONE 1**: The actual failure captured on M3/CrossOver 26/27 is **not** a missing `ntoskrnl` function and **not** a categorical force-quit — it's an **exception-dispatch loop in `EndfieldBase.dll`'s VMProtect/TenProtect anti-tamper** (repeated execute-`c0000005` → colliding unwind → stack overflow), before ACE even loads.
 
-**Residual:** The faithful launcher path and later ACE stages are still being validated, but the decisive observation points to "fixable protector-compat" rather than "kernel wall."
+3. **"D3DMetal is the only D3D12 path"** — **REFUTED**: `vkd3d 1.18` also does D3D12→Vulkan→MoltenVK. And Endfield defaults to Vulkan anyway, so forcing DX11/DX12 may be unnecessary.
 
----
+4. **"ACE tolerates Wine via a Steam Deck hardware allowlist"** — **UNVERIFIABLE**: do not rely on it. CodeWeavers observed ACE **force-quitting** Endfield on CrossOver 25.1.1 after one launcher frame.
 
-### 1.2 Risk #2 — The Linux fixes don't port to CrossOver's Wine
+5. **Architectural direction conflict** — **CONFIRMED TREND**: The working fix needs an **x86_64** Wine (int3 `#ifdef __x86_64__`), yet CrossOver is moving to **native arm64** (dropping Rosetta ahead of ~macOS 28) and CrossOver 27 retires 32-bit bottles + Intel Macs. Pin to an x86_64 CrossOver base for now.
 
-| | |
-|---|---|
-| **Original Severity** | 🟠 **High** |
-| **Current Status** | 🟢 **Mitigated** |
-| **Evidence** | [04-building-crossover-wine.md](project-information/04-building-crossover-wine.md), [02-dwproton-ace-patches.md](project-information/02-dwproton-ace-patches.md) |
+6. **Patch layout drift — bigger than numbering** — **RESOLVED**: dw-proton **deleted the `patches/wine/` folder entirely** (between releases `11.0-1` and `11.0-2`) and moved the Wine patches into a submodule fork (`dawn-winery/wine-dwproton`, branch `base`). Older paths/hashes are stale. Use [02](02-dwproton-ace-patches.md)'s current-tree inventory.
 
-**The concern:** The int3 hack is `#ifdef __x86_64__` (only an x86_64 build), and the dw-proton patches target upstream/Proton Wine, not CrossOver's `winecx` + `win32on64` fork. Rebase conflicts, the arm64 transition, or 64-bit-bottle-only CrossOver 27 could make the fix non-buildable.
+### Open Questions (Must Be Answered Before/During Implementation)
 
-**How it was mitigated:** The DIY FOSS build produces an **x86_64 Wine under Rosetta 2** — exactly where the `#ifdef __x86_64__` hack *does* compile. The arch guard is satisfied on today's x86_64 CrossOver base.
-
-**⚠️ Future-facing caveat:** CrossOver is moving to **native arm64** (dropping Rosetta ahead of ~macOS 28) and CrossOver 27 retires 32-bit bottles + Intel Macs. The platform trend undermines the compile path long-term. **Pin to an x86_64 CrossOver base (26.3) for now.**
-
----
-
-### 1.3 Risk #3 — Build-toolchain unavailability
-
-| | |
-|---|---|
-| **Original Severity** | 🟠 **High** |
-| **Current Status** | 🟢 **Resolved** |
-| **Evidence** | [04-building-crossover-wine.md](project-information/04-building-crossover-wine.md) |
-
-**The concern:** `win32on64` requires CodeWeavers' patched clang/LLVM. The `gcenx/wine/cx-llvm` bottle is reported unavailable (GabLeRoux issue #51), and LLVM/Clang sources may have been trimmed from CrossOver tarballs.
-
-**How it was resolved:** **`win32on64` is not needed.** Arknights: Endfield is **64-bit only** — `Endfield.exe` loads at `0x140000000`, and all game DLLs load at 64-bit addresses. A **64-bit-only Wine** builds with the **standard toolchain** (Apple/Homebrew clang + `mingw-w64`), sidestepping the `cx-llvm` blocker entirely.
+- **The `dwproton-patches` area** is the most implementation-critical and is captured in [02](02-dwproton-ace-patches.md) — verbatim diffs, current-tree paths, and the Wine base version of the 4 patches in `b816be489`.
+- **Wine base version: dw-proton vs. CrossOver `winecx`**. Without both, you can't tell whether the patches apply cleanly, need rebasing, or collide with the `win32on64` patchset.
+- **The exact Endfield failure signature on macOS/CrossOver** — never captured (milestone 1).
+- **Execution model**: does the ACE-relevant game process run as x86_64 (under Rosetta, int3 hack compiles) or would a native arm64 build be used (hack won't compile)?
+- **Is CrossOver's patched clang/LLVM still obtainable** for current versions? (milestone 4 / risk 3)
+- **Which environment checks ACE actually runs on macOS** — no primary RE confirms `VirtualApple` / AVX / `Z:` / `HKCU\\Software\\Wine` / `wine_get_*` are read by Endfield's ACE. All Wine-hiding is inferred from Linux.
+- **End-to-end code-signing** on Sequoia/Tahoe for a swapped-Wine CrossOver — untested (milestone 4).
+- **QPC busy-wait × MSync × Rosetta timing** interaction — unknown (milestone 7).
+- **WineHQ bug 59411** full text/call stack — unrecovered (Anubis anti-bot wall); only the title was obtained, dated 2026-02-26.
 
 ---
 
-### 1.4 Risk #4 — Rosetta 2 timing / sync mismatch
+## 🛤️ Implementation Roadmap
 
-| | |
-|---|---|
-| **Original Severity** | 🟡 **Medium** |
-| **Current Status** | 🟡 **Tracked — No observed impact** |
-| **Evidence** | [02-dwproton-ace-patches.md](project-information/02-dwproton-ace-patches.md), [13-working-solution.md](project-information/13-working-solution.md) |
+### Current Status (2026-09-23): ✅ **Working**
 
-**The concern:** ACE is explicitly **timing-sensitive**; the QPC busy-wait `NtDelayExecution` reimplementation and MSync were validated only on Linux x86_64. Under x86_64→arm64 translation, timing may diverge enough that ACE fails even with the kernel functions present.
+Verified on an Apple M4 Pro (24 GB, macOS 27.0, CrossOver 26.3.0), on M3 / macOS 26.5, and on a base M4 with 16 GB (playable, memory-limited — see [14](14-performance-on-16gb-macs.md)).
 
-**Current state:** The game passes ACE and reaches the login screen on the reference M4 Pro build. No timing-related ACE aborts have been observed in production runs. This remains monitored as a potential regression vector with game updates.
+### Milestone Structure (for reference; milestones 0–1 and 1b are done)
 
----
+```mermaid
+graph TD
+    M0[Milestone 0 — Environment inventory] --> M1[Milestone 1 — Capture real failure ⭐]
+    M1 --> M2[Milestone 2 — Free user-space spoofs]
+    M1 --> M3[Milestone 3 — Linux baseline + patch bisect]
+    M3 --> M4[Milestone 4 — Toolchain + swap + sign pipeline proof]
+    M4 --> M6[Milestone 6 — Port minimal patch subset ⭐]
+    M6 --> M7[Milestone 7 — Graphics + timing tuning]
+```
 
-### 1.5 Risk #5 — macOS code-signing / hardened runtime / library validation
+### Milestone Summaries
 
-| | |
-|---|---|
-| **Original Severity** | 🟡 **Medium** |
-| **Current Status** | 🟢 **Resolved** |
-| **Evidence** | [05-swapping-into-crossover.md](project-information/05-swapping-into-crossover.md) |
+| Milestone | Goal | Status | Key Output |
+|-----------|------|--------|------------|
+| **0** | Environment inventory (30 min, no risk) | ✅ DONE | CrossOver version, Wine base version, wine binary arch (x86_64 vs arm64), macOS version |
+| **1** | Capture the REAL failure signature ⭐ | ✅ DONE | Failure is a protector (VMProtect/TenProtect) exception-dispatch loop in `EndfieldBase.dll` (repeated execute-`c0000005` → colliding unwind → stack overflow), *before* ACE loads |
+| **1b** | Run the faithful launcher path | ⚠️ Pending | Compare: does the faithful path still stack-overflow in `EndfieldBase.dll`, or reach the ACE/`KiUser*Dispatcher` stage? |
+| **2** | Free user-space spoofs (no rebuild) | ⚠️ Pending | Isolate "environment detection" from "kernel-API surface" for free |
+| **3** | Linux baseline + patch bisect | ⚠️ Pending | Prove the fix on the platform where it's known to work; find the minimal load-bearing patch subset to port |
+| **4** | Toolchain + swap + sign pipeline proof | ⚠️ Pending | Validate the entire build → swap → sign → load pipeline with an unmodified Wine |
+| **6** | Port minimal patch subset ⭐ | ⚠️ Pending | Apply the minimal load-bearing subset from milestone 3 onto the CrossOver Wine tree |
+| **7** | Graphics + timing tuning | ⚠️ Pending | Try backends in order of likely fit: DXMT → D3DMetal → DXVK → MoltenVK/Vulkan |
 
-**The concern:** Editing binaries inside a signed `.app` invalidates the bundle seal. Under hardened runtime + library validation, replacement dylibs not signed by Apple or the same Team ID won't load.
+### Dependency Graph
 
-**How it was resolved:** A **verified recipe (2026-09)** was established:
+```mermaid
+graph LR
+    M0[inventory] --> M1[real failure ⭐]
+    M1 -->|kill gate: categorical force-quit→STOP| M2[free spoofs]
+    M1 -->|narrow: env-detection vs kernel-API| M3[latin bisect]
+    M3 --> M4[pipeline proof]
+    M4 --> M6[port patches ⭐]
+    M6 --> M7[graphics/timing]
+```
 
-```bash
+### What to Hand the Next Session
 
-# On a fresh copy that has never been launched
-
-xattr -drs com.apple.quarantine CrossOver_Endfield_Patch.app
-xattr -rd  com.apple.FinderInfo  CrossOver_Endfield_Patch.app
-codesign --force --sign - --preserve-metadata=entitlements CrossOver_Endfield_Patch.app
-codesign --verify --deep --strict CrossOver_Endfield_Patch.app  # must pass before first launch
-```text
-
-Key findings:
-- **SIP does not protect `CrossOver.app`** — no `csrutil disable` needed.
-- **Stripping the signature fails** once the copy carries a `com.apple.provenance` xattr (every binary inside gets SIGKILLed, exit 137).
-- **Re-sealing only the outer bundle** (not `--deep`) preserves CodeWeavers' nested signatures and entitlements.
-- Nested binaries keep CodeWeavers' Developer ID signatures; `bin/wineloader` and `bin/wineserver` carry `com.apple.security.cs.disable-library-validation`, so they load the ad-hoc-signed `ntdll.so`.
-
----
-
-### 1.6 Risk #6 — Graphics (downstream of "launch")
-
-| | |
-|---|---|
-| **Original Severity** | 🟢 **Low** |
-| **Current Status** | 🟢 **Resolved** |
-| **Evidence** | [graphics-performance.md](graphics-performance.md), [06-graphics-and-gptk.md](project-information/06-graphics-and-gptk.md) |
-
-**The concern:** Endfield defaults to Vulkan; D3DMetal's DX12 path has high CPU sync overhead. Even after ACE is satisfied the game may be unplayable.
-
-**How it was resolved:** DirectX 11 → D3DMetal renders correctly. Vulkan is experimental (requires MoltenVK 1.4.2+). GPTK4 is an optional advanced upgrade. This does not threaten the stated goal of making the game *launch* and render.
+- This roadmap + [02](02-dwproton-ace-patches.md) (the patches) + [08](08-risks-unknowns-open-questions.md) (the risks).
+- The **milestone-0 inventory** and **milestone-1 failure log** — without those two artifacts, the next session is guessing.
 
 ---
 
-## 2. The Implementation Roadmap
+## 📚 Related Documentation
 
-The roadmap is an **ordered, de-risking plan**. Each milestone is a **gate**: it produces evidence that decides whether the next (more expensive) milestone is worth starting.
+### Core Project Docs (Project History Section)
 
-### 2.1 Milestone Status Overview
+| Doc | Section | Covers |
+|-----|---------|--------|
+| [00-EXECUTIVE-SUMMARY.md](00-EXECUTIVE-SUMMARY.md) | Pre-work summary | The blocker, the Linux fix, the macOS obstacles, the go/no-go framework ⚠️ Superseded |
+| [08-risks-unknowns-open-questions.md](08-risks-unknowns-open-questions.md) | Risks | Risk ranking, contradictions between sources, open questions |
+| [09-implementation-roadmap.md](09-implementation-roadmap.md) | Roadmap | Ordered, de-risking milestone plan with concrete commands |
+| [10-milestone-1-results.md](10-milestone-1-results.md) | Results | The actual failure signature captured on stock CrossOver |
+| [11-linux-vs-macos-comparison.md](11-linux-vs-macos-comparison.md) | Comparison | Linux failure vs. macOS failure: log-sample comparison |
+| [12-stage1-protector-fault.md](12-stage1-protector-fault.md) | Stage 1 | The `EndfieldBase.dll` `0x6CD268` protector fault (solved) |
+| [13-working-solution.md](13-working-solution.md) | Working solution | ✅ Start here. The two Rosetta fixes, the full patch set, the deploy, and lessons learned |
 
-| Milestone | Name | Status | Evidence |
-|---|---|---|---|
-| **0** | Environment inventory | ✅ Done | [10-milestone-1-results.md](project-information/10-milestone-1-results.md) |
-| **1** | Capture the real failure signature | ✅ Done | [10-milestone-1-results.md](project-information/10-milestone-1-results.md) |
-| **1b** | Launcher path (faithful) | ✅ Done | [10-milestone-1-results.md](project-information/10-milestone-1-results.md) |
-| **2** | Free user-space spoofs | ⏭️ Deferred | [07-rosetta-and-windows-spoofing.md](project-information/07-rosetta-and-windows-spoofing.md) |
-| **3** | Linux baseline + patch bisect | ⏭️ Deferred | [02-dwproton-ace-patches.md](project-information/02-dwproton-ace-patches.md) |
-| **4** | Toolchain + swap + sign pipeline proof | ✅ Done | [05-swapping-into-crossover.md](project-information/05-swapping-into-crossover.md) |
-| **5** | Integrate graphics payload | ✅ Done | [graphics-performance.md](graphics-performance.md) |
-| **6** | Port the minimal patch subset | ✅ Done | [13-working-solution.md](project-information/13-working-solution.md) |
-| **7** | Graphics + timing tuning | ✅ Done | [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md) |
+### User Guides (Quick Start Section)
 
----
+| Doc | What It Covers |
+|-----|----------------|
+| [installation.md](installation.md) | Full requirements, building the patched Wine, deploying it into CrossOver, creating the bottle, running it, debug logging |
+| [graphics-performance.md](graphics-performance.md) | DirectX-11 rule, backend selection (D3DMetal/DXMT/DXVK), optional GPTK4 upgrade |
+| [troubleshooting.md](troubleshooting.md) | Common failures and fixes (damaged bundle, white screen, error 1114, …) |
+| [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md) | Measured memory/CPU/GPU behaviour on a 16 GB M4, the memory-pressure freeze, settings that play well |
 
-### 2.2 Stage 1 — The Protector Fault (Critical Path)
+### Subsystem Research
 
-**Status: ✅ SOLVED (2026-07-14)**
+| Doc | What It Covers |
+|-----|----------------|
+| [01-ace-anticheat-and-endfield.md](01-ace-anticheat-and-endfield.md) | What ACE is, how Endfield ships it, and what makes it launch under Wine |
+| [02-dwproton-ace-patches.md](02-dwproton-ace-patches.md) | Patch-level inventory of the dw-proton fix: exact files, functions, code shape |
+| [03-crossover-wine-architecture.md](03-crossover-wine-architecture.md) | CrossOver's Wine on macOS: `win32on64`, Rosetta 2, the arm64 transition, bundle layout |
+| [04-building-crossover-wine.md](04-building-crossover-wine.md) | Toolchain, dependencies, `./configure` flags, building CrossOver's Wine from source |
+| [05-swapping-into-crossover.md](05-swapping-into-crossover.md) | Getting a custom Wine into `CrossOver.app`: CXPatcher's mechanism, swapping, code-signing, SIP, quarantine |
+| [06-graphics-and-gptk.md](06-graphics-and-gptk.md) | GPTK4 / D3DMetal / DXMT / DXVK, Endfield's engine and renderers, backend keys |
+| [07-rosetta-and-windows-spoofing.md](07-rosetta-and-windows-spoofing.md) | Rosetta 2's detection surface and every Wine-hiding / OS-spoofing lever |
 
-The macOS-specific blocker that had to be cracked before dw-proton (stage 2) mattered.
+### Reference
 
-| Component | Finding | Resolution |
-|---|---|---|
-| **Root cause** | Rosetta 2 raises `EXC_BAD_INSTRUCTION` on multi-byte `0F 1F` NOPs (e.g. `nop ecx`) | Decode NOP length and skip it — zero side effects |
-| **Secondary fault** | Rosetta mis-classifies privileged `mov reg, cr3` as invalid-opcode instead of `#GP` | Deliver `EXCEPTION_PRIV_INSTRUCTION` via `is_privileged_instr()` |
-| **Manifestation** | `0x6CD268` execute-fault → collided unwind ×273 → stack overflow | Both fixes in `dlls/ntdll/unix/signal_x86_64.c` |
-| **Result** | Protector runs, ACE fully loads | Parity with working Linux/dw-proton |
-
-**Prior art discovered:** WineHQ Bug 45083 — a near-exact, documented-but-unfixed analog (VMProtect-3.x 64-bit app, MetaTrader 5) with the identical exception family. This confirms the fault is a **known class** (VMProtect exception recursion under Wine-on-macOS), genuinely macOS-specific, and never solved publicly.
-
-> **Why this matters generally:** This is a Rosetta-2 NOP-handling gap that affects *any* VMProtect/TenProtect-protected game under CrossOver on Apple Silicon. The fix belongs upstream in CrossOver's `handle_cet_nop` alongside their existing `0F 1E` case.
-
----
-
-### 2.3 Stage 2 — The dw-proton Port
-
-**Status: ✅ DONE**
-
-Applied to CrossOver 26.3's Wine 11.0. The complete patch set (8 files, ~394 lines):
-
-| File | Origin | Purpose |
-|---|---|---|
-| `dlls/ntdll/unix/signal_x86_64.c` | **NEW — our fixes** | `0F 1F` NOP-skip **+** privileged-instruction (`mov cr3`) → `PRIV_INSTRUCTION` |
-| `dlls/kernel32/module.c` | dw-proton | int3-stub `KiUser*Dispatcher` spoof (fired 2×) |
-| `dlls/ntdll/unix/sync.c` | dw-proton | `NtDelayExecution` via QPC (timing) |
-| `dlls/ntoskrnl.exe/{ntoskrnl.c,.spec,_private.h,sync.c}` | dw-proton | 17 backported NT kernel functions |
-| `dlls/win32u/vulkan.c` | build fix | `SONAME_LIBVULKAN` fallback (minimal build compiles) |
-
-**Patches:** [patches/stage1-macos/](../patches/stage1-macos/) (our Rosetta fixes) + [patches/stage2-dwproton
+- [references.md](references.md) — consolidated, deduplicated source list
+- [patches/](../patches/README.md) — the Wine patch inventory + licensing (LGPL, dw-proton provenance)
+- [scripts/](../scripts/README.md) — the build/swap/bottle/launch/capture scripts
+- [patcher-app/](../patcher-app

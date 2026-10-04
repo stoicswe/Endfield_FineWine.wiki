@@ -1,381 +1,418 @@
-# Endfield_FineWine Development Documentation
+# Endfield_FineWine — Development Documentation
+
+**Arknights: Endfield** runs on Apple Silicon macOS under a custom-patched CrossOver Wine — past the VMProtect/TenProtect protector, past the **ACE (Anti-Cheat Expert)** anti-cheat, rendering through Apple's **D3DMetal**, into the login screen and gameplay.
+
+> **Status (2026-09-23):** ✅ Working. Verified on Apple M4 Pro (24 GB, macOS 27.0, CrossOver 26.3.0), M3 / macOS 26.5, and base M4 with 16 GB (playable, memory-limited).
+
+---
+
+## Table of Contents
+
+1. [Overview](#overview)
+2. [Development Environment Setup](#development-environment-setup)
+3. [Project Structure & Architecture](#project-structure--architecture)
+4. [Coding Standards & Guidelines](#coding-standards--guidelines)
+5. [Build Process](#build-process)
+6. [Release Process](#release-process)
+7. [CI/CD Pipeline](#cicd-pipeline)
+8. [Code Review Procedures](#code-review-procedures)
+9. [Contribution Guidelines](#contribution-guidelines)
+10. [Debugging & Troubleshooting](#debugging--troubleshooting)
+11. [Development Tools & Links](#development-tools--links)
+12. [License](#license)
+
+---
 
 ## Overview
 
-**Endfield_FineWine** is a compatibility layer project that enables running Arknights: Endfield on Apple Silicon macOS through a custom-patched CrossOver Wine. This documentation provides comprehensive guidance for developers contributing to or working with this project.
+Endfield_FineWine provides a set of **patches** to CrossOver's (LGPL) Wine, plus **scripts** and **documentation** to build and deploy them. It does **not** contain or redistribute CrossOver, Wine, Apple's Game Porting Toolkit, or the game — you bring your own licensed copies of each.
 
-> **Status (2026-09-23):** ✅ Verified working on Apple M4 Pro (24 GB, macOS 27.0, CrossOver 26.3.0), M3 / macOS 26.5, and base M4 with 16 GB (playable, memory-limited).
+### Scope & Ethics
+
+- Own the game; this is compatibility work (same category as Valve's Proton on Linux) — no in-game advantage, no modified game logic, no DRM circumvention.
+- Running the game in an unsupported configuration may violate its Terms of Service; that risk is yours (see [LICENSE](LICENSE)).
+- Not affiliated with Gryphline/Hypergryph, Tencent, CodeWeavers, or Apple.
+
+### What This Is
+
+| Component | Description |
+|---|---|
+| **Patches** (`patches/`) | Modifications to Wine — **LGPL-2.1-or-later** (Wine's license) |
+| **Scripts** (`scripts/`) | Build, swap, bottle creation, launch, capture — **MIT** |
+| **Documentation** (`docs/`) | User guides and engineering write-up — **MIT** |
+| **Patcher App** (`patcher-app/`) | GUI for the module swap + re-seal — **MIT** |
 
 ---
 
-## 1. Development Environment Setup
+## Development Environment Setup
 
 ### Hardware Requirements
 
-- **Apple Silicon Mac** (M-series chip required; Intel not supported)
-- **macOS 15 (Sequoia)** or newer recommended; tested on macOS 27.0 / 26.5
-- **Rosetta 2** required: `softwareupdate --install-rosetta --agree-to-license`
+| Requirement | Minimum | Recommended |
+|---|---|---|
+| **Mac** | Apple Silicon (M-series) | M4 Pro (12-core, 24 GB) |
+| **macOS** | 15 (Sequoia) | 27.0 / 26.5 |
+| **Disk** | ~5 GB for build tree | 10+ GB |
+| **Build Time** | ~1.5–2.5 h (3-vCPU CI) | ~10 min (10-core M4) |
+
+> ⚠️ **MacBook Air is OFF-LIMITS** — no active cooling. Expect ~90 °C thermals and fully maxed CPU on any Mac; performance is CPU + RAM bound, not GPU.
 
 ### Software Dependencies
 
-| Component | Requirement |
-|-----------|-------------|
-| **CrossOver** | Version 26.3 specifically (licensed from CodeWeavers) |
+```bash
+
+# Rosetta 2 (required — patched Wine is x86_64)
+
+softwareupdate --install-rosetta --agree-to-license
+
+# Xcode Command Line Tools
+
+xcode-select --install
+
+# Homebrew (Apple Silicon, /opt/homebrew)
+
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+
+# Build dependencies
+
+brew install bison flex mingw-w64 meson pkg-config
+```bash
+
+| Dependency | Purpose |
+|---|---|
+| **CrossOver** | **26.3** specifically (swapped modules must match Wine 11.0 ABI) |
 | **Xcode CLT** | `xcode-select --install` |
-| **Homebrew** | `/opt/homebrew` (Apple Silicon) |
-| **Build tools** | `bison` (≥3.0), `mingw-w64`, `meson`, `pkg-config`, `flex`, `git`, `make` |
-| **Disk space** | ~5 GB for build tree; build takes ~10 min on 10-core M4 |
+| **Homebrew** | bison, mingw-w64, meson, pkg-config, etc. |
+| **Rosetta 2** | Required for x86_64 Wine binaries |
 
-### Required Homebrew Packages
-
-```bash
-brew install bison gcenx/wine/cx-llvm flex mingw-w64 pkg-config
-brew install freetype gnutls molten-vk sdl2
-```bash
-
-> ⚠️ **Critical:** `bison` must be ≥3.0 and ahead of macOS system bison (2.3) on PATH, or configure dies with "Your bison version is too old."
-
-### Environment Verification
+### Verify Your Environment
 
 ```bash
 
-# Verify CrossOver version and Wine architecture
+# CrossOver + Wine version
 
 /Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine --version
-file /Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wineserver
+defaults read /Applications/CrossOver.app/Contents/Info CFBundleShortVersionString
 
-# Verify macOS and hardware
+# Wine binary architecture (decides int3 hack relevance)
+
+file /Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wineserver
+file /Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine64 2>/dev/null
+
+# macOS + hardware
 
 sw_vers ; uname -m ; sysctl -n machdep.cpu.brand_string
+```bash
 
-# Verify Rosetta 2 is installed
+### Clone the Repository
 
-softwareupdate --list-rosetta --verbose
-```text
-
-### Directory Structure
-
-```text
-Endfield_FineWine/
-├── docs/                  # Technical documentation
-├── patches/              # Wine patches (LGPL/dw-proton)
-├── scripts/              # Build/swap/bottle/launch scripts
-├── patcher-app/          # SwiftUI GUI (FineWine Patcher.app)
-├── project-information/  # Research phase documents
-├── .github/              # CI/CD workflows
-└── README.md            # User-facing quick start
-```text
+```bash
+git clone <your-fork-url> Endfield_FineWine && cd Endfield_FineWine
+```bash
 
 ---
 
-## 2. Coding Standards and Guidelines
+## Project Structure & Architecture
+
+### Repository Layout
+
+```yaml
+Endfield_FineWine/
+├── .github/
+│   ├── scripts/
+│   │   ├── generate-wiki.py          # Wiki documentation generator
+│   │   └── generate-release-notes.py # Release notes generator
+│   └── workflows/
+│       ├── build.yml                 # Wine CI builds
+│       ├── nightly.yml               # Nightly builds
+│       └── update-wiki.yml           # Wiki generation
+├── patches/
+│   ├── stage1-macos/                 # Our Rosetta 2 fixes (LGPL)
+│   └── stage2-dwproton/              # dw-proton ACE patches (LGPL)
+├── scripts/
+│   ├── build-wine.sh                 # Build patched Wine (deps → fetch → patch → configure → build)
+│   ├── swap-into-crossover.sh        # Deploy into CrossOver + re-seal
+│   ├── create-bottle.sh              # Create "Arknights Endfield" bottle
+│   ├── launch-endfield.sh            # Launch helper with debug logging
+│   └── 01-capture-failure.sh         # Failure log capture helper
+├── patcher-app/                      # FineWine Patcher.app (SwiftPM GUI)
+│   ├── Sources/FineWinePatcher/
+│   │   ├── PatcherEngine.swift       # Patch engine
+│   │   ├── ModChain.swift            # Mod chain support
+│   │   └── ContentView.swift         # UI
+│   └── Tests/FineWinePatcherTests/
+├── docs/                             # User guides & engineering write-up
+│   ├── installation.md               # Full install guide
+│   ├── graphics-performance.md       # Graphics backends & GPTK4
+│   ├── troubleshooting.md            # Common failures & fixes
+│   ├── technical.md                  # Technical architecture deep dive
+│   └── 14-performance-on-16gb-macs.md # 16 GB Mac measurements
+├── mod-injection/                    # Modding research (XXMI/EFMI)
+└── README.md
+```html
+
+### Core Architecture
+
+```mermaid
+flowchart TD
+    Game["Endfield.exe (Unity IL2CPP, 64-bit)"] --> Armor["Protector Armor (VMProtect / TenProtect)"]
+    Armor -->|0F 1F multi-byte NOPs| RosettaFix1["Rosetta Fix 1: Decode & skip NOP faults"]
+    RosettaFix1 --> ACE["ACE Anti-Cheat (ACE-BASE.sys)"]
+    ACE -->|mov cr3 privileged probe| RosettaFix2["Rosetta Fix 2: EXCEPTION_PRIV_INSTRUCTION"]
+    Armor -->|KiUser*Dispatcher hooking| Spoof["kernel32.dll int3 dispatcher spoof"]
+    ACE -->|Kernel routines| Ntoskrnl["ntoskrnl.exe 17 backported functions"]
+    ACE -->|Timing checks| QPC["ntdll.so NtDelayExecution relative QPC wait"]
+    Game --> Unity["Unity Engine Renderer"]
+    Unity -->|DirectX 11 mode| D3DMetal["Apple D3DMetal (DirectX -> Metal)"]
+    D3DMetal --> Metal["Apple Silicon GPU (Metal 3 / 4)"]
+```javascript
+
+### The Three Patched Modules
+
+| Module | Location in CrossOver | Responsibility |
+|---|---|---|
+| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta 2 signal fixes, NOP skip, QPC timing |
+| `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | `KiUser*Dispatcher` int3 spoof |
+| `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | 17 backported NT kernel functions |
+
+All other libraries (graphics, audio, window management, fonts, TLS) remain stock CodeWeavers binaries.
+
+### The `LC_RPATH` / `cxcompatdb.so` Dependency
+
+CrossOver's `ntdll.so` dynamically loads `cxcompatdb.so` at process startup to configure graphics backends. `cxcompatdb.so` depends on `@rpath/libgnutls.30.dylib` in `lib64/`. Our scripts bake `@loader_path/../../../lib64` directly into `ntdll.so`'s `LC_RPATH` using `install_name_tool`, ensuring D3DMetal initializes correctly.
+
+---
+
+## Coding Standards & Guidelines
 
 ### General Conventions
 
-- **Confidence tags** inline as `[confidence: high/medium/low]` on claims where they matter
-- **⚠️ VERIFIER CAUTION** marks adversarial fact-check downgrades/corrections/refutations
-- **macOS-specific unknowns** explicitly called out (primary evidence from Linux/Proton)
-- Markdown format with clear hierarchy (ATX style `# ## ###`)
+- **Confidence tagging:** `[confidence: high/medium/low]` on claims where it matters.
+- **⚠️ VERIFIER CAUTION:** marks places where adversarial fact-checking downgraded, corrected, or refuted findings.
+- **⚠️ macOS unknown:** marks claims where all primary evidence is Linux/Proton and macOS behavior is inferred.
+- **⚠️ Superseded:** marks historical documents whose claims are outdated.
 
 ### Shell Script Guidelines (`scripts/`)
 
-- Use `#!/usr/bin/env bash` shebang
-- Quote variables consistently: `"$VAR"` not `$VAR`
-- Error handling: `set -euo pipefail` at top of scripts
-- Comments: Explain *why*, not just *what*
-- Exit codes: Return non-zero on failures; use `exit 1` with descriptive messages
-- Idempotency: Scripts should be re-runnable without adverse effects
-
-**Example pattern from `scripts/build-wine.sh`:**
 ```bash
 
 # !/usr/bin/env bash
 
+#
+
+# build-wine.sh — Build the patched CrossOver Wine
+
+#
+
+# Usage: ./scripts/build-wine.sh [all|deps|fetch|apply|configure|build]
+
+#
+
+# Exit codes:
+
+# 0  Success
+
+# 1  General error
+
+# 2  Missing dependency
+
+# 3  Patch application failed
+
+#
+
 set -euo pipefail
 
-# Verify prerequisites
+# --- Configuration ---
 
-if ! command -v bison &>/dev/null; then
-    echo "Error: bison is required but not installed" >&2
-    exit 1
-fi
+readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+readonly BUILD_DIR="${REPO_ROOT}/build"
+readonly WINE_SRC="${BUILD_DIR}/wine-src"
 
-# ... build logic ...
+# --- Logging helpers ---
 
+log_info()  { echo "[INFO]  $(date '+%Y-%m-%d %H:%M:%S') $*"; }
+log_error() { echo "[ERROR] $(date '+%Y-%m-%d %H:%M:%S') $*" >&2; }
+log_step()  { echo ">>> $*"; }
+
+# --- Dependency check ---
+
+check_dependencies() {
+    local missing=()
+    for dep in bison flex mingw-w64 meson pkg-config git; do
+        if ! command -v "$dep" >/dev/null 2>&1; then
+            missing+=("$dep")
+        fi
+    done
+
+    if [[ ${#missing[@]} -gt 0 ]]; then
+        log_error "Missing dependencies: ${missing[*]}"
+        log_info "Install with: brew install ${missing[*]}"
+        exit 2
+    fi
+
+# bison must be >= 3.0 and ahead of macOS system bison (2.3)
+
+    if command -v bison >/dev/null 2>&1; then
+        local bison_version
+        bison_version=$(bison --version | head -n1 | awk '{print $3}')
+        if [[ "$(printf '%s\n' "$bison_version" "3.0" | sort -V | head -n1)" != "3.0" ]]; then
+            log_error "bison version $bison_version is too old (need >= 3.0)"
+            exit 2
+        fi
+    fi
+}
+
+# --- Main ---
+
+main() {
+    local stage="${1:-all}"
+
+    check_dependencies
+
+    case "$stage" in
+        all)
+            build_all
+            ;;
+        deps)
+            log_step "Installing Homebrew dependencies..."
+            brew install bison flex mingw-w64 meson pkg-config
+            ;;
+        fetch)
+            log_step "Downloading CrossOver 26.3 Wine source..."
+            fetch_wine_source
+            ;;
+        apply)
+            log_step "Applying patches..."
+            apply_patches
+            ;;
+        configure)
+            log_step "Configuring build..."
+            configure_wine
+            ;;
+        build)
+            log_step "Building Wine..."
+            build_wine
+            ;;
+        *)
+            log_error "Unknown stage: $stage"
+            echo "Usage: $0 [all|deps|fetch|apply|configure|build]"
+            exit 1
+            ;;
+    esac
+}
+
+main "$@"
 ```python
+
+**Key conventions:**
+- `set -euo pipefail` for strict error handling
+- `readonly` for configuration constants
+- Named functions with single responsibilities
+- Exit codes documented in header
+- Logging helpers with timestamps
+- No unquoted variables
 
 ### Python Script Guidelines (`.github/scripts/`)
 
-- Type hints where practical
-- Docstrings for functions > 3 lines
-- Error handling with specific exceptions
-- Use f-strings for string formatting
-- Follow PEP 8 where applicable
-
-**Example from `.github/scripts/generate-wiki.py`:**
 ```python
-def generate_wiki(patches: list[dict]) -> str:
-    """Generate wiki markdown from patch metadata.
-    
-    Args:
-        patches: List of patch dicts with name, origin, purpose keys
-        
-    Returns:
-        Markdown string ready for wiki publication
-    """
-    lines = ["# Patches"]
-    for patch in patches:
-        lines.append(f"## {patch['name']}")
-        lines.append(f"*Origin:* {patch['origin']}")
-        lines.append(f"*Purpose:* {patch['purpose']}")
-    return "\n".join(lines)
-```text
 
-### Documentation Guidelines (`docs/`)
+# !/usr/bin/env python3
 
-- Use consistent heading hierarchy
-- Include `[confidence: high/medium/low]` on claims
-- Use `⚠️` for warnings and caveats
-- Code blocks with appropriate language syntax highlighting
-- Link to primary sources when referencing external information
+"""
+generate-wiki.py — Generate the Endfield_FineWine wiki documentation.
 
-**Example from `docs/02-dwproton-ace-patches.md`:**
-```markdown
+This script reads the docs/ directory and generates a consolidated wiki
+index, keeping the per-document structure intact.
 
-## Patch A — the int3-stub hack (verbatim, current `11.0-7`) ⭐
+Usage:
+    .github/scripts/generate-wiki.py [--output OUTPUT_DIR]
+"""
 
-In `dlls/kernel32/module.c`:
-```c
+from __future__ import annotations
 
-# ifdef __x86_64__
+import argparse
+import re
+import shutil
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, List, Optional
 
-static BOOL needs_int3_hack(void) { ... }
-static void __attribute__((naked)) int3_stub( void ) {
-    asm("int3\t\tint3\t\tint3\t\tint3");
-}
+@dataclass
+class DocEntry:
+    """Represents a single documentation entry."""
 
-# endif
+    title: str
+    path: str
+    description: str = ""
+    category: str = "misc"
+    status: str = "unknown"
 
-```text
-```text
----
+    def to_markdown(self) -> str:
+        """Render this entry as a markdown table row."""
+        return f"| [{self.title}]({self.path}) | {self.description} |"
 
-## 3. Project Structure and Architecture
+@dataclass
+class WikiGenerator:
+    """Generates the wiki documentation from the docs directory."""
 
-### High-Level Architecture
+    docs_dir: Path
+    output_dir: Path
+    entries: List[DocEntry] = field(default_factory=list)
 
-Endfield_FineWine operates in three distinct phases:
+    def discover_docs(self) -> None:
+        """Scan the docs directory for markdown files."""
+        for md_file in sorted(self.docs_dir.glob("*.md")):
+            if md_file.name in ("README.md", "references.md"):
+                continue
 
-1. **Build Phase** - Compile a minimal 64-bit-only Wine from CrossOver 26.3 source
-2. **Swap Phase** - Deploy patched modules into a CrossOver.app copy
-3. **Runtime Phase** - Create a bottle, install the game, and launch
+            entry = self._parse_document(md_file)
+            self.entries.append(entry)
 
-### Module Swap Architecture
+    def _parse_document(self, path: Path) -> DocEntry:
+        """Extract title and description from a markdown document."""
+        content = path.read_text(encoding="utf-8")
+        lines = content.splitlines()
 
-Instead of replacing the entire CrossOver app, only **three core modules** are swapped:
+# Extract title from H1
 
-| Module | Location in CrossOver | Responsibility |
-|--------|----------------------|----------------|
-| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta 2 signal handling, NOP skip, QPC timing |
-| `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | `KiUser*Dispatcher` int3 spoof |
-| `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | 17 backported NT kernel functions |
+        title = "Untitled"
+        for line in lines:
+            if line.startswith("# "):
+                title = line[2:].strip()
+                break
 
-All other libraries (graphics, audio, window management) remain stock CodeWeavers binaries.
+# Extract description from first paragraph
 
-### Key Technical Components
+        description = ""
+        for line in lines[1:]:
+            if line.startswith("#"):
+                break
+            if line.strip() and not line.startswith(">"):
+                description = line.strip()
+                break
 
-#### Rosetta 2 Bug Fixes (`dlls/ntdll/unix/signal_x86_64.c`)
+        return DocEntry(title=title, path=f"docs/{path.name}", description=description)
 
-Two novel fixes discovered during development:
+    def generate(self) -> Path:
+        """Generate the wiki index and write to output directory."""
+        self.output_dir.mkdir(parents=True, exist_ok=True)
 
-1. **NOP Skip:** VMProtect emits multi-byte `0F 1F` NOPs; Rosetta raises illegal-instruction faults. Fix: decode instruction length and advance `RIP` past it.
+        output = self.output_dir / "WIKI_INDEX.md"
+        output.write_text(self._render_wiki(), encoding="utf-8")
 
-2. **Privileged Instruction Classification:** ACE's `mov rbx, cr3` generates `#GP` on Linux but `invalid opcode` under Rosetta. Fix: call Wine's `is_privileged_instr()` and deliver `EXCEPTION_PRIV_INSTRUCTION`.
+# Copy all source documents into the wiki
 
-#### Anti-Cheat Port (dw-proton)
+        for entry in self.entries:
+            src = self.docs_dir / entry.path
+            dst = self.output_dir / entry.path
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
 
-Ported from Linux Dawn Winery project:
-- 17 `ntoskrnl.exe` kernel backports
-- `KiUser*Dispatcher` int3 spoof in `kernel32.dll`
-- `NtDelayExecution` via QPC timing loops
+        return output
 
-#### Graphics Translation Pipeline
-
-- **D3DMetal** (recommended): DirectX 11 → Metal, supports DLSS via MetalFX
-- **DXMT**: Full native D3D11→Metal implementation (4.7 MB)
-- **DXVK**: D3D11→Vulkan→MoltenVK (extra hop, no DLSS)
-- Endfield defaults to Vulkan; `-force-d3d11` required for stable rendering
-
-### Code Ownership
-
-- **Scripts (`scripts/`) and documentation (`docs/`, README):** MIT
-- **Patches (`patches/`):** LGPL-2.1-or-later (Wine's license)
-- **Patcher-app payload:** Bundles patched Wine modules (LGPL) and MoltenVK (Apache-2.0)
-
----
-
-## 4. CI/CD Pipeline
-
-### GitHub Actions Workflows
-
-The project has three active workflows:
-
-| Workflow | Trigger | Purpose |
-|----------|---------|---------|
-| `build.yml` | Pushes to `main` | Build patched Wine from source |
-| `nightly.yml` | Daily at 00:00 UTC | Nightly builds and artifact publishing |
-| `update-wiki.yml` | Pushes to `main` | Generate wiki documentation |
-
-### Workflow: `build.yml`
-
-```yaml
-name: Build Patched Wine
-
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
-
-jobs:
-  build-wine:
-    runs-on: macos-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          repository: stoicswe/Endfield_FineWine
-          ref: main
-
-      - name: Set up Homebrew
-        uses: Homebrew/actions/setup-homebrew@main
-        with:
-          token: ${{ secrets.HOMEBREW_GITHUB_TOKEN }}
-
-      - name: Install dependencies
-        run: |
-          brew install bison gcenx/wine/cx-llvm flex mingw-w64 pkg-config
-          brew install freetype gnutls molten-vk sdl2
-
-      - name: Build Wine
-        run: |
-          cd Endfield_FineWine
-          ./scripts/build-wine.sh all
-
-      - name: Deploy to CrossOver
-        run: |
-          ./scripts/swap-into-crossover.sh
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: crossover-patched
-          path: /Applications/CrossOver_Endfield_Patch.app
-```text
-
-### Nightly Workflow
-
-- Triggers daily build
-- Publishes updated patcher app
-- Generates release notes
-- Updates wiki documentation
-
-### Manual Build Process (CI-independent)
-
-```bash
-
-# Full build from scratch
-
-git clone <your-fork-url> Endfield_FineWine && cd Endfield_FineWine
-
-# Step 1: Build patched Wine
-
-./scripts/build-wine.sh all
-
-# Step 2: Deploy into CrossOver
-
-./scripts/swap-into-crossover.sh
-
-# Step 3: Create bottle
-
-./scripts/create-bottle.sh
-
-# Step 4: Launch game
-
-open /Applications/CrossOver_Endfield_Patch.app
-```html
-
-> ⚠️ **Note:** CI workflows build on `macos-latest` runners with Apple Silicon. Local builds require Apple Silicon Mac with macOS 27.0+.
-
----
-
-## 5. Contribution Guidelines
-
-### How to Contribute
-
-1. **Fork the repository** and create a branch from `main`
-2. **Follow the coding standards** in Section 2
-3. **Run the build pipeline** to verify changes don't break existing functionality
-4. **Submit a Pull Request** with clear description of changes
-
-### Branch Naming Conventions
-
-- `feature/<descriptive-name>` for new features
-- `bugfix/<issue-description>` for bug fixes
-- `docs/update-<topic>` for documentation updates
-- `refactor/<description>` for code restructures
-
-### Commit Message Format
-
-```html
-<type>(<scope>): <description>
-
-[optional body]
-
-[optional footer(s)]
-
-Types: feat, fix, docs, style, refactor, test, chore
-```css
-
-**Example:**
-```css
-feat(swap): add --mod-chain flag for EFMI chain support
-
-- Add MOD_CHAIN environment variable support to swap-into-crossover.sh
-- Implement mod chain detection and d3dx.ini editing
-- Add copy/revert modes for backend switching
-```text
-
-### Pull Request Process
-
-1. **Fill PR template** with:
-  - Description of changes
-  - Testing performed (or note if testing not applicable)
-  - Screenshots if UI changes
-  - Checklist items completed
-
-2. **Required reviews:** At least one maintainer must approve
-
-3. **CI must pass** all checks before merge
-
-4. **Squash and merge** only after all checks pass
-
-### Code of Conduct
-
-- Be respectful and inclusive
-- Assume good faith in discussions
-- Focus on the project, not personal attacks
-- Follow the project's technical decisions
-
-### Deprecation Policy
-
-- Deprecated features receive 3-month notice
-- Documentation updated to reflect deprecation
-- Removal after 6 months with migration guide
-
----
-
-## 6. Debugging and Troubleshooting Tips
-
-### Common Failure Modes
-
-#### "
+    def _render_wiki(self) -> str:
+        """Render the complete wiki markdown."""
+        lines = [
+            "#
