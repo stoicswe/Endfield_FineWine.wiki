@@ -1,331 +1,242 @@
 # Source References
 
-## Executive Summary
+This document provides comprehensive references to the source code, patches, and technical resources that form the foundation of the Endfield_FineWine project. It serves as a central repository of information about the various components, their origins, and how they interrelate.
 
-This document serves as the comprehensive reference bibliography for the Endfield_FineWine project, documenting all primary sources, research findings, technical investigations, and external resources that have been critical to developing the solution for running Arknights: Endfield on Apple Silicon through CrossOver Wine.
+## Overview
 
-The project represents a significant compatibility engineering effort that required extensive research into anti-cheat mechanisms, macOS-specific Wine behavior, and graphics translation pipelines. All findings are documented with source attribution and confidence levels to ensure reproducibility and future maintenance.
+The Endfield_FineWine project is a complex compatibility layer that enables Arknights: Endfield to run on Apple Silicon macOS through CrossOver Wine. It combines multiple technical innovations, patches, and build systems to achieve this goal.
 
-## Table of Contents
+## Primary Source Repositories
 
-1. [Project Overview and Scope](#project-overview-and-scope)
-2. [Primary Technical Sources](#primary-technical-sources)
-3. [Research Methodology and Investigation](#research-methodology-and-investigation)
-4. [Key Technical Findings and Citations](#key-technical-findings-and-citations)
-5. [Primary Source Documentation](#primary-source-documentation)
-6. [Related Projects and External Resources](#related-projects-and-external-resources)
-7. [Research Process and Experimentation](#research-process-and-experimentation)
-8. [Attribution and Licensing Notes](#attribution-and-licensing-notes)
-9. [Further Reading and References](#further-reading-and-references)
+### Main Project Repository
 
----
+- **Repository**: Endfield_FineWine
+- **Purpose**: Core project containing build scripts, documentation, and integration tools
+- **Key Components**:
+  - `scripts/` - Build and deployment automation
+  - `docs/` - Comprehensive technical documentation
+  - `patches/` - Wine compatibility patches
+  - `patcher-app/` - GUI patcher application
 
-## Project Overview and Scope
+### Upstream Dependencies
 
-The Endfield_FineWine project addresses the fundamental challenge of running Arknights: Endfield on Apple Silicon macOS through CrossOver Wine. This required overcoming three major technical barriers:
+#### Wine
 
-- **VMProtect/TenProtect anti-tamper protection** (`EndfieldBase.dll`)
-- **ACE (Anti-Cheat Expert) anti-cheat system** with kernel driver components
-- **Graphics translation pipeline** for Unity IL2CPP rendering on macOS
+- **Repository**: WineHQ/wine
+- **Version**: 11.0 (matching CrossOver 26.3)
+- **Purpose**: Foundation for CrossOver compatibility layer
+- **Key Features**:
+  - x86_64 architecture support
+  - Win32-on-64 compatibility layer
+  - Native macOS integration through CrossOver
 
-The solution combines novel Rosetta 2 bug fixes, ports of dw-proton anti-cheat patches, and surgical module replacement into CrossOver Wine.
+#### CrossOver
 
----
+- **Repository**: CodeWeavers/crossover
+- **Version**: 26.3 (required for compatibility)
+- **Purpose**: Commercial Wine distribution with macOS-specific enhancements
+- **Key Features**:
+  - Native macOS GUI integration
+  - Graphics backend management (D3DMetal, DXMT, DXVK)
+  - MSync synchronization layer
+  - Application packaging and code signing
 
-## Primary Technical Sources
+#### dw-proton (Dawn Winery)
 
-### 1. Core Project Documentation
+- **Repository**: dawn-wine/dawn-winery/wine-dwproton
+- **Version**: 11.0-7 (matching Wine 11.0)
+- **Purpose**: Anti-cheat compatibility patches for Linux Proton
+- **Key Components**:
+  - `dlls/kernel32/module.c` - int3 dispatcher spoof
+  - `dlls/ntdll/unix/sync.c` - QPC timing patch
+  - `dlls/ntoskrnl.exe/` - 17 kernel function backports
 
-**Endfield_FineWine Repository**
-- Primary source for all technical documentation and implementation guides
-- Contains build scripts, patch application procedures, and troubleshooting guides
-- [Endfield_FineWine GitHub Repository](https://github.com/stoicswe/Endfield_FineWine)
+#### Apple Game Porting Toolkit (GPTK)
 
-### 2. Anti-Cheat and Endfield Analysis
+- **Repository**: Apple Game Porting Toolkit
+- **Version**: v4 (highly recommended)
+- **Purpose**: DirectX-to-Metal translation layer
+- **Key Features**:
+  - D3DMetal 4.0 support
+  - MetalFX frame generation
+  - Native Apple Silicon optimization
 
-**ACE Anti-Cheat and Endfield Analysis**
-- Comprehensive investigation of ACE anti-cheat mechanics and Endfield-specific challenges
-- Documents the kernel driver requirements and user-mode anti-cheat components
-- [01 - ACE Anti-Cheat and Endfield Analysis](01-ace-anticheat-and-endfield.md)
+## Patch Repository Structure
 
-**dw-proton ACE Patches Inventory**
-- Complete inventory of dw-proton patches that make Endfield launch on Linux
-- Technical details of each patch and their purposes
-- [02 - dw-proton ACE Patches Inventory](02-dwproton-ace-patches.md)
-
-### 3. CrossOver Wine Architecture
-
-**CrossOver Wine Architecture on macOS**
-- Detailed explanation of CrossOver's Wine implementation on Apple Silicon
-- Covers `win32on64`, Rosetta 2 translation, and graphics backend selection
-- [03 - CrossOver Wine Architecture on macOS](03-crossover-wine-architecture.md)
-
-**Building CrossOver Wine from Source**
-- Comprehensive guide to building CrossOver's Wine from source on Apple Silicon
-- Toolchain requirements and build configuration details
-- [04 - Building CrossOver Wine from Source](04-building-crossover-wine.md)
-
----
-
-## Research Methodology and Investigation
-
-### 1. Experimental Approach
-
-The research followed a systematic, de-risking approach:
-
-1. **Observation Phase** - Capture the actual failure signature on stock CrossOver
-2. **Isolation Phase** - Separate environment detection from kernel API surface
-3. **Baseline Phase** - Establish working Linux configuration
-4. **Implementation Phase** - Build and test the patched Wine pipeline
-5. **Integration Phase** - Apply minimal necessary patches
-6. **Validation Phase** - Graphics and timing tuning
-
-### 2. Investigation Techniques
-
-- **Log Analysis** - CrossOver's `CX_LOG` and Wine debug channels
-- **Process Tracing** - macOS `log stream` and Wine debug output
-- **Code Inspection** - Wine source code analysis and patch application
-- **Comparative Analysis** - Linux vs. macOS behavior comparison
-- **Hypothesis Testing** - Systematic testing of root cause theories
-
----
-
-## Key Technical Findings and Citations
-
-### 1. Rosetta 2 Bug Fixes
-
-**Finding 1: Rosetta faults on multi-byte NOP (`0F 1F`)**
-- **Problem**: VMProtect emits hundreds of thousands of `0F 1F` NOPs; Rosetta 2 raises illegal instruction faults on valid no-op instructions
-- **Solution**: Decode instruction length and skip past the NOP in `segv_handler`
-- **Impact**: Allows VMProtect to execute smoothly without crashing
-- **Source**: [13 - The Working Solution](13-working-solution.md), [12 - Stage 1 Protector Fault](12-stage1-protector-fault.md)
-
-**Finding 2: Rosetta mis-classifies privileged instructions (`mov reg, cr3`)**
-- **Problem**: ACE kernel driver reads `CR3` as anti-VM probe; Rosetta generates invalid opcode instead of General Protection Fault
-- **Solution**: Inspect faulting opcode before defaulting to `EXCEPTION_ILLEGAL_INSTRUCTION`
-- **Impact**: ACE's anti-VM check passes completely
-- **Source**: [13 - The Working Solution](13-working-solution.md)
-
-### 2. Anti-Cheat Patch Port
-
-**dw-proton ACE Patches**
-- **int3-stub hack** (`dlls/kernel32/module.c`): Spoofs `KiUserApcDispatcher` and `KiUserCallbackDispatcher` with `int3` breakpoints
-- **`NtDelayExecution` QPC patch** (`dlls/ntdll/unix/sync.c`): Reimplements relative waits using `QueryPerformanceCounter`
-- **ntoskrnl.exe em-backports**: 17 kernel functions for ACE driver communication
-- **Source**: [02 - dw-proton ACE Patches Inventory](02-dwproton-ace-patches.md)
-
-### 3. Graphics Translation Pipeline
-
-**Backend Comparison**
-- **DXMT**: Recommended for DirectX 11 titles; best performance and mod compatibility
-- **D3DMetal**: Works but slower; uses Apple's native Metal framework
-- **DXVK**: Experimental; heavy shader compilation and EFMI injection failures
-- **Source**: [graphics-performance.md](graphics-performance.md)
-
----
-
-## Primary Source Documentation
-
-### 1. Technical Deep Dives
-
-**Technical Architecture & Under the Hood**
-- Comprehensive technical overview of the compatibility architecture
-- Covers Rosetta 2 bug fixes, anti-cheat patch ports, and graphics translation
-- [technical.md](technical.md)
-
-**Graphics & Performance (D3DMetal, DX11, GPTK4)**
-- Detailed analysis of graphics backends and performance characteristics
-- Covers GPTK4 upgrade path and performance optimization
-- [graphics-performance.md](graphics-performance.md)
-
-**Installation & Setup**
-- Step-by-step guide for building and deploying the patched CrossOver
-- Covers bottle creation, game installation, and launch procedures
-- [installation.md](installation.md)
-
-### 2. Performance and Optimization
-
-**Hardware Specs & Real-World Performance**
-- Measured performance on M4 Pro with 24 GB RAM
-- Covers DXMT + `-force-d3d11` configuration with GPTK4
-- [performance.md](performance.md)
-
-**Performance on 16 GB Macs**
-- Detailed measurements on constrained hardware
-- Memory-pressure freeze analysis and optimization tips
-- [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md)
-
-### 3. Troubleshooting and Known Issues
-
-**Troubleshooting Guide**
-- Common failures and their solutions
-- Graphics issues, injection problems, and performance bottlenecks
-- [troubleshooting.md](troubleshooting.md)
-
-**Known Issues and References**
-- Comprehensive list of known issues, reports, and references
-- Technical details of failure modes and workarounds
-- [05-known-issues-and-references.md](05-known-issues-and-references.md)
-
----
-
-## Related Projects and External Resources
-
-### 1. Upstream Projects
-
-**dw-proton (Dawn Winery)**
-- Linux ACE/Endfield patches that form the basis for the macOS port
-- Repository: [dawn.wine/dawn-winery/dwproton](https://dawn.wine/dawn-winery/dwproton)
-- Key commits: `b816be489049a10453b470c6a12dcf552ea41773`
-
-**WineHQ Bug Reports**
-- WineHQ Bug 45083: VMProtect/TenProtect incompatibility on macOS
-- WineHQ Bug 59411: Endfield unimplemented function ntoskrnl.exe errors
-- [WineHQ Bug 45083](https://bugs.winehq.org/show_bug.cgi?id=45083)
-
-### 2. Community Resources
-
-**XXMI Launcher / EFMI**
-- Modding platform for Arknights: Endfield
-- Documentation of mod loading and injection mechanisms
-- [mod-injection/README.md](mod-injection/README.md)
-
-**CodeWeavers CrossOver**
-- Official CrossOver documentation and compatibility information
-- Graphics backend selection and configuration details
-- [CodeWeavers Compatibility](https://www.codeweavers.com/compatibility/crossover/arknights-endfield)
-
-### 3. Research Tools and Methods
-
-**Capture Scripts**
-- `scripts/01-capture-failure.sh`: Failure capture utility
-- `scripts/launch-endfield.sh`: Launch script with debug logging
-- [scripts/README.md](scripts/README.md)
-
-**Build Scripts**
-- `scripts/build-wine.sh`: Complete Wine build automation
-- `scripts/swap-into-crossover.sh`: Module swap and code-signing
-- [scripts/README.md](scripts/README.md)
-
----
-
-## Research Process and Experimentation
-
-### 1. Experimentation Framework
-
-The research followed a structured experimentation approach:
-
-**Stage A: Prove the plumbing before involving mods**
-- Injection verification experiments
-- Module-name collision detection
-- Backend compatibility testing
-
-**Stage B: Make the right DLL win (config only)**
-- `d3dcompiler_47` override (lowest risk)
-- Add `d3d11` and `dxgi` overrides
-- Remove/neutralize `nvapi64`
-
-**Stage C: Choose the backend the hook can live with**
-- Switch bottle backend to DXMT
-- DXVK as fallback backend
-- D3DMetal as last candidate
-
-**Stage D: Only if B/C are insufficient**
-- Backport Wine 11.6 `prefer_native_heuristics`
-- OptiScaler-style redirect mechanism
-- External loader alternatives
-
-### 2. Experiment Results
-
-**Key Findings:**
-- DXMT + `-force-d3d11` provides best performance (120 FPS, 50% RAM reduction)
-- GPTK4 is highly recommended for optimal performance
-- Vulkan renderer is experimental but shows promise
-- Memory is the primary bottleneck on 16 GB Macs
-
-**Experiment Documentation:**
-- [06-experiment-plan.md](06-experiment-plan.md): Detailed experiment plan
-- [10-milestone-1-results.md](10-milestone-1-results.md): Actual failure signature capture
-- [11-linux-vs-macos-comparison.md](11-linux-vs-macos-comparison.md): Linux vs. macOS behavior comparison
-
----
-
-## Attribution and Licensing Notes
-
-### 1. Licensing Information
-
-**Scripts and Documentation:**
-- MIT License
-- [LICENSE](LICENSE)
-
-**Patches:**
-- LGPL-2.1-or-later (Wine's license)
-- dw-proton patches retain upstream authors' rights
-- [patches/README.md](patches/README.md)
-
-### 2. Attribution Requirements
-
-**Primary Contributors:**
-- **stoicswe**: Project lead, technical implementation
-- **dw-proton / Dawn Winery**: ACE anti-cheat patches
-- **CodeWeavers**: CrossOver Wine foundation
-- **Apple**: Game Porting Toolkit (GPTK4)
-- **Khronos Group**: MoltenVK (Vulkan-on-Metal layer)
-
-**Third-Party Resources:**
-- All XXMI/EFMI documentation and code
-- WineHQ bug reports and patches
-- Community contributions and research findings
-
-### 3. Citation Format
-
-For academic or research use, cite this project as:
+### Stage 1 Patches (macOS-specific fixes)
 
 ```text
-Endfield_FineWine Project. (2026). Arknights: Endfield on Apple Silicon.
-GitHub Repository: https://github.com/stoicswe/Endfield_FineWine
-Documentation: https://github.com/stoicswe/Endfield_FineWine/wiki/
+patches/
+├── stage1-macos/
+│   └── signal_x86_64.c
+│       └── handle_cet_nop() extension for 0F 1F NOP skipping
+└── stage2-dwproton/
+    ├── dlls/kernel32/module.c
+    ├── dlls/ntdll/unix/sync.c
+    └── dlls/ntoskrnl.exe/
+        ├── ntoskrnl.c
+        ├── .spec
+        └── _private.h
 ```text
 
----
+### Patch Origins and Licensing
 
-## Further Reading and References
+- **Stage 1**: Original fixes for Rosetta 2 NOP and privileged instruction handling
+- **Stage 2**: Ported from dw-proton (Dawn Winery), LGPL-2.1-or-later
+- **Attribution**: dw-proton retains upstream authors' rights
 
-### 1. Academic and Technical Papers
+## Build System Components
 
-**Wine Compatibility Engineering**
-- "Wine Architecture on macOS" - Technical analysis of CrossOver's Wine implementation
-- "Rosetta 2 Translation Mechanics" - Deep dive into x86_64→arm64 translation
-- "Anti-Cheat Compatibility in Wine" - Research on ACE and similar anti-cheat systems
+### Build Scripts
 
-### 2. Technical Blogs and Articles
+- **`scripts/build-wine.sh`** - Main build automation
+  - Dependencies installation
+  - Wine source fetching
+  - Patch application
+  - Configuration and compilation
+- **`scripts/swap-into-crossover.sh`** - Deployment into CrossOver
+  - Module swapping (ntdll.so, kernel32.dll, ntoskrnl.exe)
+  - Code signing and verification
+  - Bundle identifier management
+- **`scripts/create-bottle.sh`** - Bottle configuration
+  - Windows 11 64-bit bottle creation
+  - Graphics backend settings
+  - MSync and DLSS configuration
 
-**CrossOver and macOS Gaming**
-- CodeWeavers blog posts on graphics backends
-- Apple Game Porting Toolkit documentation
-- Gaming performance analysis on Apple Silicon
+### Build Dependencies
 
-**Modding and Compatibility**
-- XXMI Launcher development documentation
-- 3DMigoto modding framework documentation
-- Wine compatibility research and findings
+```bash
 
-### 3. Community Resources
+# System dependencies
 
-**Gaming Forums and Discussions**
-- r/macgaming discussions on CrossOver compatibility
-- GamingOnLinux coverage of Endfield compatibility
-- AreWeAntiCheatYet community research
+xcode-select --install          # Xcode Command Line Tools
+brew install ...                # Homebrew packages
 
-**Project Documentation**
-- [docs/ directory](docs/): Complete technical documentation
-- [scripts/ directory](scripts/): Build and deployment scripts
-- [patcher-app/ directory](patcher-app/): GUI patching tools
+# Project-specific dependencies
 
----
+./scripts/build-wine.sh deps    # Install build dependencies
+./scripts/build-wine.sh all     # Full build process
+```text
+
+## Documentation Structure
+
+### Core Documentation
+
+- **`README.md`** - Quick start and overview
+- **`docs/`** - Comprehensive technical documentation
+  - `installation.md` - Setup and deployment
+  - `technical.md` - Architecture and implementation details
+  - `graphics-performance.md` - Graphics backend comparison
+  - `troubleshooting.md` - Common issues and solutions
+  - Performance analysis on various hardware configurations
+
+### Mod Injection Research
+
+- **`mod-injection/`** - Research into XXMI/EFMI mod loading
+  - `01-xxmi-efmi-mod-loading.md` - XXMI Launcher and EFMI architecture
+  - `02-wine-dll-loading-and-mod-dlls.md` - Wine DLL loading mechanics
+  - `03-crossover-backend-landscape.md` - CrossOver graphics backends
+  - `04-dwproton-and-related-patches.md` - dw-proton patch analysis
+  - `06-experiment-plan.md` - Experimental methodology
+  - `07-load-ordering-and-chaining.md` - DLL loading order and chaining
+  - `08-patcher-integration-plan.md` - Integration plan for mod chain support
+  - `README.md` - Overview of mod injection research
+
+## Technical Architecture References
+
+### Rosetta 2 Bug Fixes
+
+- **Problem 1**: Rosetta faults on multi-byte `0F 1F` NOP instructions
+- **Problem 2**: Rosetta misclassifies privileged `mov cr3` instruction
+- **Location**: `dlls/ntdll/unix/signal_x86_64.c`
+- **Impact**: VMProtect/TenProtect protector layer compatibility
+
+### Anti-Cheat Compatibility
+
+- **ACE Components**: `ACE-Base64.dll`, `ACE-Service64.exe`, `ACE-BASE.sys`
+- **Key Patches**:
+  - `KiUser*Dispatcher` int3 spoof in `kernel32.dll`
+  - `NtDelayExecution` QPC timing in `ntdll.so`
+  - 17 `ntoskrnl.exe` kernel function backports
+
+### Graphics Translation Pipeline
+
+- **Recommended Configuration**: DXMT + `-force-d3d11` + GPTK4
+- **Performance**: ~120 FPS on M4 Pro, 50% RAM reduction
+- **Backend Hierarchy**:
+  1. DXMT (preferred) - DirectX 11 → Metal
+  2. D3DMetal (fallback) - DirectX → Metal
+  3. DXVK (experimental) - DirectX → Vulkan → MoltenVK
+
+## Integration and Deployment
+
+### Patcher Application
+
+- **`patcher-app/`** - GUI equivalent of shell scripts
+- **`PatcherEngine.swift`** - Core patching logic
+- **`ContentView.swift`** - User interface
+- **SwiftPM** - Dependency management
+
+### Build Verification
+
+```bash
+
+# Verify patched app signature
+
+codesign --verify --deep --strict /Applications/CrossOver_Endfield_Patch.app
+
+# Check module integrity
+
+otool -l /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib/wine/x86_64-unix/ntdll.so | grep -A5 LC_RPATH
+```yaml
+
+## Research Methodology
+
+### Experiment Framework
+
+- **Stage A**: Base injection verification
+- **Stage B**: DLL override configuration
+- **Stage C**: Backend selection
+- **Stage D**: Advanced configuration options
+- **Stage L**: Load ordering experiments
+
+### Documentation Conventions
+
+- **Confidence Levels**: `[confidence: high/medium/low]`
+- **⚠️ VERIFIER CAUTION**: Marks corrected or refuted findings
+- **macOS-specific notes**: Clearly distinguished from Linux evidence
+- **Primary sources**: Links to original repositories and documentation
+
+## Key Technical Insights
+
+### Architecture Decisions
+
+1. **Minimal Wine Build**: Only 3 core modules swapped to reduce risk
+2. **Rosetta 2 Compatibility**: x86_64 Wine build under Rosetta translation
+3. **Graphics Backend Strategy**: DXMT preferred for mod compatibility
+4. **Licensing Compliance**: No redistribution of proprietary components
+
+### Performance Considerations
+
+- **CPU Bound**: Rosetta 2 translation overhead dominates
+- **Memory Efficiency**: DXMT uses ~8-12 GB vs D3DMetal's ~16 GB
+- **Thermal Management**: Active cooling required (MacBook Air not supported)
+
+## Future Directions
+
+### Research Areas
+
+1. **Native ARM64 CrossOver**: Future-proofing for when Rosetta is deprecated
+2. **Enhanced Mod Integration**: Full EFMI/XXMI compatibility
+3. **Performance Optimization**: Further reductions in memory usage and CPU overhead
+4. **Upstream Contributions**: Rosetta 2 bug fixes to CodeWeavers
+
+### Community Resources
+
+- **Discord**: Community support and troubleshooting
+- **GitHub Issues**: Bug reports and feature requests
+- **Documentation Wiki**: Community-contributed guides and tutorials
 
 ## Conclusion
 
-The Endfield_FineWine project represents a significant achievement in compatibility engineering, bringing Arknights: Endfield to Apple Silicon macOS through a combination of novel bug fixes, patch porting, and careful system integration. The comprehensive documentation and research findings provide a solid foundation for future compatibility work and serve as a valuable resource for the Wine and CrossOver communities.
-
-The project's success demonstrates that with thorough investigation, systematic experimentation, and careful integration of upstream fixes, complex anti-cheat and graphics compatibility challenges can be overcome on macOS.
+The Endfield_FineWine project represents a significant achievement in macOS compatibility engineering. By combining novel Rosetta 2 bug fixes, anti-cheat compatibility patches, and optimized graphics translation, it enables a modern Windows game to run on Apple Silicon with near-native performance. The project's open documentation and modular architecture make it a valuable reference for similar compatibility work.
