@@ -2,392 +2,216 @@
 
 ## Overview
 
-The **Apple Game Porting Toolkit v4 (GPTK4)** is a critical component for achieving optimal performance when running **Arknights: Endfield** on Apple Silicon Macs through CrossOver Wine. This page provides comprehensive instructions for installing, upgrading, and troubleshooting GPTK4 to ensure you get the best possible gaming experience.
+The **Game Porting Toolkit 4 (GPTK4)** upgrade enhances the graphics pipeline for Arknights: Endfield on Apple Silicon macOS. This guide covers the optional GPTK4 installation, its performance implications, and how it interacts with the project's graphics backends (D3DMetal and DXMT).
 
-> **⚠️ Important Note**: GPTK4 is evaluation-only software from Apple and must be downloaded separately. It cannot be redistributed and requires your own Apple Developer account.
+> **⚠️ Important:** GPTK4 is **not** a dependency for DXMT. DXMT has its own D3D11→Metal implementation and does not load D3DMetal. GPTK4 only upgrades the separate D3DMetal backend path.
 
-## What is GPTK4?
+## What GPTK4 Provides
 
-Apple Game Porting Toolkit v4 is the fourth generation of Apple's Game Porting Toolkit, designed to improve the performance of Windows games on macOS. For Endfield specifically:
+GPTK4 (Game Porting Toolkit 4) upgrades the bundled **D3DMetal 3.0 → 4.0**, enabling:
 
-- **DirectX 12 → Metal 4 translation**: GPTK4 provides enhanced Metal 4 API support
-- **MetalFX frame generation**: Enables DLSS-like upscaling capabilities
-- **Performance improvements**: Up to 120 FPS on Max settings with ~50% RAM reduction
-- **Better shader compilation**: More efficient translation of HLSL to Metal shaders
+- **DirectX 12 → Metal 4** translation (vs. Metal 3 in GPTK3/D3DMetal 3.0)
+- **MetalFX frame generation** for supported titles
+- **HDR support** through Metal 4 features
+- **Performance improvements**: ~120 FPS on Max settings with GPTK4 on M4 Pro (vs. lower FPS without)
+
+> **16 GB Macs:** Memory is the limit, not the GPU. GPTK4 may reduce RAM pressure by ~50% compared to stock D3DMetal 3.0, but unified memory constraints still apply.
 
 ## Prerequisites
 
-Before installing GPTK4, ensure you have:
+| Requirement | Details |
+|---|---|
+| **macOS** | 27 (beta) or newer recommended. On macOS 26, stay on bundled D3DMetal 3.0. |
+| **CrossOver** | 26.3 specifically (modules must match Wine 11.0 ABI) |
+| **Rosetta 2** | Required (`softwareupdate --install-rosetta --agree-to-license`) |
+| **Apple ID** | Free Apple Developer account sufficient for GPTK4 download |
+| **Game** | Licensed Arknights: Endfield installed via Gryphline launcher |
+| **Disk space** | ~200 MB for D3DMetal.framework replacement |
 
-1. **A licensed copy of CrossOver** (version 26.3 or later)
-2. **A valid Apple Developer account** (free account is sufficient)
-3. **The patched CrossOver Endfield build** (from this repository)
-4. **macOS 27.0 or later** (GPTK4 is macOS 27-era software)
+## Download GPTK4
 
-## Quick Start
+1. Visit [developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit/)
+2. Sign in with your Apple ID
+3. Download **"Evaluation environment for Windows games 4.x"** (the DMG next to "Game Porting Toolkit 4.x")
+4. The DMG contains `redist/lib/external/` with the D3DMetal redistributable
 
-### Method 1: Using the FineWine Patcher.app (Recommended)
+## Installation Methods
 
-The easiest way to install GPTK4 is through the FineWine Patcher.app:
+### Scripted (Recommended)
 
-1. **Download GPTK4 from Apple**
-  - Visit [developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit)
-  - Search for "Game Porting Toolkit 4.x" or "Evaluation environment for Windows games 4.x"
-  - Download the DMG file
-
-2. **Mount the DMG**
-  - Double-click the downloaded DMG to mount it
-  - Note the mount point (e.g., `/Volumes/Game Porting Toolkit 4.0`)
-
-3. **Run FineWine Patcher**
-  - Open `/Applications/FineWine Patcher.app`
-  - Click on the "GPTK4 Upgrade" tab
-  - Select the mounted GPTK4 DMG
-  - Click "Apply GPTK4"
-
-4. **Verify Installation**
-  - The patcher will replace the D3DMetal libraries in your patched CrossOver build
-  - Re-sign the bundle automatically
-  - Launch the game to verify everything works
-
-### Method 2: Manual Installation with Scripts
-
-For advanced users who prefer command-line control:
+Point the swap script at the mounted GPTK4 volume's `redist/lib/external` directory. This rebuilds the patched CrossOver app with D3DMetal 4 installed, preserves Apple's signatures, and re-seals the bundle:
 
 ```bash
-
-# Step 1: Mount GPTK4 DMG and note the mount point
-
-# (e.g., /Volumes/Game Porting Toolkit 4.0)
-
-# Step 2: Point the swap script at GPTK4's external directory
-
-GPTK_DIR="/Volumes/Game Porting Toolkit 4.0/redist/lib/external" ./scripts/swap-into-crossover.sh
-
-# Step 3: Verify the installation
-
-# The script will re-sign the bundle and verify it
-
-```text
-
-## Detailed Installation Steps
-
-### 1. Download GPTK4 from Apple
-
-1. **Sign in to Apple Developer**
-  - Go to [developer.apple.com](https://developer.apple.com)
-  - Sign in with your Apple ID (create a free account if needed)
-
-2. **Locate GPTK4**
-  - Navigate to **Downloads** → **Game Porting Toolkit**
-  - Look for **"Evaluation environment for Windows games 4.x"** or **"Game Porting Toolkit 4.x"**
-  - Download the DMG file (typically ~1.5-2 GB)
-
-3. **Verify the Download**
-  - Check that the DMG contains:
-    - `redist/lib/external/` directory
-    - `D3DMetal.framework` and `libd3dshared.dylib` files
-    - No Homebrew or Wine paths (these are for standalone GPTK)
-
-### 2. Prepare Your Environment
-
-```bash
-
-# Create a dedicated directory for GPTK4
-
-mkdir -p ~/Downloads/GPTK_4
-
-# Mount the GPTK4 DMG
-
-hdiutil mount ~/Downloads/Game\ Porting\ Toolkit\ 4.0.dmg
-
-# Copy the external directory (optional but recommended)
-
-cp -r /Volumes/Game\ Porting\ Toolkit\ 4.0/redist/lib/external ~/Downloads/GPTK_4/
-```bash
-
-### 3. Apply GPTK4 to Your Patched CrossOver
-
-#### Using the FineWine Patcher
-
-1. **Launch FineWine Patcher**
-   ```bash
-   open /Applications/FineWine\ Patcher.app
-```bash
-
-2. **Navigate to GPTK4 Upgrade**
-  - Click the "GPTK4 Upgrade" tab
-  - The patcher will automatically detect your patched CrossOver build
-
-3. **Select GPTK4 DMG**
-  - Click "Choose GPTK4 DMG"
-  - Select the mounted GPTK4 DMG file
-
-4. **Apply Changes**
-  - Review the changes the patcher will make
-  - Click "Apply GPTK4"
-  - Wait for the process to complete
-
-#### Using Command Line
-
-```bash
-
-# Set the GPTK_DIR environment variable
-
-export GPTK_DIR="$HOME/Downloads/GPTK_4/redist/lib/external"
-
-# Run the swap script
-
+GPTK_DIR="/Volumes/<mounted GPTK volume>/redist/lib/external"
 ./scripts/swap-into-crossover.sh
-
-# The script will:
-
-# 1. Create a backup of your current patched app
-
-# 2. Replace D3DMetal libraries with GPTK4 versions
-
-# 3. Re-sign the bundle
-
-# 4. Verify the installation
-
 ```bash
 
-### 4. Verify Installation
+> **Alternative:** Copy the folder to `~/Downloads/GPTK_4/redist/lib/external` — the script's default `GPTK_DIR` — and later rebuilds pick it up without the DMG.
 
-#### Check Library Replacement
+### Manual
+
+Replace the two D3DMetal libraries (keep `-old` backups), then re-seal the bundle:
 
 ```bash
+GPTK_VOL="/Volumes/<mounted GPTK volume — check with: ls /Volumes/>"
+APP="/Applications/CrossOver_Endfield_Patch.app"
 
-# Verify that GPTK4 libraries are in place
+cd "$APP/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external"
+mv D3DMetal.framework D3DMetal.framework-old
+mv libd3dshared.dylib  libd3dshared.dylib-old
+ditto --noextattr --noqtn "$GPTK_VOL/redist/lib/external/" .
+cd - >/dev/null
+xattr -rd com.apple.FinderInfo "$APP"
+codesign --force --sign - --preserve-metadata=entitlements "$APP"
+codesign --verify --deep --strict "$APP" && echo "patched app verifies"
+```bash
 
-ls -la /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external/
+> **If macOS refuses** ("Operation not permitted" — App Management protects launched apps), use the scripted path, which builds a fresh copy.
 
-# Check that the old libraries are backed up
+### CXPatcher / Procyon (Easier)
 
-ls -la /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external/*-old
-```text
+- [CXPatcher](https://github.com/italomandara/CXPatcher) drops a GPTK `.dmg`'s D3DMetal into a CrossOver copy automatically.
+- Its successor **[Procyon](https://github.com/italomandara/Procyon)** supports GPTK4 — use Procyon's pre-release.
+- These tools patch **graphics only**; you still need this project's Wine-module swap for the anti-cheat, so apply **both** to the same CrossOver copy (e.g. run `swap-into-crossover.sh` on the CXPatcher/Procyon output).
 
-#### Test the Game
+## Performance Notes
 
-1. **Launch the game** through the patched CrossOver
-2. **Check performance** - you should see:
-  - Higher FPS (target: 120 FPS on Max settings)
-  - Lower RAM usage (~8-12 GB vs ~16 GB without GPTK4)
-  - No stuttering or shader compilation issues
+| Metric | D3DMetal 3.0 (stock) | D3DMetal 4.0 (GPTK4) |
+|---|---|---|
+| **Max Settings FPS** (M4 Pro) | ~80–90 FPS | **~120 FPS** |
+| **RAM Usage** | ~16 GB | ~8–12 GB (fluctuates) |
+| **DLSS** | MetalFX spoof (works with GPTK4) | MetalFX frame generation |
+| **Upscaling** | TAAU / FSR3 only (DXMT) | TAAU / FSR3 / DLSS (MetalFX) |
 
-3. **Verify DLSS/MetalFX**
-  - Enable DLSS in game settings
-  - Confirm it's working (should show NVIDIA adapter spoof)
+> **GPTK4 note:** GPTK4 upgrades the separate D3DMetal backend. It is **not loaded by DXMT**, so it should not be expected to change DXMT FPS or shader translation behaviour. Keep GPTK4 optional when using `CX_GRAPHICS_BACKEND=dxmt`.
+
+## Backend Selection
+
+### Recommended Configuration (October 2026)
+
+| Setting | Value |
+|---|---|
+| **CrossOver Backend** | `dxmt` (`CX_GRAPHICS_BACKEND=dxmt`) |
+| **Launch Flag** | `-force-d3d11` |
+| **GPTK Patch** | v4 (Game Porting Toolkit 4) — **highly recommended** for D3DMetal path |
+| **Upscaling** | **TAAU** or **AMD FSR3** |
+| **Mods (EFMI)** | ✅ Loads and works |
+
+### Backend Comparison
+
+| Backend | Flag | Rendering | Mods (EFMI) | Performance | Notes |
+|---|---|---|---|---|---|
+| **DXMT** | `-force-d3d11` | ✅ Full 3D | ✅ Working | ⭐ Best | **Recommended.** Smooth, fast, with GPTK4 patch |
+| **D3DMetal** | `-force-metal` | ✅ Full 3D | ✅ Working | 🔶 Slower | Works but noticeably lower FPS than DXMT path |
+| **D3DMetal** | `-force-d3d11` | ✅ Full 3D | ✅ Working | 🔶 OK | Functional but DXMT outperforms it |
+| **DXMT** | *(no flag)* | ⚠️ 2D only | ❌ N/A | N/A | Black/grey screen — no 3D rendering without flag |
+
+> **Critical:** Do **NOT** enable NVIDIA DLSS in the in-game graphics settings when using DXMT — it causes a complete black screen. Use **TAAU** or **AMD FSR3** instead.
 
 ## Troubleshooting
 
-### Common Issues and Solutions
+### Common Issues
 
-#### Issue 1: GPTK4 Not Installing
+| Problem | Cause | Fix |
+|---|---|---|
+| **White/blank screen after game update** | Game reset renderer to Vulkan/DX12 | Re-select **DirectX 11** — use launcher's **Launch with DirectX 11** dropdown or `-force-d3d11` flag |
+| **Black screen after FPS/V-Sync change (Vulkan)** | MoltenVK swapchain recreation bug | Upgrade to **MoltenVK 1.4.2** or play in **DirectX 11** |
+| **Vulkan mode: GPU hang on Snowy Forest** | GPU hang causing macOS kill WindowServer | Use **DirectX 11** or ensure patched MoltenVK is installed |
+| **Vulkan: bushes/grass render oddly** | Stale pipeline cache | Delete `…/vulkan_pso_cache.bin` and let game rebuild |
+| **`unityplayer.dll` "missing or corrupt" (error 1114)** | Swapped graphics DLLs break `unityplayer.dll` init | Restore CrossOver's default `d3d11/d3d12/dxgi.dll`; launch via Gryphline launcher |
+| **High Resolution Mode white screen** | Quadruples pixel count | Leave **High Resolution Mode off** |
+| **Black screen on later launches** | Registry data reset | Delete `HKCU\\Software\\Gryphline\\Endfield` and `…\\sdk_data\\…` via CrossOver → *Run Command* → `regedit`, then log in again |
+| **Two copies of game running** | Direct `launch-endfield.sh` + launcher fight over files | Quit both and start one |
+| **Freeze with sound still playing (16 GB Mac)** | Memory-pressure freeze | Force-quit, free memory, relaunch; watch swap climbing past ~6 GB |
 
-**Symptoms:**
-- Patcher fails to find GPTK4 DMG
-- Libraries not replaced
-- Game still uses old D3DMetal version
+### GPTK4-Specific Issues
 
-**Solutions:**
-```bash
+| Problem | Cause | Fix |
+|---|---|---|
+| **GPTK4 not applying** | DMG not mounted or `GPTK_DIR` wrong | Verify DMG mount (`ls /Volumes/`) and re-run `swap-into-crossover.sh` |
+| **Performance unchanged after GPTK4** | Using DXMT backend (GPTK4 only affects D3DMetal) | Ensure bottle backend is **D3DMetal**, not DXMT. Set `CX_GRAPHICS_BACKEND=d3dmetal` |
+| **DLSS causes black screen** | DLSS requires real NVIDIA tensor cores | Use **TAAU** or **AMD FSR3** instead; DLSS only works with D3DMetal + GPTK4 |
 
-# Ensure GPTK_DIR is set correctly
+## Step-by-Step: Upgrade to GPTK4
 
-export GPTK_DIR="/path/to/your/GPTK/redist/lib/external"
+### Using the FineWine Patcher.app
 
-# Check if the directory exists
+1. Mount the GPTK4 DMG downloaded from Apple
+2. Open **FineWine Patcher.app**
+3. The optional **GPTK4 / D3DMetal** step will install it into the copy it creates
+4. Only `lib64/apple_gptk/external/` is replaced — the DMG is never bundled or redistributed
+5. Launch the game through `CrossOver_Endfield_Patch.app`
 
-ls -la "$GPTK_DIR"
-
-# Try manual installation if script fails
-
-cd /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external
-cp "$GPTK_DIR"/D3DMetal.framework .
-cp "$GPTK_DIR"/libd3dshared.dylib .
-```bash
-
-#### Issue 2: Code Signing Errors
-
-**Symptoms:**
-- "CrossOver_Endfield_Patch is damaged and can't be opened"
-- Gatekeeper warnings
-
-**Solutions:**
-```bash
-
-# Re-sign the bundle
-
-codesign --force --sign - --preserve-metadata=entitlements /Applications/CrossOver_Endfield_Patch.app
-
-# Verify the signature
-
-codesign --verify --deep --strict /Applications/CrossOver_Endfield_Patch.app
-
-# Remove quarantine attributes
-
-xattr -drs com.apple.quarantine /Applications/CrossOver_Endfield_Patch.app
-xattr -rd com.apple.FinderInfo /Applications/CrossOver_Endfield_Patch.app
-```text
-
-#### Issue 3: Game Performance Doesn't Improve
-
-**Symptoms:**
-- FPS still low
-- RAM usage unchanged
-- No improvement after GPTK4 installation
-
-**Solutions:**
-```bash
-
-# Check if GPTK4 is actually being used
-
-strings /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external/D3DMetal.framework/D3DMetal | grep -i "gptk4"
-
-# Verify the backend is set to D3DMetal
-
-defaults read ~/Library/Application\ Support/CrossOver/Bottles/"Arknights Endfield"/cxbottle.conf
-```bash
-
-#### Issue 4: NVIDIA DLSS Causes Black Screen
-
-**Symptoms:**
-- Enabling DLSS in game settings causes black screen
-- MetalFX not working
-
-**Solutions:**
-```bash
-
-# Ensure you're using the correct upscaling method
-
-# GPTK4 with D3DMetal should support MetalFX DLSS
-
-# If black screen persists, try TAAU or AMD FSR3 instead
-
-# Check game settings
-
-# Graphics → Image Enhancement → NVIDIA DLSS → DLAA (if DLSS causes issues)
+### Manual Shell Script Method
 
 ```bash
 
-### Advanced Troubleshooting
+# 1. Ensure you're in the Endfield_FineWine directory
 
-#### Debug Logging
+cd Endfield_FineWine
 
-To debug GPTK4 installation issues:
+# 2. Point the swap script at your mounted GPTK4 volume
+
+GPTK_DIR="/Volumes/GPTK_4_redist/lib/external"
+
+# 3. Run the swap script (this also re-seals the bundle)
+
+./scripts/swap-into-crossover.sh
+
+# 4. Verify the patched app
+
+codesign --verify --deep --strict /Applications/CrossOver_Endfield_Patch.app && echo "GPTK4 upgrade verified"
+```bash
+
+### Verify GPTK4 Installation
+
+After upgrading, confirm D3DMetal 4 is active:
 
 ```bash
 
-# Enable debug logging for CrossOver
+# Launch the game and check logs
 
-export CX_LOG=1
+DEBUG=1 ./scripts/launch-endfield.sh 2>&1 | grep -i "using d3dmetal"
 
-# Launch the game with debug logging
+# Or check the bottle configuration
 
-./scripts/launch-endfield.sh
+cat "$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield/cxbottle.conf"
 
-# Check for GPTK4-related messages
-
-grep -i "gptk4\|metalfx\|d3dmetal" ~/endfield-debug/*/cxlog.txt
-```bash
-
-#### Verify Library Dependencies
+# Should show: "CX_GRAPHICS_BACKEND" = "d3dmetal"
 
 ```bash
-
-# Check that all GPTK4 libraries are properly linked
-
-otool -L /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external/D3DMetal.framework/D3DMetal
-
-# Verify the rpath is correct
-
-otool -l /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external/D3DMetal.framework/D3DMetal | grep -A5 rpath
-```text
-
-## Performance Expectations
-
-### With GPTK4 Installed
-
-| Setting | Expected FPS | RAM Usage | Notes |
-|---------|-------------|-----------|-------|
-| Max Settings | 120 FPS | 8-12 GB | Optimal performance |
-| High Settings | 100-120 FPS | 8-10 GB | Good balance |
-| Medium Settings | 90-110 FPS | 7-9 GB | Smooth gameplay |
-| Low Settings | 80-100 FPS | 6-8 GB | Very playable |
-
-### Without GPTK4 (for comparison)
-
-| Setting | Expected FPS | RAM Usage | Notes |
-|---------|-------------|-----------|-------|
-| Max Settings | 60-80 FPS | 14-16 GB | Noticeable performance drop |
-| High Settings | 50-70 FPS | 12-14 GB | May experience stuttering |
-| Medium Settings | 40-60 FPS | 10-12 GB | Significant performance impact |
-
-## Reverting GPTK4
-
-If you need to revert to the standard D3DMetal 3.0:
-
-### Using FineWine Patcher
-
-1. Open FineWine Patcher
-2. Navigate to GPTK4 Upgrade tab
-3. Click "Revert to Standard D3DMetal"
-4. Confirm the action
-
-### Using Command Line
-
-```bash
-
-# Set SKIP_GPTK to skip GPTK4 installation
-
-SKIP_GPTK=1 ./scripts/swap-into-crossover.sh
-
-# Or manually restore from backup
-
-cp /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external/*-old/* /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external/
-```text
-
-## Frequently Asked Questions
-
-### Q: Do I need to reinstall the game after upgrading GPTK4?
-
-A: No. GPTK4 only replaces the graphics libraries; your game installation and settings remain intact.
-
-### Q: Can I upgrade GPTK4 multiple times?
-
-A: Yes. The patcher will handle multiple upgrades, backing up previous versions each time.
-
-### Q: What if I have a different version of CrossOver?
-
-A: GPTK4 is compatible with CrossOver 26.3 and later. Ensure you're using the latest version of the FineWine Patcher.
-
-### Q: Is GPTK4 required for the game to work?
-
-A: No. The game works without GPTK4, but performance is significantly better with it. GPTK4 is highly recommended for optimal experience.
-
-### Q: Can I use GPTK4 with other graphics backends?
-
-A: GPTK4 is designed to work with D3DMetal and DXMT backends. For DXVK, use the standard MoltenVK.
 
 ## Related Documentation
 
-- [Installation Guide](installation.md) - Complete setup instructions
-- [Graphics Performance](graphics-performance.md) - Backend selection and optimization
-- [Troubleshooting](troubleshooting.md) - Common issues and solutions
-- [Performance on 16GB Macs](14-performance-on-16gb-macs.md) - Optimization for memory-constrained systems
+- **[graphics-performance.md](graphics-performance.md)** — Full graphics backend comparison, upscaling options, and performance measurements
+- **[14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md)** — Measured memory/CPU/GPU behaviour on 16 GB Macs, memory-pressure freeze, settings that play well
+- **[troubleshooting.md](troubleshooting.md)** — Common failures and fixes (damaged bundle, white screen, error 1114, etc.)
+- **[installation.md](installation.md)** — Full requirements, building the patched Wine, deploying it into CrossOver, creating the bottle, installing the game, running it, debug logging
+- **[06-graphics-and-gptk.md](06-graphics-and-gptk.md)** — Technical architecture deep dive including backend comparison and GPTK4 integration
+- **[project-information/00-EXECUTIVE-SUMMARY.md](project-information/00-EXECUTIVE-SUMMARY.md)** — Pre-work summary (historical document; engine is Unity IL2CPP, not Unreal Engine 5)
 
-## Support
+## Quick Reference Commands
 
-If you encounter issues with GPTK4 installation:
+```bash
 
-1. **Check the logs** - Look for GPTK4-related messages in `~/endfield-debug/*/cxlog.txt`
-2. **Verify the DMG** - Ensure you're using the correct GPTK4 DMG from Apple
-3. **Re-run the patcher** - Sometimes a fresh run resolves issues
-4. **Contact support** - If problems persist, check the repository issues for known problems
+# Check current backend
 
-## Conclusion
+cat "$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield/cxbottle.conf" | grep CX_GRAPHICS_BACKEND
 
-GPTK4 is a significant performance upgrade for Endfield on macOS. While it requires an Apple Developer account and careful installation, the performance gains (120 FPS, ~50% RAM reduction) make it well worth the effort. Use the FineWine Patcher for the easiest installation, or the command-line scripts for more control.
+# Set D3DMetal backend (required for GPTK4)
 
-Remember to always back up your work and verify the installation before gaming. Enjoy the improved performance with Endfield on your Apple Silicon Mac!
+./scripts/create-bottle.sh  # with GUI: select D3DMetal, or CLI: BACKEND=d3dmetal
+
+# Set GPTK4 (after swap-into-crossover.sh with GPTK_DIR)
+
+# Already applied — verify with codesign --verify --deep --strict
+
+# Launch with DirectX 11 + TAAU
+
+./scripts/launch-endfield.sh  # or use Gryphline launcher → "Launch with DirectX 11"
+
+# Upscaling: TAAU (recommended) or FSR3
+
+# In-game settings: select TAAU or AMD FSR3 — do NOT enable NVIDIA DLSS
+
+```sql
