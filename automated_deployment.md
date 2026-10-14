@@ -1,1969 +1,484 @@
-# Endfield_FineWine Documentation
-
-*Version 1.0 – 2026‑09‑23*  
-
----  
+# Endfield_FineWine Development Documentation
 
 ## Table of Contents
 
-1. [Development Environment Setup](#development-environment-setup)  
-2. [Coding Standards & Guidelines](#coding-standards--guidelines)  
-3. [Project Structure & Architecture](#project-structure--architecture)  
-4. [Testing Procedures](#testing-procedures)  
-5. [CI/CD Pipeline](#ci-cd-pipeline)  
-6. [Contribution Guidelines](#contribution-guidelines)  
-7. [Debugging & Troubleshooting](#debugging--troubleshooting)  
-8. [Build & Release Process](#build--release-process)  
-9. [Code Review Procedures](#code-review-procedures)  
-10. [Links to Development Tools](#links-to-development-tools)  
+- [Project Overview](#project-overview)
+- [Development Environment Setup](#development-environment-setup)
+- [Project Structure & Architecture](#project-structure--architecture)
+- [Coding Standards & Guidelines](#coding-standards--guidelines)
+- [CI/CD Pipeline](#cicd-pipeline)
+- [Build & Release Processes](#build--release-processes)
+- [Contribution Guidelines](#contribution-guidelines)
+- [Code Review Procedures](#code-review-procedures)
+- [Debugging & Troubleshooting](#debugging--troubleshooting)
+- [Development Tools & Links](#development-tools--links)
 
----  
+---
+
+## Project Overview
+
+**Endfield_FineWine** provides patches and tooling to run **Arknights: Endfield** on Apple Silicon Macs through a custom-patched CrossOver Wine. The project implements compatibility fixes for:
+
+- **VMProtect/TenProtect** anti-tamper protection
+- **ACE (Anti-Cheat Expert)** kernel-level anti-cheat
+- **Graphics translation** via D3DMetal/DXMT to Apple's Metal API
+
+### Key Technical Achievements
+
+- Two novel Rosetta 2 CPU bug fixes in `signal_x86_64.c`
+- Port of 17 `ntoskrnl.exe` kernel backports from dw-proton
+- Surgical module swap architecture (only 3 Wine modules replaced)
+- Dynamic linker `LC_RPATH` corrections for D3DMetal integration
+
+### License
+
+- **Scripts & Documentation**: MIT License
+- **Wine Patches**: LGPL-2.1-or-later (Wine's license)
+- **dw-proton patches**: Retain upstream authors' rights
+
+---
 
 ## Development Environment Setup
 
-### 1.1 System Requirements
+### Hardware Requirements
 
-| Component | Minimum | Recommended |
-|-----------|---------|-------------|
-| **CPU** | Apple M1 (or any Apple Silicon) | Apple M4 Pro (12‑core) |
-| **Memory** | 16 GB unified RAM | 24 GB unified RAM |
-| **Storage** | 10 GB free | 20 GB free (build tree + bottles) |
-| **OS** | macOS 15 (Sequoia) or newer | macOS 27 (Sequoia) |
-| **CrossOver** | 26.3 (or 27‑preview) | 26.3 / 27‑preview |
-| **Xcode Command‑Line Tools** | Required (`xcode-select --install`) | Latest Xcode 16 |
-| **Homebrew** | Required (`/opt/homebrew`) | Latest Homebrew |
+| Component | Requirement |
+|-----------|-------------|
+| **Mac** | Apple Silicon (M-series); Intel not supported |
+| **macOS** | 15 (Sequoia) or newer; tested on 27.0 / 26.5 |
+| **RAM** | 16 GB minimum; 24 GB+ recommended |
+| **Storage** | ~5 GB for build tree |
 
-> **Note:** The project builds **x86_64** Wine under **Rosetta 2** on Apple Silicon. Native arm64 CrossOver is not supported yet (risk #2 in the roadmap).  
-
-### 1.2 Prerequisites
+### Software Dependencies
 
 ```bash
 
-# 1. Install Xcode CLT
+# Required tools
 
-xcode-select --install
+xcode-select --install                    # Xcode Command Line Tools
+/bin/bash -c "$(curl -fsSL https://brew.sh/install.sh)"  # Homebrew
 
-# 2. Install Homebrew (if not present)
+# Build dependencies (via Homebrew)
 
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+brew install bison mingw-w64 meson pkg-config git make flex
 
-# 3. Install required Homebrew packages
+# Verify bison version (must be ≥3.0, not system 2.3)
 
-brew install \
-    bison gcenx/wine/cx-llvm flex mingw-w64 pkg-config \
-    freetype gnutls molten-vk sdl2 \
-    gphoto2 gst-plugins-base krb5 sane-backends
+which bison  # Should be /opt/homebrew/bin/bison
+bison --version
+```bash
 
-# 4. Verify Rosetta 2 is available (macOS 15+)
+### CrossOver Requirements
 
+- **CrossOver 26.3** (licensed) from [codeweavers.com](https://www.codeweavers.com/crossover)
+- Must match the Wine source version exactly for ABI compatibility
+
+### Rosetta 2
+
+```bash
 softwareupdate --install-rosetta --agree-to-license
 ```bash
 
-### 1.3 CrossOver Installation
-
-1. Download the **latest CrossOver** installer from the official site (or use the App Store).  
-2. Install a **licensed** copy (26.3 is required for the patched Wine ABI).  
-3. Verify the installed version:  
+### Repository Setup
 
 ```bash
-/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine --version
+git clone <your-fork-url> Endfield_FineWine
+cd Endfield_FineWine
 
-# Expected output: wine-11.0 (or newer)
+# Verify structure
 
-```bash
+ls -la
 
-### 1.4 Build‑Toolchain Setup
+# Should show: patches/, scripts/, patcher-app/, docs/, .github/
 
-The DIY build uses **`cx-llvm`** (a patched Clang/LLVM bundle) and **`bison`** ≥ 3.0.  
+```text
 
-```bash
-
-# Install the patched LLVM bottle (may be unavailable – see issue #51)
-
-brew install gcenx/wine/cx-llvm
-
-# Ensure the correct bison version is on PATH
-
-which bison   # should point to /opt/homebrew/bin/bison (v3.x)
-
-# Verify clang can compile win32on64
-
-clang -v
-```bash
-
-### 1.5 Building the Patched Wine
-
-The build script lives in `scripts/build-wine.sh`. It performs the following steps:
-
-1. **Fetch** the CrossOver source tarball (26.3).  
-2. **Extract** and **configure** with the following flags (adapted from `build_local.sh`):  
-
-```bash
-export CC="$(brew --prefix cx-llvm)/bin/clang"
-export CXX="${CC}++"
-export BISON="$(brew --prefix bison)/bin/bison"
-export MACOSX_DEPLOYMENT_TARGET=10.14   # avoids linker errors
-export BUILDROOT="${PWD}/build"
-export INSTALLROOT="${PWD}/install"
-
-# Build 64‑bit Wine (x86_64 under Rosetta)
-
-mkdir -p "${BUILDROOT}/wine64" && cd "${BUILDROOT}/wine64"
-./configure --enable-win64 --with-vulkan --disable-tests \
-    --without-alsa --without-capi --without-dbus --without-inotify \
-    --without-oss --without-pulse --without-udev --without-usb \
-    --without-v4l2 --without-gsm --without-quicktime --without-x
-make -j$(sysctl -n hw.ncpu)
-```bash
-
-2. **Build the 32‑bit‑on‑64 tree** (optional, only needed for 32‑bit guests):  
-
-```bash
-mkdir -p "${BUILDROOT}/wine32on64" && cd "${BUILDROOT}/wine32on64"
-./configure --enable-win32on64 --with-wine64="${BUILDROOT}/wine64" \
-    --without-cms --without-openal --without-gstreamer --without-gphoto \
-    --without-krb5 --without-sane --without-vulkan --disable-vulkan_1 \
-    --disable-winedbg --disable-winevulkan --disable-tests
-make -j$(sysctl -n hw.ncpu)
-```bash
-
-3. **Strip quarantine** and **sign** the binaries (see § 5).  
-
-> **Tip:** The build may take 30 – 90 minutes on an M4 Pro. Use `make -j$(sysctl -n hw.ncpu)` to parallelise.  
-
----  
-
-## Coding Standards & Guidelines
-
-| Area | Requirement |
-|------|-------------|
-| **Language** | Use **Swift** for the GUI (`patcher-app`), **Bash** for scripts, **C/C++** for Wine patches, and **Python** only for auxiliary tools. |
-| **Naming** | `snake_case` for scripts and Makefiles, `PascalCase` for Swift classes, `camelCase` for C/C++ symbols. |
-| **Commit Messages** | Follow the *Conventional Commits* format: `type(scope): description`. Example: `feat(bottle): add DXMT backend detection`. |
-| **Linting** | Run `swiftformat` on Swift files and `clang-format` on C/C++ before committing. CI will enforce this. |
-| **Documentation** | Every public function/class must have a docstring/comments. Keep `README.md`, `installation.md`, and `troubleshooting.md` up‑to‑date. |
-| **Security** | Never embed proprietary binaries (CrossOver, Wine, GPTK) in the repo. All patches must be **source‑only** and **LGPL‑compatible**. |
-| **Versioning** | Use Semantic Versioning (`MAJOR.MINOR.PATCH`). Tag releases with `vX.Y.Z`. |
-| **Testing** | No automated unit tests (`False`). Validation is done via manual runs, log capture (`CX_LOG`), and the `scripts/01-capture-failure.sh` helper. |
-| **Branch Naming** | `feature/<short‑description>`, `bugfix/<ticket‑id>`, `hotfix/<ticket‑id>`. |
-
----  
+---
 
 ## Project Structure & Architecture
 
+### Repository Layout
+
 ```yaml
 Endfield_FineWine/
-│
-├─ .github/                     # GitHub Actions CI/CD workflows
-│   └─ workflows/
-│       ├─ build.yml
-│       └─ nightly.yml
-│
-├─ patches/                     # Wine patch inventory (LGPL‑2.1)
-│   ├─ stage1-macos/            # Rosetta 2 NOP‑skip & privileged‑instruction fixes
-│   └─ stage2-dwproton/         # dw‑proton anti‑cheat patches (ntoskrnl, int3, QPC)
-│
-├─ scripts/                     # Build, swap, bottle, launch, capture helpers
-│   ├─ build-wine.sh
-│   ├─ swap-into-crossover.sh
-│   ├─ create-bottle.sh
-│   └─ 01-capture-failure.sh
-│
-├─ patcher-app/                 # FineWine Patcher GUI (SwiftPM)
-│   ├─ Sources/
-│   │   ├─ FineWinePatcher/
-│   │   │   ├─ ModChain.swift
-│   │   │   └─ ContentView.swift
-│   │   └─ PatcherEngine.swift
-│   └─ Resources/
-│       └─ ContentView.xib
-│
-├─ docs/                        # Full technical documentation (this file set)
-│   ├─ 00-executive-summary.md
-│   ├─ 01-ace-anticheat-and-endfield.md
-│   ├─ 02-dwproton-ace-patches.md
-│   ├─ 03-crossover-wine-architecture.md
-│   ├─ 04-building-crossover-wine.md
-│   ├─ 05-swapping-into-crossover.md
-│   ├─ 06-graphics-and-gptk.md
-│   ├─ 07-rosetta-and-windows-spoofing.md
-│   ├─ 08-risks-unknowns-open-questions.md
-│   ├─ 09-implementation-roadmap.md
-│   ├─ 10-milestone-1-results.md
-│   ├─ 10-milestone-1-results.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─ 11-linux-vs-macos-comparison.md
-│   ├─
+├── .github/
+│   ├── scripts/
+│   │   ├── generate-wiki.py          # Wiki documentation generator
+│   │   └── generate-release-notes.py # Release notes generator
+│   └── workflows/
+│       ├── build.yml                 # Wine build CI
+│       ├── nightly.yml               # Nightly builds
+│       └── update-wiki.yml           # Wiki updates
+├── docs/                             # User & technical documentation
+│   ├── installation.md
+│   ├── graphics-performance.md
+│   ├── troubleshooting.md
+│   ├── performance.md
+│   ├── technical.md
+│   ├── 14-performance-on-16gb-macs.md
+│   └── project-information/          # Engineering write-ups
+├── patches/                          # Wine patches (LGPL-2.1-or-later)
+│   ├── README.md                     # Patch inventory & licensing
+│   ├── stage1-macos/                 # Rosetta 2 fixes (novel)
+│   │   └── 0001-rosetta-nop-skip-and-priv-instr-fix.patch
+│   └── stage2-dwproton/              # Ported from dw-proton
+│       ├── 0001-ntoskrnl-em-backports.patch
+│       ├── 0002-kernel32-int3-spoof.patch
+│       └── 0003-ntdll-qpc-timing.patch
+├── patcher-app/                      # FineWine Patcher.app (SwiftPM)
+│   ├── Sources/FineWinePatcher/
+│   │   ├── PatcherEngine.swift       # Core patching logic
+│   │   ├── ContentView.swift         # SwiftUI interface
+│   │   ├── ModChain.swift            # EFMI mod chain support
+│   │   └── Models.swift
+│   ├── Tests/
+│   └── README.md
+├── scripts/                          # Build & deployment automation
+│   ├── README.md
+│   ├── build-wine.sh                 # Main build orchestrator
+│   ├── swap-into-crossover.sh        # Deploy to CrossOver
+│   ├── create-bottle.sh              # Create game bottle
+│   ├── launch-endfield.sh            # Launch with debug options
+│   ├── 01-capture-failure.sh         # Failure log capture
+│   ├── build-moltenvk.sh             # Patched MoltenVK build
+│   ├── package.sh
+│   └── apply-modules.sh
+└── LICENSE
+```text
+
+### Architecture Overview
+
+```text
+┌─────────────────────────────────────────────────────────────────┐
+│                    Endfield.exe (Unity IL2CPP)                  │
+├─────────────────────────────────────────────────────────────────┤
+│  Protector Armor (VMProtect/TenProtect) → Rosetta Fix 1        │
+│  ACE Anti-Cheat (ACE-BASE.sys)       → Rosetta Fix 2 + dw-proton│
+│  Unity Renderer                        → DXMT + D3DMetal       │
+└─────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+┌─────────────────────────────────────────────────────────────────┐
+│              Patched CrossOver Wine (3 modules swapped)         │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────────┐  │
+│  │  ntdll.so   │  │ kernel32.dll│  │     ntoskrnl.exe        │  │
+│  │  (Rosetta   │  │ (KiUser*    │  │  (17 kernel backports,  │  │
+│  │   fixes)    │  │  Dispatcher)│  │   QPC timing)           │  │
+│  └─────────────┘  └─────────────┘  └─────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                    Apple Silicon GPU (Metal)                    │
+└─────────────────────────────────────────────────────────────────┘
+```javascript
+
+### Patched Modules
+
+| Module | Location | Responsibility |
+|--------|----------|----------------|
+| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta signal fixes, NOP skip, QPC timing |
+| `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | `KiUser*Dispatcher` int3 spoof |
+| `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | 17 backported NT kernel functions |
+
+---
+
+## Coding Standards & Guidelines
+
+### Shell Scripts (`scripts/`)
+
+```bash
+
+# !/usr/bin/env bash
+
+# -*- mode: shell-script; coding: utf-8 -*-
+
+# Strict mode
+
+set -euo pipefail
+IFS=$'\n\t'
+
+# Use descriptive variable names
+
+CROSSOVER_APP="/Applications/CrossOver.app"
+PATCHED_APP="/Applications/CrossOver_Endfield_Patch.app"
+WINE_BUILD_DIR="$PWD/build/wine-build64"
+
+# Functions for reusable logic
+
+log_info() { echo "[INFO] $*"; }
+log_error() { echo "[ERROR] $*" >&2; }
+die() { log_error "$*"; exit 1; }
+
+# Always verify critical operations
+
+verify_codesign() {
+    codesign --verify --deep --strict "$1" || die "Code signature verification failed"
+}
+```bash
+
+### Swift Code (`patcher-app/`)
+
+```swift
+// Follow Swift API Design Guidelines
+// Use structured concurrency (async/await)
+// Prefer value types (struct) over reference types (class)
+
+// Error handling with typed throws
+enum PatchError: LocalizedError {
+    case missingSource(String)
+    case codesignFailed(String)
+    case verificationFailed(String)
+    
+    var errorDescription: String? {
+        switch self {
+        case .missingSource(let path): return "Missing source: \(path)"
+        case .codesignFailed(let msg): return "Code signing failed: \(msg)"
+        case .verificationFailed(let msg): return "Verification failed: \(msg)"
+        }
+    }
+}
+
+// Use CryptoKit for hashing
+import CryptoKit
+func sha256(of url: URL) throws -> String {
+    let data = try Data(contentsOf: url)
+    return SHA256.hash(data: data).compactMap { String(format: "%02x", $0) }.joined()
+}
+```python
+
+### Patch Files (`patches/`)
+
+- Follow Wine's patch submission guidelines
+- Include `Signed-off-by` trailer
+- One logical change per patch
+- Update `patches/README.md` when adding/modifying patches
+
+### Documentation
+
+- Use proper heading hierarchy (`#`, `##`, `###`)
+- Include confidence tags: `[confidence: high/medium/low]`
+- Mark verifier corrections: `⚠️ VERIFIER CAUTION`
+- Cross-reference related documents
+
+---
+
+## CI/CD Pipeline
+
+### Workflow Overview
+
+```mermaid
+graph LR
+    A[Push to main] --> B[build.yml]
+    A --> C[nightly.yml]
+    A --> D[update-wiki.yml]
+    
+    B --> B1[Build Wine 64-bit]
+    B --> B2[Run basic tests]
+    B --> B3[Create artifacts]
+    
+    C --> C1[Nightly build]
+    C --> C2[Deploy to releases]
+    
+    D --> D1[Generate wiki from docs/]
+    D --> D2[Push to wiki repo]
+```yaml
+
+### `.github/workflows/build.yml`
+
+```yaml
+name: Build Patched Wine
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-wine:
+    runs-on: macos-latest  # GitHub-hosted M1 runners
+    timeout-minutes: 180
+    
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Install dependencies
+        run: |
+          brew install bison mingw-w64 meson pkg-config
+          echo "/opt/homebrew/opt/bison/bin" >> $GITHUB_PATH
+      
+      - name: Build patched Wine
+        run: ./scripts/build-wine.sh all
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: wine-build
+          path: build/wine-build64/
+          retention-days: 7
+```yaml
+
+### `.github/workflows/nightly.yml`
+
+```yaml
+name: Nightly Build
+on:
+  schedule:
+    - cron: '0 2 * * *'  # 2 AM UTC daily
+  workflow_dispatch:
+
+jobs:
+  nightly:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and package
+        run: |
+          ./scripts/build-wine.sh all
+          ./scripts/swap-into-crossover.sh
+          ./scripts/package.sh
+      - name: Create release
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: nightly-${{ github.run_number }}
+          name: "Nightly Build ${{ github.run_number }}"
+          draft: false
+          prerelease: true
+          files: |
+            FineWine-Patcher-*.dmg
+            CrossOver_Endfield_Patch-*.tar.zst
+```yaml
+
+### `.github/workflows/update-wiki.yml`
+
+```yaml
+name: Generate Wiki Documentation
+on:
+  push:
+    paths:
+      - 'docs/**'
+      - 'README.md'
+  workflow_dispatch:
+
+jobs:
+  update-wiki:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate wiki
+        run: python3 .github/scripts/generate-wiki.py
+      - name: Push to wiki
+        uses: github-actions-x/commit@v2
+        with:
+          repository: stoicswe/Endfield_FineWine.wiki
+          branch: master
+```bash
+
+---
+
+## Build & Release Processes
+
+### Building Patched Wine
+
+#### One-Command Build
+
+```bash
+./scripts/build-wine.sh all
+```bash
+
+#### Step-by-Step Build
+
+```bash
+
+# 1. Install build dependencies
+
+./scripts/build-wine.sh deps
+
+# 2. Fetch CrossOver 26.3 Wine source (~142 MB)
+
+./scripts/build-wine.sh fetch
+
+# 3. Apply all 24 patches (verified clean apply)
+
+./scripts/build-wine.sh apply
+
+# 4. Configure 64-bit-only build under Rosetta
+
+./scripts/build-wine.sh configure
+
+# 5. Build with parallel jobs
+
+./scripts/build-wine.sh build
+```bash
+
+#### Build Configuration Details
+
+```bash
+
+# The build runs under Rosetta 2 (x86_64)
+
+arch -x86_64 ./configure \
+  --enable-win64 \
+  --disable-tests \
+  --without-alsa --without-capi --without-dbus \
+  --without-inotify --without-oss --without-pulse \
+  --without-udev --without-usb --without-v4l2 \
+  --without-gsm --without-quicktime --without-x \
+  --with-vulkan
+
+# No win32on64 needed - Endfield is 64-bit only
+
+# Standard toolchain (no cx-llvm required)
+
+```bash
+
+### Deploying to CrossOver
+
+#### Scripted Deployment (Recommended)
+
+```bash
+
+# With optional GPTK4/D3DMetal upgrade
+
+GPTK_DIR="/Volumes/GPTK/redist/lib/external" ./scripts/swap-into-crossover.sh
+
+# Or without GPTK4
+
+./scripts/swap-into-crossover.sh
+```bash
+
+#### Manual Deployment
+
+```bash
+APP="/Applications/CrossOver_Endfield_Patch.app"
+CXR="$APP/Contents/SharedSupport/CrossOver"
+B="$PWD/build/wine-build64"
+
+# 1. Copy CrossOver 26.3
+
+ditto --noextattr --noqtn /Applications/CrossOver.app "$APP"
+
+# 2. Backup and swap 3 modules
+
+for f in x86_64-unix/ntdll.so x86_64-windows/kernel32.dll x86_64-windows/ntoskrnl.exe; do
+  mv "$CXR/lib/wine/$f" "$CXR/lib/wine/$f.cxorig"
+done
+
+cp "$B/dlls/ntdll/ntdll.so"                           "$CXR/lib/wine/x86_64-unix/ntdll.so"
+cp "$B/dlls/kernel32/x86_64-windows/kernel32.dll"     "$CXR/lib/wine/x86_64-windows/kernel32.dll"
+cp "$B/dlls/ntoskrnl.exe/x86_64-windows/ntoskrnl.exe" "$CXR/lib/wine/x86_64-windows/ntoskrnl.exe"
+
+# 3. Fix ntdll.so rpath for D3DMetal
+
+install_name_tool -add_rpath "@loader_path/../../../lib64" "$CXR/lib/wine/x86_64-unix/ntdll.so"
+codesign --force --sign - "$CXR/lib/wine/x86_64-unix/ntdll.so"
+
+# 4. Re-seal bundle (CRITICAL - see troubleshooting)
+
+xattr -drs com.apple.quarantine "$APP"
+xattr -rd com.apple.FinderInfo "$APP"
+codesign --force --sign - --preserve-metadata=entitlements "$APP"
+codesign --verify
