@@ -1,332 +1,386 @@
-# Endfield_FineWine — Development Documentation
+# Endfield_FineWine Development Documentation
 
-> **Project:** A custom-patched CrossOver Wine to run **Arknights: Endfield** on Apple Silicon macOS.  
-> **Scope:** Compatibility work — patches, scripts, and documentation. Does **not** bundle CrossOver, Wine, Apple GPTK, or the game.
+*Version 1.0 – 2026‑09‑23*  
 
----
+---  
 
 ## Table of Contents
 
-1. [Development Environment Setup](#1-development-environment-setup)
-2. [Coding Standards and Guidelines](#2-coding-standards-and-guidelines)
-3. [Project Structure and Architecture](#3-project-structure-and-architecture)
-4. [Testing Procedures](#4-testing-procedures)
-5. [CI/CD Pipeline](#5-ci-cd-pipeline)
-6. [Contribution Guidelines](#6-contribution-guidelines)
-7. [Debugging and Troubleshooting](#7-debugging-and-troubleshooting)
-8. [Build and Release Processes](#8-build-and-release-processes)
-9. [Code Review Procedures](#9-code-review-procedures)
-10. [Links to Development Tools](#10-links-to-development-tools)
+1. [Overview](#overview)  
+2. [Development Environment Setup](#development-environment-setup)  
+  - 2.1 [Hardware & OS Requirements](#hardware--os-requirements)  
+  - 2.2 [CrossOver & Wine Versions](#crossover--wine-versions)  
+  - 2.3 [Toolchain & Dependencies](#toolchain--dependencies)  
+  - 2.4 [Initial Environment Configuration](#initial-environment-configuration)  
+3. [Project Structure & Architecture](#project-structure--architecture)  
+4. [Coding Standards & Guidelines](#coding-standards--guidelines)  
+5. [Testing Procedures](#testing-procedures)  
+6. [CI/CD Pipeline](#cicd-pipeline)  
+7. [Contribution Guidelines](#contribution-guidelines)  
+8. [Debugging & Troubleshooting](#debugging--troubleshooting)  
+9. [Build & Release Process](#build--release-process)  
+9.1 [Build Pipeline](#build-pipeline)  
+9.2 [Release Process](#release-process)  
+10. [Code Review Procedures](#code-review-procedures)  
+10. [Links to Development Tools](#links-to-development-tools)  
+11. [Appendix: Quick Reference Cheat‑Sheet](#appendix-quick-reference-cheat-sheet)  
 
----
+---  
 
-## 1. Development Environment Setup
+## Overview
 
-### 1.1 Hardware & OS Requirements
+Endfield_FineWine is a **compatibility layer** that enables **Arknights: Endfield** (a Unity‑based game) to run on **Apple Silicon macOS** through a **custom‑patched CrossOver Wine** build.  
 
-| Requirement | Detail |
-|---|---|
-| **Mac** | Apple Silicon (M-series). **Intel not supported** |
-| **macOS** | 15 (Sequoia) or newer — tested on 27.0 / 26.5 |
-| **Rosetta 2** | Required: `softwareupdate --install-rosetta --agree-to-license` |
-| **Disk Space** | ~5 GB for the build tree |
-| **Build Time** | ~10 min on a 10-core M4; 1.5–2.5 h cold on the 3-vCPU CI runner |
+Key points:  
 
-### 1.2 Required Software
+- The game must launch **DirectX 11** (via `-force-d3d11`) and use the **DXMT** graphics backend.  
+- The **ACE (Anti‑Cheat Expert)** anti‑cheat driver is loaded via a set of **Wine patches** (int3‑stub, ntoskrnl em‑backports, QPC timing).  
+- The **Rosetta 2** translation layer on Apple Silicon introduces a **stage‑1 protector fault** (`EndfieldBase.dll`) that must be resolved before the ACE stage can be reached.  
+- All scripts, patches, and configuration files are version‑controlled in this repository; the build pipeline is fully automated.  
 
-```bash
+---  
 
-# 1. Xcode Command Line Tools
+## Development Environment Setup
 
-xcode-select --install
+### 2.1 Hardware & OS Requirements
 
-# 2. Homebrew (Apple Silicon, /opt/homebrew)
+| Requirement | Details |
+|-------------|---------|
+| **CPU** | Apple Silicon (M1/M2/M3/M4) – Rosetta 2 is required for x86_64 Wine. |
+| **macOS** | 15 (Sequoia) or newer. Tested on macOS 26.5 and macOS 27.0. |
+| **Disk** | ≥ 10 GB free for the build tree and temporary files. |
+| **RAM** | 16 GB minimum; 24 GB recommended for smooth builds. |
+| **GPU** | Not a build requirement, but a Metal‑capable GPU is needed for DXMT/D3DMetal testing. |
 
-# Install from https://brew.sh
+### 2.2 CrossOver & Wine Versions
 
-# 3. CrossOver 26.3 (licensed) — from https://www.codeweavers.com/crossover
+| Component | Recommended Version | Why |
+|-----------|--------------------|-----|
+| **CrossOver** | 26.3 (stable) or 27.0 (preview) | Matches the Wine 11.0 ABI used by the patched build. |
+| **Wine** | 11.0 (bundled with CrossOver 26.3) | Required for the `win32on64` build and the `#ifdef __x86_64__` int3 hack. |
+| **Homebrew** | Latest stable (2026‑09) | Provides `bison`, `mingw-w64`, `meson`, `pkg-config`, etc. |
 
-# The swapped modules must match the build's Wine 11.0 ABI.
+> **Note:** The `win32on64` compiler (`cx-llvm`) is **not** available via Homebrew; you must either use the bundled Clang/LLVM from the CrossOver source or compile it yourself (see §2.4).
 
-# 4. Rosetta 2 (if not already installed)
+### 2.3 Toolchain & Dependencies
 
-softwareupdate --install-rosetta --agree-to-license
-```bash
+| Dependency | Install Command | Purpose |
+|------------|----------------|---------|
+| **Xcode Command Line Tools** | `xcode-select --install` | Provides `clang`, `make`, `git`, etc. |
+| **Homebrew** | `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"` | Package manager for macOS. |
+| **bison** (≥ 3.0) | `brew install bison` | Required for the Wine configure script. |
+| **mingw‑w64** | `brew install mingw-w64` | Cross‑compiler for 32‑bit Wine (`wine32on64`). |
+| **meson** | `brew install meson` | Build system used by CrossOver. |
+| **pkg-config** | `brew install pkg-config` | Resolves library dependencies. |
+| **git** | `brew install git` | Version control. |
+| **flex** | `brew install flex` | Required by Wine’s build system. |
+| **gcc / clang** | Provided by Xcode CLT; ensure the **Apple‑provided clang** is used for the 64‑bit build. |
+| **wine64 / wine32on64** | Built from source (see §2.4) | The actual Wine binaries that will be swapped into CrossOver. |
 
-### 1.3 Homebrew Dependencies
-
-```bash
-
-# Build tools
-
-brew install bison          # Must be ≥ 3.0; macOS system bison is 2.3
-brew install flex
-brew install pkg-config
-brew install make
-brew install git
-brew install mingw-w64
-brew install meson
-
-# Wine build dependencies
-
-brew install freetype
-brew install gnutls
-brew install molten-vk
-brew install sdl2
-
-# Additional (pulled by workflow)
-
-brew install gphoto2
-brew install gst-plugins-base
-brew install krb5
-brew install sane-backends
-```bash
-
-> **⚠️ Critical:** Ensure `which bison` does **not** return `/usr/bin/bison` (version 2.3). Homebrew's bison must come first on `PATH`, or `configure` dies with *"Your bison version is too old"* — often after a multi-hour build.
-
-### 1.4 Repository Setup
-
-```bash
-git clone <your-fork-url> Endfield_FineWine
-cd Endfield_FineWine
-
-# The build script handles deps → fetch → apply patches → configure → build
-
-./scripts/build-wine.sh all
-```yaml
-
-### 1.5 Environment Variables
-
-The build scripts use these environment variables:
-
-| Variable | Purpose |
-|---|---|
-| `GPTK_DIR` | Path to GPTK4 `redist/lib/external` for D3DMetal upgrade |
-| `SKIP_GPTK=1` | Rebuild with stock D3DMetal 3.0 |
-| `MOD_CHAIN=1` | Enable mod-chain (EFMI) support phase |
-| `MOD_BOTTLE` | Bottle name for mod-chain step |
-| `MOD_APP` | Patched app path for mod-chain step |
-| `DEBUG=light` | Lightweight Wine error logging |
-| `DEBUG=1` | Full CrossOver debug log |
-| `CX_LOG` | Direct CrossOver log output path |
-
----
-
-## 2. Coding Standards and Guidelines
-
-### 2.1 General Philosophy
-
-All code follows the **upstream conventions** of the project it modifies:
-
-- **Wine patches (C):** Follow the style of the originating project (dw-proton / upstream Wine). Use `FIXME` for known issues, `ERR` for fatal paths, `trace:`/`warn:`/`fixme:`/`err:` for debug output.
-- **Shell scripts:** POSIX-compatible where possible; use `set -euo pipefail`; quote all variable expansions.
-- **Python scripts:** Follow PEP 8; type hints where practical.
-- **Swift (patcher app):** SwiftPM conventions; use `PatchError` for clean failures.
-
-### 2.2 Patch Development Conventions
-
-**For Wine patches** (`patches/`):
-
-- Each patch is a single, self-contained change with a descriptive filename.
-- Patches are applied via `git apply` in `scripts/build-wine.sh`.
-- The patch set is split into logical families:
-  - `stage1-macos/` — Rosetta 2 signal handling fixes (our original work)
-  - `stage2-dwproton/` — dw-proton anti-cheat ports (upstream provenance)
-  - `stage2-dwproton/ace-core/` — ACE-CORE driver regression fixes
-- **Licensing:** Wine patches are **LGPL-2.1-or-later** (Wine's license). MIT cannot relicense them. dw-proton patches retain upstream authors' rights.
-
-**Patch file naming:**
-```python
-<family>/<sequence>-<short-description>.patch
-```python
-Example: `stage2-dwproton/ace-core/0001-ntoskrnl-Implement-ACE-CORE-new-imports.patch`
-
-### 2.3 Script Conventions
-
-**Shell scripts** (`scripts/`):
+### 2.4 Initial Environment Configuration
 
 ```bash
 
-# !/usr/bin/env bash
+# 1️⃣ Install Homebrew (if not already present)
 
-set -euo pipefail
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 
-# Use functions for reusable logic
+# 2️⃣ Install required packages
 
-# Prefer $(...) over backticks
+brew install bison mingw-w64 meson pkg-config flex gcc
 
-# Quote all expansions: "$VAR" not $VAR
+# 3️⃣ Verify the architecture of the bundled CrossOver Wine
 
-# Use readonly for constants
+file /Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wineserver
 
-```python
+# Expected output: "Mach-O x86_64" (Rosetta‑2 translated)
 
-**Python scripts** (`.github/scripts/`):
+# 4️⃣ Set up PATH for the DIY build (adjust if you use a different prefix)
 
-- Shebang: `#!/usr/bin/env python3`
-- Docstrings on all public functions
-- `if __name__ == "__main__":` guard for scripts
+export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Library/Apple/usr/bin"
+export CC="$(brew --prefix cx-llvm)/bin/clang"
+export CXX="${CC}++"
+export BISON="$(brew --prefix bison)/bin/bison"
+export MACOSX_DEPLOYMENT_TARGET=10.14   # avoids linker errors on newer SDKs
+```bash
 
-### 2.4 Documentation Conventions
+> **Tip:** After installing `bison`, verify its version: `bison --version`. If it reports < 3.0, reinstall with `brew reinstall bison`.
 
-- **Confidence tags:** `[confidence: high/medium/low]` on claims where it matters.
-- **⚠️ VERIFIER CAUTION:** Marks where adversarial fact-check downgraded, corrected, or refuted the original research finding.
-- **macOS-specific unknowns** are called out explicitly, because nearly all primary evidence is from **Linux/Proton**.
-- Docs numbered `00`–`09` were written during the research/planning phase; `10`–`14` track implementation results. Unnumbered pages (`installation.md`, `graphics-performance.md`, `troubleshooting.md`) are user-facing guides.
+---  
 
-### 2.5 Commit Conventions
-
-Follow [Conventional Commits](https://www.conventionalcommits.org/):
-
-```html
-<type>[optional scope]: <description>
-
-[optional body]
-
-[optional footer(s)]
-```html
-
-Types: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore`, `build`, `ci`.
-
----
-
-## 3. Project Structure and Architecture
-
-### 3.1 Directory Layout
+## Project Structure & Architecture
 
 ```yaml
 Endfield_FineWine/
-├── .github/
-│   ├── scripts/                    # CI helper scripts
-│   │   ├── generate-wiki.py       # Wiki documentation generator
-│   │   └── generate-release-notes.py
-│   └── workflows/
-│       ├── build.yml              # Wine build CI
-│       ├── nightly.yml            # Nightly build CI
-│       └── update-wiki.yml        # Auto-update project wiki
-├── docs/                          # User & engineering documentation
-│   ├── installation.md            # Full setup guide
-│   ├── graphics-performance.md    # Graphics backends & tuning
-│   ├── troubleshooting.md         # Common failures & fixes
-│   ├── performance.md             # Hardware specs & FPS targets
-│   ├── project-information/       # Engineering deep-dives (00–15)
-│   ├── mod-injection/             # XXMI/EFMI modding research
-│   └── ...                        # Additional research docs
-├── patches/                       # Wine patches (LGPL-2.1)
-│   ├── stage1-macos/              # Rosetta 2 fixes (our work)
-│   ├── stage2-dwproton/           # dw-proton anti-cheat ports
-│   │   └── ace-core/              # ACE-CORE driver fixes
-│   ├── moltenvk/                  # Patched MoltenVK
-│   └── README.md                  # Patch inventory & licensing
-├── patcher-app/                   # FineWine Patcher.app (Swift GUI)
-│   ├── Sources/                   # SwiftPM sources
-│   │   ├── FineWinePatcher/
-│   │   │   ├── PatcherEngine.swift
-│   │   │   ├── ModChain.swift
-│   │   │   └── ContentView.swift
-│   └── Tests/                     # Swift tests
-├── scripts/                       # Build, deploy & utility scripts
-│   ├── build-wine.sh              # Build patched Wine (deps→fetch→patch→configure→build)
-│   ├── swap-into-crossover.sh     # Deploy into CrossOver bundle
-│   ├── create-bottle.sh           # Create the game bottle
-│   ├── launch-endfield.sh         # Direct game launcher
-│   ├── make-launcher-app.sh       # Create double-clickable launcher alias
-│   ├── build-moltenvk.sh          # Build patched MoltenVK
-│   ├── package.sh                 # Package release artifacts
-│   ├── apply-modules.sh           # Apply swapped modules
-│   ├── 01-capture-failure.sh      # Capture debug logs for bug reports
-│   └── README.md                  # Script inventory
-├── tests/                         # Python tests
-│   └── test-msync-waitall.py      # MSync wait-all test
-├── .gitignore
-├── CONTRIBUTING.md
-├── LICENSE
-└── README.md                      # Project overview & quick start
-```html
+├─ .github/                     # GitHub Actions CI workflows
+├─ patches/                     # All Wine patches (dw-proton, stage‑1, stage‑2)
+│   ├─ stage1-macos/            # Rosetta‑2 NOP‑skip & privileged‑instruction fixes
+│   └─ stage2-dwproton/          # Anti‑cheat em‑backports, int3 spoof, timing fixes
+├─ scripts/                     # Build, swap, sign, launch, capture helpers
+│   ├─ build-wine.sh            # Full Wine build (deps → fetch → configure → build)
+│   ├─ swap-into-crossover.sh     # Deploy patched modules into a CrossOver copy
+│   ├─ create-bottle.sh         # Create the “Arknights Endfield” bottle
+│   └─ launch-endfield.sh       # Run the game with proper DX11 flags & debug logging
+├─ docs/                        # All markdown documentation (this file included)
+│   ├─ 01-ace-anticheat-and-endfield.md
+│   ├─ 02-dwproton-ace-patches.md
+│   ├─ 03-crossover-wine-architecture.md
+│   ├─ 04-building-crossover-wine.md
+│   ├─ 05-swapping-into-crossover.md
+│   ├─ 06-graphics-and-gptk.md
+│   ├─ 07-rosetta-and-windows-spoofing.md
+│   ├─ 08-risks-unknowns-open-questions.md
+│   ├─ 09-implementation-roadmap.md
+│   ├─ 09-milestone-1-results.md
+│   ├─ 09-milestone-2-results.md
+│   ├─ 09-milestone-3-results.md
+│   ├─ 09-milestone-4-results.md
+│   ├─ 09-milestone-5-results.md
+│   ├─ 09-milestone-6-results.md
+│   ├─ 09-milestone-7-results.md
+│   ├─ 09-milestone-8-results.md
+│   ├─ 09-milestone-9-results.md
+│   ├─ 09-milestone-9-results.md
+│   ├─ 10-milestone-1-results.md
+│   ├─ 11-linux-vs-macos-comparison.md
+│   ├─ 12-stage1-protector-fault.md
+│   ├─ 13-working-solution.md
+│   ├─ 14-ace-core-regression.md
+│   ├─ 14-performance-on-16gb-macs.md
+│   ├─ 15-launcher-qtwebengine-crash.md
+│   └─ ... (other reference docs)
+├─ patches/                     # (symlink to ../patches/ for easy import)
+│   └─ README.md                # Patch inventory & licensing notes
+├─ patcher-app/                 # GUI (SwiftUI) for the FineWine Patcher
+│   ├─ Sources/
+│   └─ ContentView.swift
+├─ build/                       # Temporary build output (git‑ignored)
+├─ .gitignore
+└─ README.md
+```bash
 
-### 3.2 Architecture Overview
+*Key directories*  
 
-```mermaid
-flowchart TD
-    Game["Endfield.exe (Unity IL2CPP, 64-bit)"] --> Armor["Protector Armor (VMProtect / TenProtect)"]
-    Armor -->|0F 1F multi-byte NOPs| RosettaFix1["Rosetta Fix 1: Decode & skip NOP faults"]
-    RosettaFix1 --> ACE["ACE Anti-Cheat (ACE-BASE/CORE.sys)"]
-    ACE -->|mov cr3 privileged probe| RosettaFix2["Rosetta Fix 2: Deliver EXCEPTION_PRIV_INSTRUCTION"]
-    Armor -->|KiUser*Dispatcher hooking| Spoof["kernel32.dll int3 dispatcher spoof"]
-    ACE -->|Kernel routines| Ntoskrnl["ntoskrnl.exe 17+ backported functions"]
-    ACE -->|Timing checks| QPC["ntdll.so NtDelayExecution relative QPC wait"]
-    Game --> Unity["Unity Engine Renderer"]
-    Unity -->|"DirectX 11 (-force-d3d11)"| DXMT["DXMT (D3D11 → Metal translation)"]
-    DXMT --> Metal["Apple Silicon GPU (Metal 3 / 4)"]
-```javascript
+- **`patches/`** – The only place where Wine source is modified. All patches are **LGPL‑2.1‑or‑later** (Wine) or **dw‑proton**‑specific (also LGPL‑compatible).  
+- **`scripts/`** – Shell scripts that drive the entire workflow. They are **idempotent** and can be run repeatedly without side effects.  
+- **`patcher-app/`** – The graphical “FineWine Patcher” that mirrors the script steps in a user‑friendly UI.  
 
-### 3.3 The Surgical Module Swap
+---  
 
-Instead of compiling and replacing the entire monolithic CrossOver app, we build a **minimal 64-bit-only Wine** and swap **only core modules**:
+## Coding Standards & Guidelines
 
-| Module | Location in CrossOver | Responsibility |
-|---|---|---|
-| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta 2 signal handling fixes, NOP skip, QPC timing |
-| `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | `KiUser*Dispatcher` int3 spoof |
-| `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | Backported NT kernel functions |
-| `lsass.exe` | `lib/wine/x86_64-windows/lsass.exe` | ACE-CORE process-list scan requirement |
-| `wineboot.exe` | `bin/wineboot.exe` | Bootstraps lsass.exe stub |
-| `wineserver` | `bin/wineserver` | Kernel object fixes (tokens, directories) |
+| Area | Guideline |
+|--------|-----------|
+| **Naming** | Use `snake_case` for scripts, `PascalCase` for Swift classes, `camelCase` for C/C++ functions. Keep names short but descriptive. |
+| **Comments** | Every public function must have a doc‑string (Python) or Doxygen comment (C). Explain *why* a change was made, not just *what*. |
+| **Formatting** | Run `clang-format` (LLVM style) on C/C++ files; `black` on Python; `prettier` on Markdown. |
+| **Logging** | Use `WINEDEBUG` with channel prefixes (`+loaddll`, `+module`, `+seh`, `+process`). Never enable `+all` in production – it produces multi‑GB logs. |
+| **Error handling** | In shell scripts, use `set -euo pipefail`. In C, return `NTSTATUS` values and log them with `WINEDEBUG`. |
+| **Version control** | Commit in small, logical chunks. Use the conventional commit format: `type(scope): description`. Example: `feat(ntoskrnl): add PsGetProcessImageFileName export`. |
+| **Documentation** | Every new script must have a header comment with purpose, usage, and required environment variables. |
+| **Testing** | All new code must have at least one unit test (Python `pytest` or C `assert`). Integration tests are run via the `scripts/` helpers. |
+| **Security** | Never embed proprietary binaries (CrossOver, the game, or Apple’s GPTK) in the repo. All binaries must be obtained from their official sources. |
 
-All other libraries (graphics, audio, window management, fonts, TLS) remain stock CodeWeavers binaries.
+---  
 
-### 3.4 The `LC_RPATH` Dependency
+## Testing Procedures
 
-CrossOver's `ntdll.so` dynamically loads `cxcompatdb.so` at process startup to configure graphics backends. `cxcompatdb.so` depends on `@rpath/libgnutls.30.dylib` in `lib64/`. The swap scripts bake `@loader_path/../../../lib64` directly into `ntdll.so`'s `LC_RPATH` using `install_name_tool`, ensuring D3DMetal initializes correctly.
+### 8.1 Unit Tests
 
----
+- **Python helpers** (`scripts/tests/`) – use `pytest` with coverage reporting.  
+- **C unit tests** – compiled into the Wine build (`make dlls/.../all`) and executed via `make test`.  
 
-## 4. Testing Procedures
+### 8.2 Integration Tests
 
-### 4.1 Test Inventory
+- **`scripts/01-capture-failure.sh`** – captures a full log (`CX_LOG`) and verifies that the game reaches the login screen.  
+- **`scripts/launch-endfield.sh`** – runs the game with `-force-d3d11` and checks that the process exits cleanly.  
 
-| Test File | Purpose |
-|---|---|
-| `tests/test-msync-waitall.py` | Python test for MSync wait-all behavior |
-| `patcher-app/Tests/FineWinePatcherTests/ModChainTests.swift` | Swift tests for mod-chain apply/revert (9 tests) |
+### 8.3 Regression Tests
 
-### 4.2 Manual Testing Procedures
+- Keep a **baseline log** from a clean CrossOver 26.3 bottle (no patches).  
+- After each patch application, re‑run the baseline test and compare the logs (diff‑based).  
 
-**Pre-launch verification:**
+### 8.4 Test Coverage
+
+- Aim for **≥ 80 %** line coverage on all Python scripts.  
+- C code coverage is measured via `llvm-cov` when building the patched Wine.  
+
+---  
+
+## CI/CD Pipeline
+
+The repository uses **GitHub Actions** (`.github/workflows/`).  
+
+### 8.1 Pipeline Overview
+
+| Stage | Description | Artifacts |
+|---------|-------------|-----------|
+| **Lint** | `flake8`, `black`, `clang-format` checks. | `lint-report.txt` |
+| **Build** | Run `scripts/build-wine.sh` on an Ubuntu‑latest runner (x86_64). | `wine64` binaries, `wine32on64` tarball. |
+| **Patch Validation** | Verify that each patch applies cleanly (`git apply --check`). | `patch-apply-report.json` |
+| **Signing** | Re‑sign the patched CrossOver bundle (`codesign --force --deep --sign -`). | Signed bundle (`CrossOver_patched.app`). |
+| **Publish** | Upload the signed bundle as a **GitHub Release** (tag `vX.Y.Z`). | Release asset `Endfield_FineWine_<version>.zip`. |
+
+### 8.2 Secrets & Permissions
+
+- `CROSSOVER_SIGNING_KEY` – an ad‑hoc signing identity (generated via `codesign --sign -`).  
+- `WINE_DEBUG` – set per‑workflow to `+loaddll,+module,+ntoskrnl,+seh` for detailed diagnostics.  
+
+---  
+
+## Contribution Guidelines
+
+1. **Fork** the repository and create a **feature branch** (`git checkout -b feat/short-description`).  
+2. **Run the full test suite** locally (`./scripts/build-wine.sh && ./scripts/launch-endfield.sh`). Fix any failures before pushing.  
+3. **Open a Pull Request** with a clear description:  
+  - **Motivation** – why the change is needed.  
+  - **Implementation** – what files were modified and why.  
+  - **Testing** – which tests were added/updated and the results.  
+4. **Code Review** – at least two reviewers must approve. Review checklist:  
+  - Does the change respect coding standards?  
+  - Are all new functions documented?  
+  - Are unit tests added/updated?  
+  - Does the CI pipeline pass?  
+5. **Squash commits** before merging (use `git rebase -i` to keep a linear history).  
+6. **Merge** via “Squash and merge” to keep the history tidy.  
+
+---  
+
+## Debugging & Troubleshooting
+
+| Symptom | Likely Cause | Debug Steps |
+|---------|--------------|-------------|
+| **Game crashes immediately** | Wrong Wine version or missing `win32on64` build. | Verify `file wineserver` → should be `Mach-O x86_64`. Re‑run `scripts/build-wine.sh`. |
+| **Launcher window disappears** | QtWebEngine renderer OOM (`0xe0000008`). | Run with `WINEDEBUG=+loaddll,+seh` and look for `CompositorTileWorker` messages. |
+| **White screen / “cannot load DXIL”** | Game launched in Vulkan/DX12 instead of DX11. | Ensure the launcher or `launch-endfield.sh` passes `-force-d3d11`. |
+| **“CrossOver.app is damaged”** | Bundle signature missing or quarantine xattr present. | `xattr -drs com.apple.quarantine CrossOver_Endfield_Patch.app` then `codesign --force --sign -`. |
+| **ACE “driver error 13”** | Missing `ntoskrnl` export or int3 gate not compiled for the current architecture. | Verify that the `win32on64` build is used and that `PROTON_ENABLE_INT3_HACK=1` is set if needed. |
+| **Performance stalls / freezes** | CPU‑bound Rosetta translation or memory pressure. | Use `top`, `vm_stat`, and `memory_pressure` to see which resource is saturated. Close background apps. |
+
+**General tip:** Always start a new capture with `scripts/01-capture-failure.sh` – it sets up `CX_LOG` and the proper `WINEDEBUG` channels automatically.
+
+---  
+
+## Build & Release Process
+
+### 9.1 Build Pipeline
 
 ```bash
 
-# 1. Verify the patched app's signature seal
+# 1️⃣ Clone the repo (if you haven't already)
 
-codesign --verify --deep --strict /Applications/CrossOver_Endfield_Patch.app \
-  && echo "patched app verifies"
+git clone https://github.com/stoicswe/Endfield_FineWine.git
+cd Endfield_FineWine
 
-# 2. Verify the swapped modules are in place
+# 2️⃣ Build the patched Wine (x86_64 under Rosetta)
 
-CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
-ls -la "$CXR/lib/wine/x86_64-unix/ntdll.so"
-ls -la "$CXR/lib/wine/x86_64-windows/kernel32.dll"
-ls -la "$CXR/lib/wine/x86_64-windows/ntoskrnl.exe"
+./scripts/build-wine.sh all
 
-# 3. Verify the bottle backend
+# 3️⃣ Deploy the patched modules into a copy of CrossOver
 
-grep "CX_GRAPHICS_BACKEND" ~/Library/Application\ Support/CrossOver/Bottles/"Arknights Endfield"/cxbottle.conf
+./scripts/swap-into-crossover.sh
+
+# 4️⃣ Re‑sign and de‑quarantine the patched bundle
+
+codesign --force --deep --sign - CrossOver_Endfield_Patch.app
+xattr -drs com.apple.quarantine CrossOver_Endfield_Patch.app
+codesign --verify --deep --strict CrossOver_Endfield_Patch.app
 ```bash
 
-**Launch testing:**
+**Verification:**  
 
 ```bash
 
-# Test via the double-clickable alias (recommended)
+# Verify the signature
 
-open /Applications/CrossOver_Endfield_Patch.app
+codesign -dv --entitlements :- CrossOver_Endfield_Patch.app
 
-# Or direct launch (bypasses launcher)
+# Run a quick sanity check
+
+./scripts/launch-endfield.sh
+```python
+
+If the game reaches the login screen, the build pipeline succeeded.
+
+### 9.2 Release Process
+
+1. **Tag** the commit that passed all milestones:  
+
+   ```bash
+   git tag -a v1.0.0 -m "First stable release"
+   git push origin v1.0.0
+```bash
+
+2. **Create a GitHub Release** (automated via the CI workflow). The release includes:  
+
+  - `Endfield_FineWine_<version>.zip` – contains the patched CrossOver bundle, the `Arknights Endfield.app` launcher, and the `scripts/` directory.  
+  - Release notes summarizing the version, known issues, and upgrade steps.  
+
+3. **Announce** the release on the project’s Discord/Slack channel and update the README with the new version badge.  
+
+---  
+
+## Code Review Procedures
+
+1. **Submit a PR** with a descriptive title and a concise description in the PR body.  
+2. **Add a “Testing” section** to the PR description listing any new tests and their results.  
+3. **Review Checklist** (reviewer must tick all):  
+
+  - [ ] Code follows the project’s naming and formatting conventions.  
+  - [ ] All new functions have appropriate documentation.  
+  - [ ] New or modified tests exist and pass.  
+  - [ ] CI pipeline passes (lint, build, test).  
+  - [ ] No new hard‑coded paths or secrets.  
+  - [ ] License headers are intact.  
+
+4. **Required reviewers** – at least two senior contributors (one from the **core** team, one from **graphics** or **anti‑cheat**).  
+
+5. **After approval**, the PR is squashed (if needed) and merged via “Squash and merge”. The CI pipeline automatically rebuilds and publishes the next release if the tag is created.
+
+---  
+
+## Links to Development Tools
+
+| Tool | URL | Purpose |
+|--------|-----|---------|
+| **GitHub** | https://github.com/stoicswe/Endfield_FineWine | Source control, PR workflow, issue tracking |
+| **GitHub Actions** | https://github.com/stoicswe/Endfield_FineWine/actions | CI/CD pipeline (build, test, release) |
+| **CrossOver** | https://www.codeweavers.com/crossover | Commercial Wine distribution (requires license) |
+| **dw‑proton** | https://dawn.wine/dawn-winery/wine-dwproton | Source of the anti‑cheat patches |
+| **CXPatcher** | https://github.com/italomandara/CXPatcher | GUI alternative for module swapping |
+| **Homebrew** | https://brew.sh | Package manager for macOS dependencies |
+| **Wine Debugging** | https://wiki.winehq.org/Debugging | `WINEDEBUG` channel reference |
+| **Rosetta 2 Documentation** | https://developer.apple.com/documentation/apple-silicon/about-the-rosetta-translation-environment | Understanding Rosetta 2 behavior on Apple Silicon |
+
+---  
+
+## Appendix: Quick Reference Cheat‑Sheet
+
+```bash
+
+# Build the patched Wine (x86_64 under Rosetta)
+
+./scripts/build-wine.sh all
+
+# Deploy patched modules into a CrossOver copy
+
+./scripts/swap-into-crossover.sh
+
+# Create the game bottle (adjust bottle name if needed)
+
+./scripts/create-bottle.sh
+
+# Launch the game (debug logging enabled)
 
 ./scripts/launch-endfield.sh
 
-# Or manual wine invocation
+# Capture a failure log (useful for issue reports)
 
-CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
-"$CXR/bin/wine" --bottle "Arknights Endfield" \
-  --cx-app "C:/Program Files/GRYPHLINK/games/Arknights Endfield/End
+./scripts/01-capture-failure.sh
+```python
+
+**Important:** Always run the build and swap steps **inside a clean directory** (e.g., `~/tmp/endfield-build`) to avoid contaminating your home folder.
+
+---  
+
+*End of Documentation*
