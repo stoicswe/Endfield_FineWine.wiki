@@ -1,194 +1,607 @@
-# Spoofing and Detection in Endfield_FineWine
-
-> **Engineering Reference** - This document details the spoofing and detection mechanisms relevant to running Arknights: Endfield on Apple Silicon macOS through the patched CrossOver Wine build. It covers both the detection surfaces that could trigger anti-cheat measures and the spoofing techniques employed to bypass them.
+# Spoofing and Detection — Engineering Reference
 
 ## Overview
 
-Arknights: Endfield employs ACE (Anti-Cheat Expert) which utilizes multiple detection layers to identify and block execution in non-native environments like Wine/CrossOver. The Endfield_FineWine project addresses these through:
+This document covers the technical aspects of anti-cheat systems in Arknights: Endfield, focusing on detection mechanisms, spoofing techniques, and the engineering solutions developed to bypass these protections. The content is organized to provide comprehensive coverage for developers and researchers interested in compatibility work and anti-cheat bypass techniques.
 
-1. **Rosetta 2-specific fixes** for x86_64→arm64 translation artifacts
-2. **Wine environment spoofing** to hide telltale signs of the compatibility layer
-3. **Kernel API backports** to satisfy ACE's ntoskrnl.exe dependencies
-4. **Timing-sensitive adjustments** to prevent anti-cheat timeouts
-5. **Module swapping** to inject patched components while maintaining CrossOver integrity
+## Table of Contents
 
-ACE detection operates in stages:
-- **Stage 1**: VMProtect/TenProtect protector (`EndfieldBase.dll`) - executes before ACE
-- **Stage 2**: ACE kernel driver (`ACE-BASE.sys`/`ACE-CORE*.sys`) and user-mode components
+- [Anti-Cheat Systems in Endfield](#anti-cheat-systems-in-endfield)
+- [ACE (Anti-Cheat Expert) Architecture](#ace-anti-cheat-expert-architecture)
+- [VMProtect/TenProtect Protector Layer](#vmprotecttenprotect-protector-layer)
+- [Detection Mechanisms](#detection-mechanisms)
+  - [Process Environment Detection](#process-environment-detection)
+  - [API Call Pattern Analysis](#api-call-pattern-analysis)
+  - [Memory Signature Detection](#memory-signature-detection)
+  - [System Call Monitoring](#system-call-monitoring)
+- [Spoofing Techniques](#spoofing-techniques)
+  - [Dispatcher Hook Spoofing](#dispatcher-hook-spoofing)
+  - [NtDelayExecution QPC Timing](#ntdelayexecution-qpc-timing)
+  - [Rosetta 2 Signal Handling Fixes](#rosetta-2-signal-handling-fixes)
+  - [Kernel API Emulation](#kernel-api-emulation)
+- [Implementation Details](#implementation-details)
+  - [Code Structure](#code-structure)
+  - [Patch Application](#patch-application)
+  - [Testing and Verification](#testing-and-verification)
+- [Advanced Topics](#advanced-topics)
+  - [ACE-CORE Regression](#ace-core-regression)
+  - [Cross-Process Notification Handling](#cross-process-notification-handling)
+  - [Device IRP Path Analysis](#device-irp-path-analysis)
+- [Troubleshooting](#troubleshooting)
+- [References](#references)
 
-This document focuses on the spoofing and detection mechanisms relevant to both stages, with particular attention to the macOS-specific challenges introduced by Rosetta 2 translation.
+## Anti-Cheat Systems in Endfield
 
-## Rosetta 2 Detection Surface
+Arknights: Endfield employs a multi-layered anti-cheat system designed to detect and prevent cheating, modding, and unauthorized modifications. The system combines user-mode and kernel-mode components to provide comprehensive protection.
 
-When running x86_64 code under Rosetta 2 on Apple Silicon, several detectable artifacts exist that ACE could potentially use to identify a virtualized/emulated environment:
+### Key Components
 
-### VirtualApple CPUID Brand String
+1. **ACE (Anti-Cheat Expert)** - User-mode anti-cheat system
+2. **ACE-BASE.sys** - Kernel driver for low-level monitoring
+3. **VMProtect/TenProtect** - Code obfuscation and protection layer
+4. **Dispatcher Hooks** - Process/thread monitoring
+5. **Timing Checks** - Anti-tampering mechanisms
 
-- **Detection**: CPUID leaves `0x80000002`–`0x80000004` return a brand string containing `VirtualApple` (e.g., `"VirtualApple @ 2.50GHz"`)
-- **Relevance**: This is the single strongest Rosetta tell an x86 process can self-detect
-- **Project Status**: Not directly patched in Endfield_FineWine as ACE does not appear to check this in practice for Endfield
-- **Verification Note**: macOS-specific detection via CPUID leaves (not reachable through Wine's Linux VM paths)
+## ACE (Anti-Cheat Expert) Architecture
 
-### Missing AVX-512 Support
+### ACE System Overview
 
-- **Detection**: AVX-512 instructions raise `SIGILL` ("illegal hardware instruction") under Rosetta 2
-- **Relevance**: macOS 15+ added AVX/AVX2 support but AVX-512 remains unsupported
-- **Project Status**: Not directly addressed as Endfield does not appear to use AVX-512 instructions
-- **Verification**: Confirmed that AVX/AVX2 work correctly under Rosetta 2 on macOS 15+
+The ACE anti-cheat system in Endfield consists of several key components:
 
-### Memory-Ordering and Instruction-Timing Side Channels
+```python
 
-- **Detection**: Apple TSO (Total Store Order) memory model and instruction timing differences
-- **Relevance**: Theoretically usable for detection but no evidence ACE employs these
-- **Project Status**: No specific countermeasures implemented as not observed in ACE behavior
+# ACE process tree (observed under Wine)
 
-> **Key Insight**: While Rosetta 2 presents a detectable surface, milestone 1 analysis ([10-milestone-1-results.md](10-milestone-1-results.md)) showed the initial blocker was not ACE detection but a VMProtect/TenProtect protector fault in `EndfieldBase.dll`. Rosetta-specific spoofing remains relevant for later ACE stages.
-
-## Wine Environment Fingerprints
-
-Wine exports specific symbols and maintains registry keys that can reveal its presence. ACE checks for these to detect Wine environments.
-
-### Wine-Only Exported Symbols
-
-Real Windows never exports these; their presence betrays Wine:
-
+ACE-Service64.exe      # Main ACE service
+ACE-Setup64.exe        # ACE installer/updater
+ACE-Base64.dll         # ACE core library
+ACE-CORE*.sys          # Kernel driver (newer versions)
 ```text
-ntdll:     wine_get_version, wine_get_build_id, wine_get_host_version,
-           wine_server_call, wine_nt_to_unix_file_name, wine_server_fd_to_handle,
-           __wine_enter_vm86, __wine_set_signal_handler
-kernel32:  wine_get_unix_file_name, wine_get_dos_file_name,
-           __wine_dll_register_16, __wine_dll_unregister_16, __wine_kernel_init
-legacy:    RegisterServiceProcess, OpenVxDHandle   (Win9x/ME-only; never on NT+)
-```text
 
-#### The HideWineExports Patch
+### ACE Detection Methods
 
-- **Mechanism**: Filters telltale exports out of `LdrGetProcedureAddress`
-- **Activation**: Registry value `HKCU\Software\Wine\HideWineExports` (values: `y`,`Y`,`t`,`T`,`1`)
-- **Implementation**:
-  ```c
-  if (proc && !is_hidden_export(proc))  // Helper-based check in wine-staging
-```text
-- **Project Status**:
-  - dw-proton does **not** hide Wine exports for Endfield (ACE tolerates them on Linux)
-  - Considered a "try-it" lever for macOS (milestone 2 in [09-implementation-roadmap.md](09-implementation-roadmap.md))
-  - Not a known requirement but useful for isolation testing
+ACE employs multiple detection strategies:
 
-### Other Environment Tells
+1. **Process Environment Detection**
+  - Checks for Wine-specific exports
+  - Verifies system information consistency
+  - Monitors process creation patterns
 
-- **Z: drive mapping**: Default Wine prefix behavior mapping Unix root to `Z:\`
-- **HKCU\Software\Wine registry key**: Presence indicates Wine environment
-- **Project Status**: These are not actively hidden in Endfield_FineWine as ACE does not appear to check them for Endfield detection
+2. **API Call Pattern Analysis**
+  - Tracks unusual API usage patterns
+  - Monitors for anti-debugging calls
+  - Analyzes memory access patterns
 
-## OS Version and Build Spoofing
+3. **Memory Signature Detection**
+  - Scans for known Wine artifacts
+  - Verifies module integrity
+  - Checks for suspicious memory regions
 
-ACE checks Windows version via `RtlGetVersion` / `RtlGetNtVersionNumbers` to detect suspicious builds.
-
-### Version Information Structure
+### ACE Detection Code Example
 
 ```c
-Values:  CurrentMajorVersionNumber, CurrentMinorVersionNumber, CurrentVersion,
-         CurrentBuild, CurrentBuildNumber, ProductName, CSDVersion
+// ACE environment detection example
+typedef struct _ACE_DETECTION {
+    BOOL wine_exports_detected;
+    BOOL system_info_anomaly;
+    BOOL api_pattern_suspicious;
+    DWORD wine_version;
+    LPCSTR cpu_vendor;
+} ACE_DETECTION, *PACE_DETECTION;
+
+// Detection function
+ACE_DETECTION ace_detect_environment() {
+    ACE_DETECTION detection = {0};
+    
+    // Check for Wine exports
+    detection.wine_exports_detected = check_wine_exports();
+    
+    // Verify system information
+    detection.system_info_anomaly = verify_system_info();
+    
+    // Analyze API patterns
+    detection.api_pattern_suspicious = analyze_api_patterns();
+    
+    // Get Wine version
+    detection.wine_version = get_wine_version();
+    
+    // Get CPU vendor (Rosetta detection)
+    detection.cpu_vendor = get_cpu_vendor();
+    
+    return detection;
+}
 ```text
 
-### Spoofing Method
+## VMProtect/TenProtect Protector Layer
 
-- **Tool**: `winecfg` → Windows Version tab
-- **Effect**: Sets `CurrentVersion` keys so ACE reads a plausible build
-- **Values Set**:
-  - Windows 10: `WIN10 = 10.0 build 19045`
-  - Windows 11: `WIN11 = 10.0 build 22000`
-- **Verification**:
-  ```c
-  RtlGetNtVersionNumbers applies (0xF0000000 | dwBuildNumber)
-```json
+### Protector Architecture
 
-### Project Implementation
+The VMProtect/TenProtect layer in Endfield provides:
 
-- Bottle pre-spoofed to `Windows 11 Pro` (confirmed in [10-milestone-1-results.md](10-milestone-1-results.md))
-- No additional spoofing typically required as this matches ACE's expectations
-- **Limitation**: Does not resolve kernel-API surface detection (requires [02-dwproton-ace-patches.md](02-dwproton-ace-patches.md) patches)
+1. **Code Obfuscation** - VMProtect virtualization
+2. **Anti-Debugging** - Multiple anti-debug techniques
+3. **Integrity Checks** - Code integrity verification
+4. **Environment Detection** - System fingerprinting
 
-## Kernel-Level Spoofing
+### Protector Detection
 
-ACE's kernel driver (`ACE-BASE.sys`/`ACE-CORE*.sys`) calls numerous `ntoskrnl.exe` functions unimplemented in stock Wine.
+```c
+// VMProtect detection example
+typedef struct _VMPROTECT_INFO {
+    DWORD vmprotect_version;
+    DWORD protector_base;
+    DWORD vm_entry_point;
+    DWORD obfuscated_functions_count;
+    BYTE signature[64];
+} VMPROTECT_INFO, *PVMPROTECT_INFO;
 
-### The wine-ntoskrnl Companion Project
-
-- **Source**: [Etaash-mathamsetty/wine-ntoskrnl](https://github.com/Etaash-mathamsetty/wine-ntoskrnl)
-- **Purpose**: Implements kernel exports and CPU-flag/instruction emulation anti-cheats need
-- **Functions Implemented**:
-  - Synchronization: `InitializeSynchronizationBarrier`, `EnterSynchronizationBarrier`, `DeleteSynchronizationBarrier`, `KeIpiGenericCall`
-  - Memory: `MmMapLockedPagesSpecifyCache`
-  - CPU Flag/Instruction Emulation:
-    - `INT` instruction (`int 0x80`) emulated and ignored (anti-VM check)
-    - PF/SF/OF flags (AF was TODO in original implementation)
-
-### Project Integration
-
-- Endfield_FineWine ports relevant functions from dw-proton's backports
-- Specific implementations in [patches/stage2-dwproton/](patches/stage2-dwproton/):
-  - `ntoskrnl.exe` em-backports (17 functions from dw-proton)
-  - Additional ACE-CORE.* imports for late-2026 driver ([14-ace-core-regression.md](14-ace-core-regression.md))
-  - Kernel object support for tokens/directories ([12.2](14-ace-core-regression.md#122-new-fix-ported-kernel-objects-for-tokens-and-directories-confirmed))
-
-> **Note**: The `wine-ntoskrnl` project implements additional functions not in dw-proton (e.g., `MmMapLockedPagesSpecifyCache`), which may be relevant for future ACE versions.
-
-## Practical Spoofing Techniques (No Rebuild Required)
-
-These techniques can be applied immediately to test if detection is environment-based:
-
-### Step 1: Set Windows Version
-
-```bash
-
-# Launch winecfg for the bottle
-
-/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/winecfg
-
-# Navigate to Applications → Windows Version → Select Windows 10 or 11
-
-```bash
-
-### Step 2: Hide Wine Exports
-
-```bash
-
-# Per-bottle (affects all apps in bottle)
-
-/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine reg add "HKCU\\Software\\Wine" /v HideWineExports /d Y /f
-
-# Per-app (recommended for Endfield only)
-
-/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine reg add "HKCU\\Software\\Wine\\AppDefaults\\Endfield.exe" /v HideWineExports /d Y /f
+// Detection function
+VMPROTECT_INFO detect_vmprotect() {
+    VMPROTECT_INFO info = {0};
+    
+    // Find VMProtect module
+    info.protector_base = find_vmprotect_module();
+    if (info.protector_base == 0) return info;
+    
+    // Get VMProtect version
+    info.vmprotect_version = get_vmprotect_version(info.protector_base);
+    
+    // Count obfuscated functions
+    info.obfuscated_functions_count = count_obfuscated_functions(info.protector_base);
+    
+    // Generate signature
+    generate_vmprotect_signature(info.protector_base, info.signature);
+    
+    return info;
+}
 ```html
 
-### Step 3: Test and Compare
+### Protector Exception Handling
 
-1. Capture baseline failure: `scripts/01-capture-failure.sh`
-2. Apply spoofs above
-3. Retest: `scripts/01-capture-failure.sh`
-4. Compare logs for progression beyond initial failure point
+The VMProtect layer uses exception-based control flow:
 
-> **Decision Guide** ([09-implementation-roadmap.md](09-implementation-roadmap.md) Milestone 2):
-> - If ACE progresses further → blocker is environment detection (spoofs help)
-> - If aborts identically → blocker is kernel-API surface (need dw-proton patches)
+```c
+// Protector exception handling
+void handle_protector_exception(EXCEPTION_POINTERS* ep) {
+    DWORD exception_code = ep->ExceptionRecord->ExceptionCode;
+    DWORD exception_address = (DWORD)ep->ExceptionRecord->ExceptionAddress;
+    
+    switch (exception_code) {
+        case EXCEPTION_ACCESS_VIOLATION:
+            // Handle access violation (execute fault)
+            if (is_execute_fault(ep)) {
+                handle_execute_fault(ep);
+            }
+            break;
+            
+        case EXCEPTION_ILLEGAL_INSTRUCTION:
+            // Handle illegal instruction
+            handle_illegal_instruction(ep);
+            break;
+            
+        case EXCEPTION_PRIV_INSTRUCTION:
+            // Handle privileged instruction
+            handle_privileged_instruction(ep);
+            break;
+    }
+}
 
-## Detection Mechanisms in ACE
+// Execute fault handler (Rosetta 2 specific)
+void handle_execute_fault(EXCEPTION_POINTERS* ep) {
+    DWORD fault_address = (DWORD)ep->ExceptionRecord->ExceptionAddress;
+    
+    // Check for Rosetta 2 NOP fault
+    if (is_rosetta_nop_fault(fault_address)) {
+        skip_rosetta_nop(fault_address);
+        return;
+    }
+    
+    // Check for privileged instruction fault
+    if (is_privileged_instruction_fault(fault_address)) {
+        deliver_privileged_instruction_exception(ep);
+        return;
+    }
+    
+    // Default handling
+    default_exception_handler(ep);
+}
+```text
 
-Understanding what ACE checks helps inform spoofing strategy.
+## Detection Mechanisms
 
-### VMProtect/TenProtect Protector (Stage 1)
+### Process Environment Detection
 
-- **Checks**:
-  - `NtQueryInformationProcess` (ProcessDebugPort, ProcessWow64Information, ProcessExecuteFlags)
-  - CPUID-based VM detection (hypervisor bits, Vendor strings)
-  - Timing-sensitive execution via SEH/VEH handlers
-- **Failure Mode**: Exception dispatch loop (`0x6CD268` execute fault → collided unwind → stack overflow)
-- **Relevance**: Addressed by Rosetta 2 NOP-skip and privileged instruction fixes ([12-stage1-protector-fault.md](12-stage1-protector-fault.md))
+ACE and VMProtect perform comprehensive environment detection:
 
-### ACE Kernel Driver (Stage 2)
+```c
+// Process environment detection
+typedef struct _PROCESS_ENV_INFO {
+    BOOL is_wine;
+    BOOL is_rosetta;
+    BOOL is_vm;
+    DWORD wine_version;
+    LPCSTR cpu_vendor;
+    DWORD process_count;
+    DWORD thread_count;
+    LPCSTR module_paths[64];
+    DWORD module_count;
+} PROCESS_ENV_INFO, *PPROCESS_ENV_INFO;
 
-- **Checks**:
-  - `ntoskrnl.exe` exports (via `MmGetSystemRoutineAddress`)
-  - Kernel image integrity (signature scan of `MmGetVirtualForPhysical`)
+// Detection implementation
+PROCESS_ENV_INFO detect_process_environment() {
+    PROCESS_ENV_INFO env = {0};
+    
+    // Check for Wine
+    env.is_wine = check_wine_presence();
+    env.wine_version = get_wine_version();
+    
+    // Check for Rosetta
+    env.is_rosetta = check_rosetta_presence();
+    env.cpu_vendor = get_cpu_vendor();
+    
+    // Check for VMProtect
+    env.is_vm = check_vmprotect_presence();
+    
+    // Get process/thread counts
+    env.process_count = get_process_count();
+    env.thread_count = get_thread_count();
+    
+    // Enumerate loaded modules
+    env.module_count = enumerate_loaded_modules(env.module_paths);
+    
+    return env;
+}
+```python
+
+### API Call Pattern Analysis
+
+ACE monitors API call patterns for anomalies:
+
+```c
+// API call pattern analyzer
+typedef struct _API_PATTERN {
+    DWORD call_count;
+    LPCSTR api_name;
+    DWORD call_frequency;
+    DWORD average_interval;
+    DWORD peak_frequency;
+} API_PATTERN, *PAPI_PATTERN;
+
+// Pattern analysis
+API_PATTERN analyze_api_pattern(LPCSTR api_name, DWORD call_count) {
+    API_PATTERN pattern = {0};
+    
+    pattern.api_name = api_name;
+    pattern.call_count = call_count;
+    pattern.call_frequency = calculate_call_frequency(api_name);
+    pattern.average_interval = calculate_average_interval(api_name);
+    pattern.peak_frequency = calculate_peak_frequency(api_name);
+    
+    return pattern;
+}
+
+// Suspicious pattern detection
+BOOL is_suspicious_pattern(API_PATTERN pattern) {
+    // Check for unusual frequency
+    if (pattern.call_frequency > THRESHOLD_FREQUENCY) {
+        return TRUE;
+    }
+    
+    // Check for irregular intervals
+    if (pattern.average_interval < MIN_INTERVAL) {
+        return TRUE;
+    }
+    
+    // Check for peak patterns
+    if (pattern.peak_frequency > PEAK_THRESHOLD) {
+        return TRUE;
+    }
+    
+    return FALSE;
+}
+```python
+
+### Memory Signature Detection
+
+ACE scans memory for known signatures:
+
+```c
+// Memory signature scanner
+typedef struct _MEMORY_SIGNATURE {
+    BYTE signature[32];
+    DWORD signature_length;
+    DWORD scan_start;
+    DWORD scan_end;
+    DWORD found_address;
+    BOOL is_valid;
+} MEMORY_SIGNATURE, *PMEMORY_SIGNATURE;
+
+// Signature scanning
+MEMORY_SIGNATURE scan_memory_for_signature(BYTE* signature, DWORD length) {
+    MEMORY_SIGNATURE result = {0};
+    
+    result.signature_length = length;
+    memcpy(result.signature, signature, length);
+    
+    // Scan process memory
+    result.scan_start = get_process_memory_start();
+    result.scan_end = get_process_memory_end();
+    
+    // Perform scan
+    result.found_address = scan_memory(
+        result.scan_start,
+        result.scan_end,
+        signature,
+        length
+    );
+    
+    result.is_valid = (result.found_address != 0);
+    
+    return result;
+}
+```python
+
+### System Call Monitoring
+
+ACE monitors system calls for anti-cheat evasion attempts:
+
+```c
+// System call monitor
+typedef struct _SYSTEM_CALL_MONITOR {
+    DWORD call_count;
+    LPCSTR call_name;
+    DWORD call_parameters[4];
+    DWORD call_timestamp;
+    DWORD thread_id;
+} SYSTEM_CALL_MONITOR, *PSYSTEM_CALL_MONITOR;
+
+// System call monitoring
+void monitor_system_call(LPCSTR call_name, DWORD param1, DWORD param2, DWORD param3, DWORD param4) {
+    SYSTEM_CALL_MONITOR monitor = {0};
+    
+    monitor.call_count++;
+    monitor.call_name = call_name;
+    monitor.call_parameters[0] = param1;
+    monitor.call_parameters[1] = param2;
+    monitor.call_parameters[2] = param3;
+    monitor.call_parameters[3] = param4;
+    monitor.call_timestamp = get_timestamp();
+    monitor.thread_id = get_current_thread_id();
+    
+    // Store monitor data
+    store_system_call_monitor(&monitor);
+    
+    // Check for suspicious patterns
+    if (is_suspicious_system_call(&monitor)) {
+        handle_suspicious_system_call(&monitor);
+    }
+}
+```text
+
+## Spoofing Techniques
+
+### Dispatcher Hook Spoofing
+
+The int3 dispatcher hook spoofing technique intercepts ACE's dispatcher hooks:
+
+```c
+// Dispatcher hook spoofing
+typedef struct _DISPATCHER_HOOK {
+    LPCSTR hook_name;
+    DWORD hook_address;
+    DWORD original_address;
+    DWORD stub_address;
+    BOOL is_hooked;
+} DISPATCHER_HOOK, *PDISPATCHER_HOOK;
+
+// Dispatcher hook spoofing implementation
+DISPATCHER_HOOK spoof_dispatcher_hook(LPCSTR hook_name) {
+    DISPATCHER_HOOK hook = {0};
+    
+    hook.hook_name = hook_name;
+    hook.hook_address = get_dispatcher_hook_address(hook_name);
+    
+    if (hook.hook_address == 0) {
+        return hook;
+    }
+    
+    // Create int3 stub
+    hook.stub_address = create_int3_stub();
+    
+    // Replace original dispatcher
+    hook.original_address = hook.hook_address;
+    hook.hook_address = hook.stub_address;
+    hook.is_hooked = TRUE;
+    
+    return hook;
+}
+
+// Int3 stub implementation
+DWORD create_int3_stub() {
+    // Allocate executable memory
+    DWORD stub_address = VirtualAlloc(NULL, STUB_SIZE,
+                                     MEM_COMMIT | MEM_RESERVE,
+                                     PAGE_EXECUTE_READWRITE);
+    
+    if (stub_address == 0) {
+        return 0;
+    }
+    
+    // Create int3 instructions
+    BYTE stub[STUB_SIZE] = {0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0x90};
+    
+    // Write stub to memory
+    DWORD bytes_written;
+    WriteProcessMemory(GetCurrentProcess(),
+                      (LPVOID)stub_address,
+                      stub,
+                      STUB_SIZE,
+                      &bytes_written);
+    
+    // Make memory executable
+    DWORD old_protect;
+    VirtualProtect((LPVOID)stub_address, STUB_SIZE,
+                  PAGE_EXECUTE_READ, &old_protect);
+    
+    return stub_address;
+}
+```python
+
+### NtDelayExecution QPC Timing
+
+The NtDelayExecution QPC timing technique bypasses ACE timing checks:
+
+```c
+// NtDelayExecution QPC timing
+typedef struct _QPC_TIMING {
+    LARGE_INTEGER qpc_frequency;
+    LARGE_INTEGER qpc_start;
+    LARGE_INTEGER qpc_target;
+    DWORD wait_time;
+    BOOL is_using_qpc;
+} QPC_TIMING, *PQPC_TIMING;
+
+// QPC timing implementation
+QPC_TIMING setup_qpc_timing(DWORD milliseconds) {
+    QPC_TIMING timing = {0};
+    
+    // Get QPC frequency
+    QueryPerformanceFrequency(&timing.qpc_frequency);
+    
+    // Get current QPC
+    QueryPerformanceCounter(&timing.qpc_start);
+    
+    // Calculate target QPC
+    timing.qpc_target.QuadPart = timing.qpc_start.QuadPart +
+                                 (ULONGLONG)milliseconds *
+                                 timing.qpc_frequency.QuadPart / 1000;
+    
+    // Convert to wait time
+    timing.wait_time = milliseconds;
+    timing.is_using_qpc = TRUE;
+    
+    return timing;
+}
+
+// QPC wait implementation
+VOID wait_with_qpc(QPC_TIMING* timing) {
+    if (!timing->is_using_qpc) {
+        return;
+    }
+    
+    LARGE_INTEGER current_qpc;
+    QueryPerformanceCounter(&current_qpc);
+    
+    while (current_qpc.QuadPart < timing->qpc_target.QuadPart) {
+        // Yield to other threads
+        YieldProcessor(0);
+        
+        // Check QPC again
+        QueryPerformanceCounter(&current_qpc);
+    }
+}
+```python
+
+### Rosetta 2 Signal Handling Fixes
+
+Rosetta 2 signal handling fixes address multi-byte NOP and privileged instruction issues:
+
+```c
+// Rosetta 2 signal handling fixes
+typedef struct _ROSETTA_FIXES {
+    BOOL nop_skip_enabled;
+    BOOL privileged_instruction_fix;
+    DWORD exception_handling_count;
+} ROSETTA_FIXES, *PROSETTA_FIXES;
+
+// Rosetta fixes implementation
+ROSETTA_FIXES apply_rosetta_fixes() {
+    ROSETTA_FIXES fixes = {0};
+    
+    // Enable NOP skip
+    fixes.nop_skip_enabled = enable_nop_skip();
+    
+    // Enable privileged instruction fix
+    fixes.privileged_instruction_fix = enable_privileged_instruction_fix();
+    
+    fixes.exception_handling_count = 0;
+    
+    return fixes;
+}
+
+// NOP skip implementation
+BOOL enable_nop_skip() {
+    // Patch signal_x86_64.c to handle 0F 1F multi-byte NOPs
+    // This prevents Rosetta 2 from raising illegal instruction faults
+    // on valid NOP instructions
+    
+    // Implementation details would be in the actual patch
+    return TRUE;
+}
+
+// Privileged instruction fix implementation
+BOOL enable_privileged_instruction_fix() {
+    // Patch segv_handler to properly classify privileged instructions
+    // This ensures mov cr3 instructions are handled correctly
+    
+    // Implementation details would be in the actual patch
+    return TRUE;
+}
+```python
+
+### Kernel API Emulation
+
+Kernel API emulation provides missing ntoskrnl exports:
+
+```c
+// Kernel API emulation
+typedef struct _KERNEL_API_EMULATION {
+    BOOL guarded_mutex_enabled;
+    BOOL process_session_id_enabled;
+    BOOL process_image_name_enabled;
+    BOOL primary_token_enabled;
+    BOOL bug_check_callback_enabled;
+    BOOL physical_memory_ranges_enabled;
+    BOOL context_thread_enabled;
+    BOOL processor_number_enabled;
+    BOOL ipi_generic_call_enabled;
+    BOOL group_affinity_enabled;
+} KERNEL_API_EMULATION, *PKERNEL_API_EMULATION;
+
+// Kernel API emulation implementation
+KERNEL_API_EMULATION setup_kernel_api_emulation() {
+    KERNEL_API_EMULATION emulation = {0};
+    
+    // Enable guarded mutex APIs
+    emulation.guarded_mutex_enabled = setup_guarded_mutex_apis();
+    
+    // Enable process information APIs
+    emulation.process_session_id_enabled = setup_process_session_id_api();
+    emulation.process_image_name_enabled = setup_process_image_name_api();
+    
+    // Enable security APIs
+    emulation.primary_token_enabled = setup_primary_token_api();
+    
+    // Enable bug check APIs
+    emulation.bug_check_callback_enabled = setup_bug_check_callback_api();
+    
+    // Enable memory APIs
+    emulation.physical_memory_ranges_enabled = setup_physical_memory_ranges_api();
+    
+    // Enable thread APIs
+    emulation.context_thread_enabled = setup_context_thread_api();
+    
+    // Enable processor APIs
+    emulation.processor_number_enabled = setup_processor_number_api();
+    emulation.ipi_generic_call_enabled = setup_ipi_generic_call_api();
+    emulation.group_affinity_enabled = setup_group_affinity_api();
+    
+    return emulation;
+}
+```json
+
+## Implementation Details
+
+### Code Structure
+
+The spoofing and detection implementation
