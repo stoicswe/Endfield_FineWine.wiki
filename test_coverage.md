@@ -1,364 +1,230 @@
-# Endfield_FineWine — Development Documentation
+# Endfield_FineWine Development Documentation
 
-## Table of Contents
+**Arknights: Endfield on Apple Silicon macOS via patched CrossOver Wine**
 
-- [Project Overview](#project-overview)
-- [Development Environment](#development-environment)
-- [Building and Installation](#building-and-installation)
-- [Architecture and Technical Details](#architecture-and-technical-details)
-- [Testing Procedures](#testing-procedures)
-- [CI/CD Pipeline](#cicd-pipeline)
-- [Contributing Guidelines](#contributing-guidelines)
-- [Debugging and Troubleshooting](#debugging-and-troubleshooting)
-- [Build and Release Processes](#build-and-release-processes)
-- [Code Review Procedures](#code-review-procedures)
-- [Development Tools and Links](#development-tools-and-links)
+This document is the comprehensive developer reference for the Endfield_FineWine project. It covers environment setup, project architecture, build and release processes, testing, CI/CD, coding standards, code review, debugging, and contribution guidelines.
 
 ---
 
-## Project Overview
+## 1. Project Overview
 
-**Endfield_FineWine** is a compatibility project that enables running Arknights: Endfield on Apple Silicon macOS through a custom-patched CrossOver Wine. The project provides patches, scripts, and documentation to bring the game to near-native macOS gaming experience.
+### 1.1 Purpose
 
-### Key Features
+Endfield_FineWine provides compatibility patches and deployment tooling to run **Arknights: Endfield** on Apple Silicon Macs through a custom-patched CrossOver Wine build. The project addresses three independent blocking layers:
 
-- Patched Wine with Rosetta 2 bug fixes for VMProtect/TenProtect protection
-- ACE Anti-Cheat Expert support via dw-proton patches
-- Graphics translation via D3DMetal/DXMT/DXVK
-- Performance optimized for Apple Silicon (M-series chips)
-- Near-native FPS performance (up to 120 FPS on M4 Pro)
+1. **VMProtect / TenProtect protector layer** (`EndfieldBase.dll`)
+2. **ACE (Anti-Cheat Expert) Anti-Cheat** (`ACE-Base64.dll`, `ACE-Service64.exe`, kernel driver `ACE-BASE.sys`)
+3. **Graphics translation pipeline** (Unity IL2CPP rendering via D3DMetal / DirectX 11)
 
-### Supported Configurations
+### 1.2 What This Is
 
-- **Minimum**: M1/M2/M3/M4 with 16 GB RAM
-- **Recommended**: M4 Pro/Max with 24 GB+ RAM
-- **Not Supported**: MacBook Air (no active cooling)
+- A set of **patches** to CrossOver's (LGPL) Wine
+- **Scripts** and **documentation** to build and deploy them
+- Compatibility work in the same category as Valve's Proton on Linux
 
-### Hardware Requirements
+### 1.3 What This Is NOT
 
-- Apple Silicon Mac (M-series chips)
-- macOS 15 (Sequoia) or newer
-- Rosetta 2 enabled
+- Does **not** contain or redistribute CrossOver, Wine, Apple's Game Porting Toolkit, or the game
+- Does **not** bypass anti-cheat; it adjusts the CrossOver environment to allow Endfield's anti-cheat services to run uninterrupted
+- Does **not** provide in-game advantage, modified game logic, or DRM circumvention
 
-### License
+### 1.4 Scope & Ethics
 
-- **Scripts and documentation**: MIT
-- **Patches**: LGPL-2.1-or-later (Wine modifications)
-- **Third-party**: MoltenVK (Apache-2.0), dw-proton patches (various)
+> ⚠️ These patches for CrossOver are provided as-is. You take on the risks associated with using this tool. Running the game in an unsupported configuration may violate its Terms of Service. Not affiliated with Gryphline/Hypergryph, Tencent, CodeWeavers, or Apple.
+
+### 1.5 License Summary
+
+| Component | License | Notes |
+|-----------|---------|-------|
+| Scripts (`scripts/`) and documentation (`docs/`, README) | MIT | |
+| Patches (`patches/`) | LGPL-2.1-or-later | Modifications to Wine; cannot be relicensed as MIT |
+| `stage2-dwproton/` patches | Upstream authors' rights | Originate from dw-proton (Dawn Winery) |
+| Built artifacts (Patcher.app) | LGPL-2.1-or-later + Apache-2.0 | Bundles patched Wine modules and MoltenVK |
 
 ---
 
-## Development Environment
+## 2. Development Environment Setup
 
-### Prerequisites
+### 2.1 Hardware Requirements
 
-| Component | Requirement |
-|-----------|-------------|
-| **Mac** | Apple Silicon (M-series); Intel not supported |
-| **macOS** | 15 (Sequoia) or newer — tested on 27.0 / 26.5 |
-| **Rosetta 2** | Required: `softwareupdate --install-rosetta --agree-to-license` |
-| **CrossOver** | **26.3**, licensed, from CodeWeavers |
-| **Xcode CLT** | `xcode-select --install` |
-| **Homebrew** | [brew.sh](https://brew.sh) (Apple Silicon, `/opt/homebrew`) |
-| **Disk space** | ~5 GB for build tree |
+| Requirement | Specification |
+|-------------|---------------|
+| **Mac** | Apple Silicon (M-series) — **Intel is not supported** |
+| **Recommended** | Actively cooled Mac (MacBook Pro, Mac Studio, Mac mini) |
+| **Not supported** | MacBook Air (no active cooling; will thermal-throttle under sustained Rosetta 2 load) |
+| **Memory** | 16 GB minimum; 24 GB+ recommended for Max settings |
 
-### Required Homebrew Packages
+### 2.2 Software Prerequisites
 
-```bash
+| Tool | Version | Purpose |
+|------|---------|---------|
+| macOS | 15 (Sequoia) or newer | Tested on 26.5 / 27.0 |
+| Rosetta 2 | Required | `softwareupdate --install-rosetta --agree-to-license` |
+| CrossOver | **26.3** (licensed) | From [codeweavers.com](https://www.codeweavers.com/crossover) |
+| Xcode Command Line Tools | Latest | `xcode-select --install` |
+| Homebrew | Latest | [brew.sh](https://brew.sh) |
+| Git | Latest | Version control |
 
-# Toolchain
-
-brew install bison gcenx/wine/cx-llvm flex mingw-w64 pkg-config
-
-# Runtime libraries
-
-brew install freetype gnutls molten-vk sdl2
-
-# Additional dependencies
-
-brew install gphoto2 gst-plugins-base krb5 sane-backends
-```bash
-
-### Build Environment Setup
+### 2.3 Installing Prerequisites
 
 ```bash
 
-# Install Rosetta 2 if not already present
+# 1. Install Xcode Command Line Tools
+
+xcode-select --install
+
+# 2. Install Homebrew (Apple Silicon)
+
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+
+# 3. Install Rosetta 2
 
 softwareupdate --install-rosetta --agree-to-license
 
-# Verify Apple Silicon detection
+# 4. Install build dependencies via Homebrew
 
-sysctl -n machdep.cpu.brand_string
+brew install bison mingw-w64 meson pkg-config
 
-# Install CrossOver 26.3 from CodeWeavers
+# 5. Verify CrossOver 26.3 is installed and licensed
 
-# Download and install licensed copy
+ls /Applications/CrossOver.app
+```bash
 
-# Set up build directory
+### 2.4 Cloning the Repository
 
-mkdir -p ~/Endfield_FineWine/build
-cd ~/Endfield_FineWine/build
-
-# Clone the repository
-
+```bash
 git clone <your-fork-url> Endfield_FineWine
 cd Endfield_FineWine
-```html
+```bash
 
-### Directory Structure
+### 2.5 Environment Verification
 
+```bash
+
+# Verify Rosetta 2 is installed
+
+pkgutil --pkg-info=com.apple.pkg.RosettaUpdateAuto
+
+# Verify CrossOver version
+
+defaults read /Applications/CrossOver.app/Contents/Info CFBundleShortVersionString
+
+# Verify Wine architecture (should be x86_64 under Rosetta 2)
+
+file /Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wineserver
 ```text
+
+---
+
+## 3. Project Structure & Architecture
+
+### 3.1 Directory Layout
+
+```yaml
 Endfield_FineWine/
-├── docs/                    # Documentation files
-├── patches/                 # Wine patches (LGPL)
-├── scripts/                 # Build/deploy/launch scripts
-├── patcher-app/             # FineWine Patcher.app (SwiftPM)
-├── .github/                 # CI/CD workflows
-├── LICENSE                  # MIT license for scripts/docs
-├── CONTRIBUTING.md          # Contribution guidelines
-├── README.md                # Project overview
-└── tests/                   # Test files
-```text
+├── .github/
+│   ├── scripts/
+│   │   ├── generate-wiki.py
+│   │   └── generate-release-notes.py
+│   └── workflows/
+│       ├── build.yml
+│       ├── nightly.yml
+│       └── update-wiki.yml
+├── docs/
+│   ├── installation.md
+│   ├── troubleshooting.md
+│   ├── performance.md
+│   ├── technical.md
+│   ├── graphics-performance.md
+│   └── project-information/
+│       ├── 00-EXECUTIVE-SUMMARY.md
+│       ├── 01-ace-anticheat-and-endfield.md
+│       ├── 02-dwproton-ace-patches.md
+│       ├── 03-crossover-wine-architecture.md
+│       ├── 04-building-crossover-wine.md
+│       ├── 05-swapping-into-crossover.md
+│       ├── 06-graphics-and-gptk.md
+│       ├── 07-rosetta-and-windows-spoofing.md
+│       ├── 08-risks-unknowns-open-questions.md
+│       ├── 09-implementation-roadmap.md
+│       ├── 10-milestone-1-results.md
+│       ├── 11-linux-vs-macos-comparison.md
+│       ├── 12-stage1-protector-fault.md
+│       ├── 13-working-solution.md
+│       ├── 14-ace-core-regression.md
+│       ├── 14-performance-on-16gb-macs.md
+│       ├── 15-launcher-qtwebengine-crash.md
+│       └── references.md
+├── mod-injection/
+│   ├── README.md
+│   ├── 01-xxmi-efmi-mod-loading.md
+│   ├── 02-wine-dll-loading-and-mod-dlls.md
+│   ├── 03-crossover-backend-landscape.md
+│   ├── 04-dwproton-and-related-patches.md
+│   ├── 05-known-issues-and-references.md
+│   ├── 06-experiment-plan.md
+│   ├── 07-load-ordering-and-chaining.md
+│   └── 08-patcher-integration-plan.md
+├── patches/
+│   ├── README.md
+│   ├── stage1-macos/
+│   ├── stage2-dwproton/
+│   │   └── ace-core/
+│   └── moltenvk/
+├── patcher-app/
+│   ├── README.md
+│   └── Sources/
+├── scripts/
+│   ├── build-wine.sh
+│   ├── swap-into-crossover.sh
+│   ├── create-bottle.sh
+│   ├── launch-endfield.sh
+│   ├── make-launcher-app.sh
+│   ├── 01-capture-failure.sh
+│   └── README.md
+├── tests/
+│   └── test-msync-waitall.py
+├── LICENSE
+├── README.md
+└── CONTRIBUTING.md
+```python
 
----
+### 3.2 Code Structure (Python)
 
-## Building and Installation
+| File | Purpose |
+|------|---------|
+| `.github/scripts/generate-wiki.py` | Generates wiki documentation from markdown source |
+| `.github/scripts/generate-release-notes.py` | Generates release notes for GitHub releases |
+| `tests/test-msync-waitall.py` | Tests MSync wait-all behavior |
 
-### Build Workflow
+### 3.3 Technical Architecture
 
-#### One-Shot Build
-
-```bash
-./scripts/build-wine.sh all
-```bash
-This performs: deps → fetch → patch → configure → build
-
-#### Step-by-Step Build
-
-```bash
-
-# 1. Install dependencies
-
-./scripts/build-wine.sh deps
-
-# 2. Fetch CrossOver 26.3 Wine source
-
-./scripts/build-wine.sh fetch
-
-# 3. Apply patches (24 verified patches)
-
-./scripts/build-wine.sh apply
-
-# 4. Configure build (64-bit only under Rosetta)
-
-./scripts/build-wine.sh configure
-
-# 5. Build Wine
-
-./scripts/build-wine.sh build
-```bash
-
-#### Manual Build Steps
-
-```bash
-
-# Verify bison version (must be ≥ 3.0)
-
-which bison  # Must NOT be /usr/bin/bison
-
-# Install missing dependencies
-
-brew install mingw-w64 meson
-
-# Set up environment
-
-export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-export CC="$(brew --prefix cx-llvm)/bin/clang"
-export CXX="${CC}++"
-export BISON="$(brew --prefix bison)/bin/bison"
-export MACOSX_DEPLOYMENT_TARGET=10.14
-```bash
-
-### Deploy into CrossOver
-
-#### Scripted Deployment (Recommended)
-
-```bash
-./scripts/swap-into-crossover.sh
-```bash
-This copies CrossOver, swaps patched modules, re-signs the bundle, and creates launcher alias.
-
-#### Manual Deployment
-
-```bash
-
-# Copy CrossOver (must be 26.3)
-
-APP="/Applications/CrossOver_Endfield_Patch.app"
-ditto --noextattr --noqtn /Applications/CrossOver.app "$APP"
-
-CXR="$APP/Contents/SharedSupport/CrossOver"
-B="$PWD/build/wine-build64"
-
-# Swap 3 patched modules
-
-for f in x86_64-unix/ntdll.so x86_64-windows/kernel32.dll x86_64-windows/ntoskrnl.exe; do
-  mv "$CXR/lib/wine/$f" "$CXR/lib/wine/$f.cxorig"
-done
-
-cp "$B/dlls/ntdll/ntdll.so" "$CXR/lib/wine/x86_64-unix/ntdll.so"
-cp "$B/dlls/kernel32/x86_64-windows/kernel32.dll" "$CXR/lib/wine/x86_64-windows/kernel32.dll"
-cp "$B/dlls/ntoskrnl.exe/x86_64-windows/ntoskrnl.exe" "$CXR/lib/wine/x86_64-windows/ntoskrnl.exe"
-
-# Add rpath for D3DMetal
-
-install_name_tool -add_rpath "@loader_path/../../../lib64" "$CXR/lib/wine/x86_64-unix/ntdll.so"
-
-# Re-sign and verify
-
-codesign --force --sign - "$CXR/lib/wine/x86_64-unix/ntdll.so"
-xattr -drs com.apple.quarantine "$APP"
-codesign --force --sign - --preserve-metadata=entitlements "$APP"
-codesign --verify --deep --strict "$APP"
-```bash
-
-### Create Bottle and Install Game
-
-```bash
-
-# Create bottle with D3DMetal backend
-
-./scripts/create-bottle.sh
-
-# Install Gryphline launcher via CrossOver GUI
-
-# Or via command line:
-
-/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine --bottle "Arknights Endfield" --wait-children ~/Downloads/GRYPHLINK_<version>.exe
-```bash
-
-### Run the Game
-
-#### Using Launcher App
-
-Double-click `Arknights Endfield.app` next to the patched CrossOver application.
-
-#### Direct Launch
-
-```bash
-./scripts/launch-endfield.sh
-
-# Or manually:
-
-CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
-"$CXR/bin/wine" --bottle "Arknights Endfield" \
-  --cx-app "C:/Program Files/GRYPHLINK/games/Arknights Endfield/Endfield.exe" -force-d3d11
-```bash
-
----
-
-## Architecture and Technical Details
-
-### Technical Overview
-
-The project solves three independent compatibility layers:
-
-1. **VMProtect/TenProtect ("tpshell") protector** (`EndfieldBase.dll`)
-2. **ACE Anti-Cheat** (`ACE-Base64.dll`, `ACE-Service64.exe`, kernel driver `ACE-BASE.sys`)
-3. **Graphics translation pipeline** (Unity IL2CPP rendering via D3DMetal/DXMT)
-
-### Rosetta 2 Bug Fixes (Critical)
+#### 3.3.1 Rosetta 2 Bug Fixes
 
 Two novel fixes in `dlls/ntdll/unix/signal_x86_64.c`:
 
-#### Fix 1: Multi-byte NOP (`0F 1F`) Handling
+1. **Multi-byte NOP (`0F 1F`) skip:** VMProtect emits `0F 1F` NOPs pervasively. Rosetta 2 erroneously raises illegal-instruction faults on them. The fix decodes the instruction length and advances `RIP` past the NOP.
 
-- **Problem**: VMProtect emits `0F 1F` NOPs; Rosetta raises illegal-instruction faults
-- **Fix**: Decode NOP length and advance RIP past the instruction
-- **Result**: VMProtect executes without crashing
+2. **Privileged instruction classification:** ACE's driver reads `CR3` (`mov rbx, cr3`) as an anti-VM probe. Rosetta 2 generates an invalid-opcode fault instead of `#GP`. The fix inspects the faulting opcode with `is_privileged_instr()` and delivers `EXCEPTION_PRIV_INSTRUCTION` matching Linux behavior.
 
-#### Fix 2: Privileged Instruction Classification
+#### 3.3.2 Anti-Cheat Port (dw-proton)
 
-- **Problem**: ACE reads `mov rbx, cr3` as anti-VM probe; Rosetta mis-classifies as illegal opcode
-- **Fix**: Check `is_privileged_instr()` and deliver `EXCEPTION_PRIV_INSTRUCTION`
-- **Result**: ACE's anti-VM check passes
+Ported from Linux dw-proton (Dawn Winery):
 
-### Anti-Cheat Port (from dw-proton)
+- **17 `ntoskrnl.exe` kernel backports:** Guarded mutex primitives, process/session metadata, token & security, bug check callbacks, memory & thread tracking
+- **`KiUser*Dispatcher` int3 spoof (`kernel32.dll`):** Satisfies tpshell hooks without exposing real dispatcher addresses
+- **`NtDelayExecution` via QPC timing (`ntdll.so`):** High-resolution QueryPerformanceCounter spin loops for timing-sensitive ACE checks
 
-17 `ntoskrnl.exe` kernel backports including:
-- `KeAcquireGuardedMutex`, `KeReleaseGuardedMutex`
-- `PsGetProcessSessionId`, `PsGetProcessImageFileName`
-- `PsReferencePrimaryToken`, `MmGetVirtualForPhysical`
-- `KiUser*Dispatcher` int3 spoof (`kernel32.dll`)
-- `NtDelayExecution` via QPC timing
+#### 3.3.3 Surgical Module Swap
 
-### Graphics Translation Pipeline
-
-| Backend | Flag | Performance | Notes |
-|---------|------|-------------|-------|
-| **DXMT** | `-force-d3d11` | ⭐ Best | Recommended; 120 FPS on M4 Pro |
-| **D3DMetal** | `-force-metal` | 🔶 Slower | Works but lower FPS |
-| **DXVK** | `-force-d3d11` | 🔴 Slow | Shader compilation stutter |
-| **Vulkan** | `GFXARGS=-force-vulkan` | Experimental | Needs MoltenVK 1.4.2+ |
-
-### Key Architecture Diagrams
-
-```mermaid
-flowchart TD
-    Game["Endfield.exe (Unity IL2CPP, 64-bit)"] --> Armor["Protector Armor (VMProtect / TenProtect)"]
-    Armor -->|0F 1F multi-byte NOPs| RosettaFix1["Rosetta Fix 1: Decode & skip NOP faults"]
-    RosettaFix1 --> ACE["ACE Anti-Cheat (ACE-BASE.sys)"]
-    ACE -->|mov cr3 privileged probe| RosettaFix2["Rosetta Fix 2: Deliver EXCEPTION_PRIV_INSTRUCTION"]
-    Armor -->|KiUser*Dispatcher hooking (tpshell workaround)| Spoof["kernel32.dll int3 dispatcher spoof"]
-    ACE -->|Kernel routines| Ntoskrnl["ntoskrnl.exe 17 backported functions"]
-    ACE -->|Timing checks| QPC["ntdll.so NtDelayExecution relative QPC wait"]
-    Game --> Unity["Unity Engine Renderer"]
-    Unity -->|"DirectX 11 (-force-d3d11)"| DXMT["DXMT (D3D11 → Metal translation)"]
-    DXMT --> Metal["Apple Silicon GPU (Metal 3 / 4)"]
-```javascript
-
-### Module Swap Architecture
-
-Only **three core modules** are swapped into CrossOver; all other libraries remain stock CodeWeavers binaries:
+Only **three core modules** are swapped into CrossOver:
 
 | Module | Location | Responsibility |
 |--------|----------|----------------|
-| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta signal fixes, NOP skip, QPC timing |
+| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta 2 signal fixes, NOP skip, QPC timing |
 | `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | `KiUser*Dispatcher` int3 spoof |
 | `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | 17 backported NT kernel functions |
 
-### RPATH Fix
+#### 3.3.4 `LC_RPATH` Dependency
 
-Critical: `@loader_path/../../../lib64` rpath must be baked into `ntdll.so` for `cxcompatdb.so` to load D3DMetal correctly.
-
----
-
-## Testing Procedures
-
-### Test Coverage: True
-
-The project includes comprehensive testing across multiple dimensions:
-
-#### Unit Tests
-
-- Script tests in `tests/test-msync-waitall.py`
-- Patcher app tests: `patcher-app/Tests/FineWinePatcherTests/ModChainTests.swift` (9 tests)
-
-#### Integration Tests
-
-- Full build and deploy pipeline verification
-- CrossOver swap and re-sign verification
-- Bottle creation and configuration validation
-
-#### Hardware Testing
-
-- M4 Pro: 120 FPS on Max settings (DXMT + `-force-d3d11`)
-- M3: Verified working
-- Base M4 with 16 GB: Playable at Low-Medium settings
-
-#### Performance Testing
-
-- Frame rate measurements per chip tier
-- Thermal behavior tracking (~90°C under sustained load)
-- Memory pressure analysis (1
+CrossOver's `ntdll.so` loads `cxcompatdb.so`, which depends on `@rpath/libgnutls.30.dylib` in `lib64/`. The build scripts

@@ -1,225 +1,122 @@
-# Requirements — Getting Started
+# Requirements
 
-## Overview
-
-Endfield_FineWine enables **Arknights: Endfield** to run on Apple Silicon Macs through a custom-patched CrossOver Wine environment. This project provides the necessary compatibility edits to bring the game to a near-native macOS gaming experience, based on patches from the `dw-proton` project.
-
-> **⚠️ Important**: These patches are provided as-is. While they allow Endfield's anti-cheat to operate on macOS like it does on Windows, you take on the risks associated with using this tool.
-
-## System Requirements
-
-### Hardware
-
-| Requirement | Details |
-|-------------|---------|
-| **Mac** | Apple Silicon (M-series) - **Intel not supported** |
-| **Memory** | 16 GB+ recommended (24 GB tested optimal) |
-| **Storage** | ~5 GB for build tree + game installation |
-| **Cooling** | Actively cooled Mac required (MacBook Air OFF-LIMITS) |
-
-### Software
-
-| Component | Version | Notes |
-|-----------|---------|-------|
-| **macOS** | 15 (Sequoia) or newer | Tested on 27.0 / 26.5 |
-| **Rosetta 2** | Required | `softwareupdate --install-rosetta --agree-to-license` |
-| **CrossOver** | **26.3** (licensed) | From [codeweavers.com](https://www.codeweavers.com/crossover) |
-| **Xcode CLT** | Installed | `xcode-select --install` |
-| **Homebrew** | Latest | [brew.sh](https://brew.sh) |
-
-## Prerequisites
-
-### Before You Begin
-
-1. **Licensed Game**: A licensed copy of Arknights: Endfield
-2. **CrossOver License**: Valid CrossOver 26.3 license
-3. **Apple Silicon Mac**: With Rosetta 2 installed and working
-4. **Development Tools**: Xcode command line tools and Homebrew
-
-### Quick Checklist
-
-```bash
-
-# Verify Rosetta 2 is installed
-
-softwareupdate --install-rosetta --agree-to-license
-
-# Install Homebrew if not present
-
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-
-# Install Xcode command line tools
-
-xcode-select --install
-```bash
-
-## Installation Requirements
-
-### Required Components
-
-| Component | Purpose | Where to Get |
-|-----------|---------|-------------|
-| **Endfield_FineWine Repository** | Source code and build scripts | GitHub clone |
-| **CrossOver 26.3** | Wine-based compatibility layer | [codeweavers.com](https://www.codeweavers.com/crossover) |
-| **Game Installation** | Arknights: Endfield files | Gryphline launcher within CrossOver bottle |
-| **GPTK4 (Optional)** | Performance upgrade | Apple's Game Porting Toolkit 4 |
-
-### Optional Components
-
-- **GPTK4**: Apple's Game Porting Toolkit 4 for best performance (120 FPS, ~50% less RAM)
-- **Apple Silicon**: M4 Pro/Max/M3 Pro/Max recommended for optimal performance
-
-## Build Requirements
-
-### Build Environment
-
-| Requirement | Details |
-|-------------|---------|
-| **Build Time** | ~10 minutes on 10-core M4, 1.5–2.5 hours cold on 3-vCPU CI runner |
-| **Disk Space** | ~5 GB for build tree |
-| **Architecture** | x86_64 (runs under Rosetta 2) |
-| **Compiler** | Homebrew clang + mingw-w64 |
-
-### Build Commands
-
-```bash
-
-# Clone the repository
-
-git clone <your-fork-url> Endfield_FineWine && cd Endfield_FineWine
-
-# Build the patched Wine (one-shot: deps -> fetch -> patch -> configure -> build)
-
-./scripts/build-wine.sh all
-
-# Or step by step
-
-./scripts/build-wine.sh deps       # Homebrew dependencies
-./scripts/build-wine.sh fetch      # Download CrossOver 26.3 Wine source
-./scripts/build-wine.sh apply      # Apply all patches
-./scripts/build-wine.sh configure  # 64-bit-only, under `arch -x86_64`
-./scripts/build-wine.sh build      # make -j
-```bash
-
-## Dependencies
-
-### Required Homebrew Packages
-
-```bash
-brew install bison mingw-w64 meson pkg-config freetype gnutls molten-vk sdl2
-```bash
-
-### Xcode Command Line Tools
-
-```bash
-xcode-select --install
-```bash
-
-### Environment Variables
-
-```bash
-
-# Set PATH to prioritize Homebrew
-
-export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Library/Apple/usr/bin"
-
-# Set deployment target
-
-export MACOSX_DEPLOYMENT_TARGET=10.14
-
-# Build directories
-
-export BUILDROOT="$PWD/build"
-export INSTALLROOT="$PWD/install"
-```bash
-
-## System Specifications
-
-### Recommended Configuration
-
-| Spec | Recommended | Notes |
-|------|-------------|-------|
-| **CPU** | M4 Pro / M4 Max / M3 Pro / M3 Max | 12-core CPU with P/E cores |
-| **Memory** | 24 GB+ | 16 GB works but memory pressure increases |
-| **macOS** | 27.0 / 26.5 | Latest stable releases |
-| **CrossOver** | 26.3 | Must match build Wine ABI |
-
-### Performance Expectations
-
-- **120 FPS** on Max settings with DXMT + `-force-d3d11`
-- **~8–12 GB RAM** usage with GPTK4
-- **~90 °C thermals** under sustained play
-- **CPU + RAM bound**, not GPU limited
-
-## Additional Notes
-
-### Graphics Backend Selection
-
-- **DXMT** (`CX_GRAPHICS_BACKEND=dxmt`) with `-force-d3d11` recommended
-- **D3DMetal** works but slower than DXMT
-- **Vulkan** experimental, requires newer MoltenVK
-
-### Anti-Cheat Compatibility
-
-- This project **does NOT** bypass anti-cheat
-- Adjusts CrossOver environment to allow Endfield's anti-cheat services to run uninterrupted
-- Compatible with dw-proton's ACE patches
-
-### Legal and Licensing
-
-- **Scripts & Documentation**: MIT License
-- **Patches**: LGPL-2.1-or-later (Wine's license)
-- **CrossOver**: Proprietary, licensed from CodeWeavers
-- **GPTK4**: Evaluation-only software from Apple (download separately)
-
-## Troubleshooting Common Issues
-
-### "CrossOver.app is version X, expected 26.3"
-
-- Ensure you're using CrossOver 26.3 specifically
-- The swapped modules must match the build's Wine 11.0 ABI
-
-### "CrossOver_Endfield_Patch is damaged and can't be opened"
-
-- The patched bundle's signature seal is missing or broken
-- Re-run `./scripts/swap-into-crossover.sh` to re-seal it
-- If editing files manually: `codesign --force --sign - --preserve-metadata=entitlements /Applications/CrossOver_Endfield_Patch.app`
-
-### "ACE 'driver error 13' comes back"
-
-- The patched `ntdll.so`/`ntoskrnl.exe` aren't loading
-- Verify swap paths and that you launched the *patched* app
-
-## Quick Start Summary
-
-```bash
-
-# 1. Clone and build
-
-git clone <your-fork-url> Endfield_FineWine && cd Endfield_FineWine
-./scripts/build-wine.sh all
-
-# 2. Deploy into CrossOver
-
-./scripts/swap-into-crossover.sh
-
-# 3. Create the bottle
-
-./scripts/create-bottle.sh
-
-# 4. Run the game
-
-open /Applications/CrossOver_Endfield_Patch.app
-```sql
-
-## Further Reading
-
-- [Installation Guide](docs/installation.md) - Detailed step-by-step setup
-- [Technical Architecture](docs/technical.md) - Deep dive into how it works
-- [Graphics Performance](docs/graphics-performance.md) - Backend selection and optimization
-- [Troubleshooting](docs/troubleshooting.md) - Common issues and solutions
-- [Performance on 16GB Macs](docs/14-performance-on-16gb-macs.md) - Memory-constrained system guidance
+Before you can run **Arknights: Endfield** on Apple Silicon with Endfield_FineWine, your system must meet the following requirements. This page covers hardware, software, and licensing prerequisites, plus the optional components that improve performance.
 
 ---
 
-**Note**: This project requires a licensed copy of Arknights: Endfield and a licensed CrossOver installation. All compatibility work is for personal use with legally obtained software.
+## Hardware Requirements
+
+| Component | Requirement |
+|---|---|
+| **Mac** | Apple Silicon (M-series). **Intel Macs are not supported.** |
+| **Cooling** | An actively cooled Mac is required. **MacBook Air (any model) is off-limits** — see [Performance](performance.md#macbook-air--off-limits) for details. |
+| **RAM** | 16 GB minimum; **24 GB or more recommended** for max settings. See [Performance on 16 GB Macs](14-performance-on-16gb-macs.md) for memory-constrained tuning. |
+| **Disk Space** | ~5 GB for the build tree; additional space for CrossOver, the game, and the bottle. |
+
+---
+
+## Software Requirements
+
+### macOS
+
+| Requirement | Details |
+|---|---|
+| **macOS Version** | **15 (Sequoia) or newer** — tested on macOS 27.0 and 26.5. |
+| **Rosetta 2** | Required. Install with: `softwareupdate --install-rosetta --agree-to-license` |
+
+### CrossOver
+
+| Requirement | Details |
+|---|---|
+| **Version** | **CrossOver 26.3** specifically. The swapped Wine modules must match the build's Wine 11.0 ABI. |
+| **License** | A licensed CrossOver install from [codeweavers.com](https://www.codeweavers.com/crossover). |
+
+### Build Tools
+
+These are needed only if you are building the patched Wine from source (the [Patcher.app](patcher-app/README.md) handles this automatically).
+
+| Tool | Install Command |
+|---|---|
+| **Xcode Command Line Tools** | `xcode-select --install` |
+| **Homebrew** | [Install from brew.sh](https://brew.sh) (Apple Silicon, `/opt/homebrew`) |
+
+---
+
+## Game and Licensing
+
+| Component | Requirement |
+|---|---|
+| **Arknights: Endfield** | A licensed copy, installed via the Gryphline launcher into a CrossOver bottle. |
+| **Gryphline Launcher** | Download from [endfield.gryphline.com](https://endfield.gryphline.com). |
+
+---
+
+## Optional: Apple Game Porting Toolkit 4 (GPTK4)
+
+GPTK4 is **highly recommended** for best performance (120 FPS, ~50% less RAM usage).
+
+| Requirement | Details |
+|---|---|
+| **macOS** | GPTK4 requires **macOS 27 (Tahoe)** or newer. On macOS 26, use the bundled D3DMetal 3.0. |
+| **Download** | Apple's "Evaluation environment for Windows games 4.x" DMG from [developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit/). Sign in with an Apple ID. |
+| **Installation** | Mount the DMG and use the [Patcher.app](patcher-app/README.md) or `GPTK_DIR="/Volumes/<volume>/redist/lib/external" ./scripts/swap-into-crossover.sh` to install it. |
+
+> [!IMPORTANT]
+> **GPTK4 is not a DXMT dependency.** DXMT has its own D3D11→Metal implementation and does not load D3DMetal. GPTK4 only changes the separate D3DMetal path; keep it optional when using `CX_GRAPHICS_BACKEND=dxmt`.
+
+---
+
+## Optional: Upscaling (DLSS, FSR3, TAAU)
+
+| Upscaler | Backend | Notes |
+|---|---|---|
+| **DLSS** | D3DMetal or DXMT (with NGX fix) | D3DMetal presents an NVIDIA adapter; DXMT needs the [NGX resource-parameter fix](technical.md#dlss-under-dxmt-stock-and-patched-builds). |
+| **AMD FSR3** | D3DMetal or DXMT | Works out of the box. |
+| **TAAU** | D3DMetal or DXMT | Works out of the box. |
+
+> [!WARNING]
+> **CrossOver 26.3's bundled DXMT 0.80 has an NGX resource-parameter bug** that causes a black screen in Endfield when using DLSS. Use **TAAU** or **AMD FSR3** with that build. See [DLSS compatibility](technical.md#dlss-under-dxmt-stock-and-patched-builds) for details.
+
+---
+
+## Quick Check
+
+To verify your system is ready:
+
+```bash
+
+# Check Apple Silicon
+
+uname -m  # Should output: arm64
+
+# Check macOS version
+
+sw_vers
+
+# Install Rosetta 2
+
+softwareupdate --install-rosetta --agree-to-license
+
+# Verify CrossOver version
+
+/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine --version
+```text
+
+---
+
+## Next Steps
+
+Once your system meets these requirements:
+
+1. **Use the Patcher.app** (recommended): Download the latest release from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases) and follow the guided setup.
+2. **Manual build**: Follow the [Installation guide](installation.md) to build from source and deploy manually.
+
+---
+
+## Related Documentation
+
+- [Installation & Setup](installation.md) — Full step-by-step build and deployment guide.
+- [Graphics & Performance](graphics-performance.md) — Backend selection, GPTK4, and renderer configuration.
+- [Troubleshooting](troubleshooting.md) — Common issues and fixes.
+- [Technical Architecture](technical.md) — Deep dive into the patches and how they work.
+- [Performance on 16 GB Macs](14-performance-on-16gb-macs.md) — Memory-constrained optimization guide.

@@ -1,281 +1,151 @@
-# Graphics Backends
+# Graphics Backends — Engineering Reference
 
-Endfield_FineWine supports multiple graphics backends for translating DirectX calls to Apple's Metal API on Apple Silicon Macs. Understanding the differences between these backends is crucial for optimizing performance, compatibility, and visual quality when running Arknights: Endfield.
+This page is the **engineering reference** for graphics backends in the Endfield_FineWine project. It covers the architecture of CrossOver's D3D translation layers, how backends are selected and configured, the DirectX 11 requirement for Arknights: Endfield, DLSS/upscaling behavior, the experimental Vulkan path, GPTK4 integration, performance characteristics, and troubleshooting.
 
-## Overview
+> **Audience:** Developers, packagers, and advanced users who need to understand *how* Endfield renders under patched CrossOver on Apple Silicon, not just *how to set it up*. For the user-facing quick start, see [installation.md](../installation.md) and [graphics-performance.md](../graphics-performance.md).
 
-The project provides access to three primary graphics backends through CrossOver's bottle configuration:
+---
 
-1. **D3DMetal** - Apple's Game Porting Toolkit translation layer (DirectX → Metal)
-2. **DXMT** - DirectX-to-Metal translation layer (3Shain/dxmt)
-3. **DXVK** - DirectX-to-Vulkan translation layer, combined with MoltenVK (DirectX → Vulkan → Metal)
+## 1. Overview
 
-Each backend has distinct characteristics affecting performance, compatibility, and feature support. The optimal choice depends on your hardware, macOS version, and specific needs regarding upscaling technologies like DLSS.
+Arknights: Endfield is a **Unity IL2CPP** title that defaults to **Vulkan** (with DirectX 12 also available). Under CrossOver on Apple Silicon, neither Vulkan nor DirectX 12 renders reliably out of the box:
 
-## Backend Comparison
+- **DirectX 12** → `vkd3d` cannot compile the game's DXIL/SM6 shaders → `Cannot load DXIL conversion library` → white/blank screen.
+- **Native Vulkan** → CrossOver's bundled MoltenVK (1.2.10) goes black after swapchain recreation; MoltenVK 1.4.2+ fixes this but remains experimental.
 
-| Backend | Translation Path | DLSS Support | Performance | Memory Usage | Mod Compatibility | Notes |
-|---------|------------------|--------------|-------------|--------------|-------------------|-------|
-| **DXMT** | DirectX 11 → Metal | Via MetalFX (with NGX fix) | ⭐ Best | Low (8-12 GB) | ✅ Excellent | **Recommended** for most users |
-| **D3DMetal** | DirectX 11/12 → Metal | Via MetalFX | 🔶 Good | High (~16 GB) | ✅ Good | Apple's official solution |
-| **DXVK** | DirectX 11 → Vulkan → Metal | ❌ Not supported | 🔴 Poor | Medium | ❌ Limited | Primarily for troubleshooting |
+The practical, supported path is therefore **DirectX 11** (`-force-d3d11`) translated to Apple Metal through one of CrossOver's graphics backends.
 
-### Key Differences
+| Backend | Translation path | DLSS | Recommended for Endfield |
+|---|---|---|---|
+| **DXMT** | D3D11 → Metal (direct) | Via MetalFX (with NGX fix) | ✅ **Yes — primary recommendation** |
+| **D3DMetal** (GPTK) | D3D11/12 → Metal (direct) | Via MetalFX | ⚠️ Functional, but slower than DXMT |
+| **DXVK** | D3D10/11 → Vulkan → MoltenVK → Metal | No | ❌ Not recommended (extra hop, EFMI fails) |
+| **wined3d** | D3D11 → OpenGL (legacy) | No | ❌ Not usable for this title |
 
-- **DXMT** provides the most direct translation path from DirectX 11 to Metal, resulting in lower overhead and better performance
-- **D3DMetal** uses Apple's proprietary translation layer, which adds some CPU overhead but offers broader DirectX version support
-- **DXVK** introduces an additional Vulkan translation step, increasing overhead and reducing performance
+> **Key rule:** Setting the CrossOver *backend* to D3DMetal is **not** enough to reroute Endfield's DirectX 12 path. The game itself must run in **DirectX 11** via `-force-d3d11` or the launcher's "Launch with DirectX 11" option.
 
-## Detailed Backend Information
+---
 
-### DXMT (DirectX-to-Metal)
+## 2. Backend Architecture
 
-DXMT is an open-source translation layer that converts DirectX 11/10 calls directly to Metal API calls. It's the recommended backend for Arknights: Endfield due to its performance characteristics and direct translation approach.
+### 2.1 The Four `d3d11.dll` Implementations
 
-#### Characteristics
+CrossOver 26.x ships four distinct `d3d11.dll` binaries inside the app bundle. Only one is active per process, selected by `cxcompatdb.so`.
 
-- **Translation Path**: DirectX 11 → Metal (single hop)
-- **Performance**: Highest FPS, lowest CPU overhead
-- **Memory Usage**: Significantly lower than D3DMetal (typically 8-12 GB vs 16 GB)
-- **DLSS Support**: Available through MetalFX when the NGX resource-parameter fix is present
-- **Upscaling Options**: TAAU, AMD FSR3, DLSS (with patched DXMT)
-- **Shader Cache**: Warms up over time, reducing stutter after initial shader compilation
+| # | Path | Size | Implementation | Role |
+|---|---|---|---|---|
+| 1 | `lib/wine/x86_64-windows/d3d11.dll` | ~425 KB | **Wine wined3d** | Stock Wine D3D11 (also copied into the bottle's `system32`) |
+| 2 | `lib64/apple_gptk/wine/x86_64-windows/d3d11.dll` | ~114 KB | **D3DMetal / GPTK shim** | Thin forwarder into `D3DMetal.framework` |
+| 3 | `lib/dxmt/x86_64-windows/d3d11.dll` | ~4.77 MB | **DXMT** (3Shain/dxmt) | Full native D3D11→Metal implementation |
+| 4 | `lib/dxvk/x86_64-windows/d3d11.dll` | ~3.16 MB | **DXVK** | Full native D3D11→Vulkan implementation |
 
-#### Configuration
+The same four-way split exists for `dxgi.dll`, `d3d12.dll`, `nvapi64.dll`, and `nvngx.dll`. DXMT also ships `winemetal.dll` plus a unix-side `winemetal.so`.
 
-To use DXMT:
-1. Set the bottle's graphics backend to `dxmt` in CrossOver → Bottle → Advanced Settings → Graphics
-2. Launch the game with `-force-d3d11` (via launcher dropdown or launch script)
-3. For DLSS: Enable "DLSS (MetalFX)" in bottle settings and select DLSS in-game (requires NGX fix)
+> **Consequence for modding / hooking frameworks:** DXMT and DXVK are full native PE implementations that behave like Windows `d3d11.dll`. D3DMetal is a **shim**, not a full implementation — this matters for 3DMigoto/EFMI-style DLL chaining (see [mod-injection/07-load-ordering-and-chaining.md](../mod-injection/07-load-ordering-and-chaining.md)).
 
-> [!NOTE]
-> CrossOver 26.3's bundled DXMT 0.80 lacks the NGX resource-parameter fix, causing black screens with DLSS. Use TAAU or AMD FSR3 with this build. A patched DXMT with the fix from [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235) enables DLSS through MetalFX.
+### 2.2 How a Backend Is Selected
 
-### D3DMetal (Game Porting Toolkit)
+Backend selection is **per-process**, not per-bottle globally. It is performed by:
 
-D3DMetal is Apple's proprietary translation layer that converts DirectX calls directly to Metal. It's included in CrossOver by default and can be upgraded with GPTK4 for DirectX 12 support.
+```sql
+lib/wine/x86_64-unix/cxcompatdb.so
+```sql
 
-#### Characteristics
+This module is `dlopen`ed by `ntdll.so` at process startup. Strings observed in the patched bundle include:
 
-- **Translation Path**: DirectX 11/12 → Metal (single hop)
-- **Performance**: Good, but higher CPU overhead than DXMT
-- **Memory Usage**: Higher (~16 GB) due to Apple's translation approach
-- **DLSS Support**: Available through MetalFX
-- **Upscaling Options**: TAAU, AMD FSR3, DLSS
-- **Compatibility**: Broad DirectX version support (11 and 12)
+```text
+CX_ACTIVE_GRAPHICS_BACKEND
+CX_GRAPHICS_BACKEND
+d3dmetal
+dxmt
+dxvk
+lib/dxmt
+lib/dxvk
+lib/vkd3d-proton
+redirect_nvngx_to_d3dmetal
+set_graphics_backend
+using %s as the graphics backend
+```text
 
-#### Configuration
+The bottle's `CX_GRAPHICS_BACKEND` value (stored in `cxbottle.conf`) is read by `cxcompatdb.so`, which redirects bare-name DLL loads (`LoadLibrary("d3d11.dll")`) to the appropriate backend DLL. The bottle's `system32/d3d11.dll` is **not** rewritten — it remains the stock wined3d file (hash-verified identical to the bundle copy).
 
-To use D3DMetal:
-1. Set the bottle's graphics backend to `d3dmetal` in CrossOver → Bottle → Advanced Settings → Graphics
-2. Launch the game with `-force-d3d11` (required for Endfield)
-3. For GPTK4 upgrade: Point `swap-into-crossover.sh` at a mounted GPTK4 DMG's `redist/lib/external` directory
+### 2.3 The `LC_RPATH` / `lib64` Dependency
 
-> [!IMPORTANT]
-> GPTK4 upgrades the D3DMetal backend from version 3.0 to 4.0, adding DirectX 12 → Metal 4 support and MetalFX frame generation. However, for Endfield specifically (which runs best in DirectX 11), the performance gains come primarily from improved Metal shader compilation rather than DirectX 12 support.
+CrossOver's `ntdll.so` dynamically loads `cxcompatdb.so`, which depends on `@rpath/libgnutls.30.dylib` in `lib64/`. dyld resolves `@rpath` through the **calling image's** `LC_RPATH` — the caller is `ntdll.so`.
 
-### DXVK (DirectX-to-Vulkan)
+A minimal Wine build (such as the one produced by `scripts/build-wine.sh`) may carry only `@loader_path/` in `ntdll.so`'s `LC_RPATH`, causing `cxcompatdb.so` to silently fail to load. The result: no backend is applied, D3D11 falls through to wined3d, and device creation fails with `0x80004005`.
 
-DXVK translates DirectX calls to Vulkan, which is then converted to Metal by MoltenVK. This two-hop approach generally results in higher overhead.
+**Fix (automated in `scripts/swap-into-crossover.sh`):**
 
-#### Characteristics
+```bash
+install_name_tool -add_rpath "@loader_path/../../../lib64" \
+  /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib/wine/x86_64-unix/ntdll.so
+codesign --force --sign - \
+  /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib/wine/x86_64-unix/ntdll.so
+```bash
 
-- **Translation Path**: DirectX 11 → Vulkan → Metal (two hops)
-- **Performance**: Lower due to additional translation layer
-- **Memory Usage**: Medium
-- **DLSS Support**: Not available (Vulkan path doesn't support NVIDIA NGX)
-- **Upscaling Options**: TAAU, AMD FSR3
-- **Known Issues**: Shader compilation stutter, EFMI mod injection failures
+---
 
-#### Configuration
+## 3. Backend Reference
 
-To use DXVK:
-1. Set the bottle's graphics backend to `dxvk` in CrossOver → Bottle → Advanced Settings → Graphics
-2. Launch the game with `-force-d3d11` (Endfield requires DirectX 11 mode)
-3. Consider using a newer MoltenVK version (1.4.2+) to avoid swapchain recreation issues
+### 3.1 D3DMetal (GPTK / Game Porting Toolkit)
 
-> [!WARNING]
-> DXVK is not recommended for Endfield due to poor performance and mod compatibility issues. The Vulkan path introduces significant overhead and EFMI mods frequently fail to load correctly.
+**What it is:** Apple's `D3DMetal.framework` translates Direct3D 11 and 12 directly to Metal, skipping the DXVK→MoltenVK hops.
 
-## Optimal Configuration for Endfield
+**Versions:**
+- **CrossOver 26.x bundles D3DMetal 3.0** (= GPTK 3.0). This is the out-of-the-box backend.
+- **GPTK4** upgrades to D3DMetal 4 (DirectX 12 → Metal 4, MetalFX frame-generation, HDR). GPTK4 is macOS 27-era software and is **optional / advanced**.
 
-Based on extensive testing and community feedback, the following configuration provides the best experience for most users:
+**Pros:** Direct DX→Metal translation; DLSS via MetalFX; GPTK4 brings newer Metal features.
+**Cons:** The D3DMetal `d3d11.dll` is a thin shim (~114 KB), not a full implementation; GPU-sync model adds CPU overhead; generally lower FPS than DXMT for Endfield.
 
-```ini
+**When to use:** As a fallback if DXMT is unavailable, or when testing GPTK4-specific features.
 
-# Graphics Backend
+### 3.2 DXMT (DirectX-to-Metal Translation)
 
-CX_GRAPHICS_BACKEND=dxmt
+**What it is:** 3Shain/dxmt — a Metal-based D3D11/D3D10 translation layer targeting D3D11.1 feature level. Shader conversion uses `airconv` (DXBC → LLVM IR / Apple AIR).
 
-# Launch Parameters
+**Version:** CrossOver 26.3 bundles **DXMT 0.80** (released 2026-04-23).
 
--force-d3d11
+**Pros:** Thinner translation layer than D3DMetal; ~8–12 GB RAM vs D3DMetal's ~16 GB (up to 50% reduction); stable frame pacing; EFMI mod compatibility via `d3d11.dll` proxy chaining.
 
-# Upscaling (choose one based on your DXMT build)
+**Cons:** DLSS on stock DXMT 0.80 hits an NGX resource-parameter bug (`NGX: missing evaluation parameter Color` → black screen). Requires the fix proposed in [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235) for DLSS via MetalFX.
 
-# For stock DXMT 0.80 (CrossOver 26.3):
+**Recommended configuration:**
+- Backend: `dxmt` (`CX_GRAPHICS_BACKEND=dxmt`)
+- Launch flag: `-force-d3d11`
+- Upscaling: TAAU or AMD FSR3 on stock DXMT; DLSS via MetalFX only with the NGX fix
 
-# TAAU or AMD FSR3
+### 3.3 DXVK + MoltenVK
 
-# For patched DXMT with NGX fix:
+**What it is:** DirectX 9/10/11 → Vulkan (DXVK) → Metal (MoltenVK). A two-hop translation path.
 
-# DLSS (MetalFX) or TAAU or AMD FSR3
+**Pros:** Full native `d3d11.dll`; closest structural match to Linux/Proton setups where EFMI mods are proven.
 
-# Bottle Settings
+**Cons:** Extra hop; no DLSS; heavy shader compilation stutter; EFMI injection fails under this path. Not recommended for Endfield.
 
-WINEMSYNC=1          # Enable MSync for better frame pacing
-DXMT_ENABLE_NVEXT=1  # Enable NVEXT for DLSS support (if using patched DXMT)
+### 3.4 wined3d (Stock Wine)
+
+**What it is:** Wine's builtin OpenGL-based D3D11 implementation.
+
+**Verdict:** Not usable for Endfield. Does not provide the feature levels Unity requires and is not hardware-accelerated on Apple Silicon in a performant way.
+
+---
+
+## 4. Configuration
+
+### 4.1 Bottle Configuration Keys (`cxbottle.conf`)
+
+All backend settings live in the bottle's `[EnvironmentVariables]` section:
+
 ```yaml
+~/Library/Application Support/CrossOver/Bottles/Arknights Endfield/cxbottle.conf
+```text
 
-### Why This Configuration Works Best
-
-1. **DXMT + `-force-d3d11`** provides the most direct and efficient translation path
-2. **MSync** reduces input lag and improves frame pacing by synchronizing with the display refresh rate
-3. **TAAU/FSR3** (or DLSS with patched DXMT) provides upscaling without the black screen issues of stock DXMT
-4. **DirectX 11 mode** is required as Endfield's Vulkan/DirectX 12 paths are problematic under CrossOver
-
-## Performance Characteristics
-
-### Memory Usage
-
-- **DXMT**: 8-12 GB RAM (fluctuates with shader cache warming)
-- **D3DMetal**: ~16 GB RAM
-- **DXVK**: 12-14 GB RAM
-
-The significant memory difference between DXMT and D3DMetal makes DXMT essential for 16 GB Macs, where unified memory pressure is the primary performance bottleneck.
-
-### Frame Rate Expectations
-
-| Hardware | Settings | Backend | Expected FPS |
-|----------|----------|---------|--------------|
-| M4 Pro / M3 Pro / M4 Max (24 GB+) | Max Settings | DXMT + `-force-d3d11` + TAAU | ~120 FPS |
-| M4 Pro / M3 Pro (D3DMetal fallback) | Medium | D3DMetal | ~60 FPS |
-| Base M1 / M2 / M3 / M4 (16 GB) | Medium/Low | DXMT + `-force-d3d11` + TAAU | ~45-60 FPS |
-
-### Thermal Behavior
-
-- Expect sustained CPU utilization near 100% on at least one core due to Rosetta 2 translation overhead
-- Temperatures typically reach ~90°C under sustained play on actively cooled machines
-- **MacBook Air is NOT recommended** due to lack of active cooling leading to thermal throttling
-
-## Switching Backends
-
-You can switch graphics backends at any time without reinstalling the game:
-
-### Using CrossOver GUI
-
-1. Open CrossOver → Select your "Arknights Endfield" bottle
-2. Click "Configure Bottle" → "Advanced Settings" → "Graphics"
-3. Select your desired backend from the dropdown
-4. Close the settings window
-5. Launch the game (remember to use `-force-d3d11` for Endfield)
-
-### Using Command Line
-
-```bash
-
-# To check current backend
-
-defaults read ~/Library/Application\ Support/CrossOver/Bottles/Arknights\ Endfield/cxbottle.conf CX_GRAPHICS_BACKEND
-
-# To set backend to DXMT
-
-defaults write ~/Library/Application\ Support/CrossOver/Bottles/Arknights\ Endfield/cxbottle.conf CX_GRAPHICS_BACKEND -string "dxmt"
-
-# To set backend to D3DMetal
-
-defaults write ~/Library/Application\ Support/CrossOver/Bottles/Arknights\ Endfield/cxbottle.conf CX_GRAPHICS_BACKEND -string "d3dmetal"
-
-# To set backend to DXVK
-
-defaults write ~/Library/Application\ Support/CrossOver/Bottles/Arknights\ Endfield/cxbottle.conf CX_GRAPHICS_BACKEND -string "dxvk"
-```bash
-
-After changing the backend via command line, you must restart CrossOver for the change to take effect.
-
-## Troubleshooting Graphics Issues
-
-### Black Screen with DXMT and DLSS
-
-**Symptom**: Game launches but screen goes black when DLSS is enabled
-**Cause**: Stock DXMT 0.80 in CrossOver 26.3 has an NGX resource-parameter bug
-**Solution**:
-1. Use TAAU or AMD FSR3 instead of DLSS
-2. Or install a patched DXMT with the fix from [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235)
-3. With patched DXMT: Enable "DLSS (MetalFX)" in bottle settings and select DLSS in-game
-
-### White/Blank Screen After Game Update
-
-**Symptom**: Game launches but shows only a white or blank screen
-**Cause**: Game updated to use Vulkan or DirectX 12 by default
-**Solution**:
-1. Launch via Gryphline launcher → "Launch with DirectX 11" (dropdown next to Start)
-2. Or add `-force-d3d11` to your launch parameters
-3. Verify the setting persists by checking `Software\\Gryphline\\Endfield` in the bottle's registry
-
-### Vulkan Mode Issues
-
-**Symptoms**: Black screen after changing FPS/V-Sync, GPU hangs, or missing textures
-**Cause**: MoltenVK version incompatibility or pipeline cache issues
-**Solutions**:
-1. Upgrade to MoltenVK 1.4.2+ to fix swapchain recreation issues
-2. Delete the Vulkan pipeline cache if experiencing texture artifacts:
-   ```bash
-   rm "$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield/drive_c/users/crossover/AppData/LocalLow/Gryphline/Endfield/vulkan_pso_cache.bin"
-```python
-3. For persistent issues, switch to DXMT + `-force-d3d11` configuration
-
-### Shader Compilation Stutter
-
-**Symptom**: Brief freezes when encountering new visual effects or areas
-**Cause**: Normal behavior as shaders are compiled and cached
-**Mitigation**:
-1. Allow time for shader cache to warm up (stutter decreases over time)
-2. Consider using DXMT which typically has less frequent stutter than D3DMetal
-3. The stutter is most noticeable during first-time encounters with new effects
-
-## Backend-Specific Notes
-
-### DXMT-Specific
-
-- **Shader Cache Location**: `~/Library/Application Support/CrossOver/Bottles/Arknights Endfield/drive_c/users/crossover/AppData/Local/Temp/dxmt_shader_cache/`
-- **NGX Fix Verification**: Check `dxmt.log` for `[NGX] Successfully patched resource pointer conversion`
-- **MetalFX Verification**: Look for `redirect_nvngx_to_d3dmetal` in logs when DLSS is active
-
-### D3DMetal-Specific
-
-- **GPTK4 Verification**: Check for `using d3dmetal as the graphics backend` and `D3DMetal version 4` in logs
-- **Frame Generation**: Available only with GPTK4 (D3DMetal 4.0) when enabled in bottle settings
-- **HDR Support**: Requires GPTK4 and compatible display
-
-### DXVK-Specific
-
-- **MoltenVK Version**: Critical for stability - use 1.4.2+ to avoid black screen issues
-- **Pipeline Cache**: Stored in `~/Library/Application Support/CrossOver/Bottles/Arknights Endfield/drive_c/users/crossover/AppData/LocalLow/Gryphline/Endfield/vulkan_pso_cache.bin`
-- **Vulkan Info**: Check `vulkaninfo` output for device and extension details
-
-## Related Documentation
-
-- [Installation Guide](../installation.md) - Complete setup instructions including graphics configuration
-- [Performance Guide](../performance.md) - Hardware specs, real-world performance data, and optimization tips
-- [Technical Architecture](../technical.md) - Deep dive into how graphics translation works under the hood
-- [Graphics Performance](graphics-performance.md) - Detailed comparison of backends and performance characteristics
-- [16GB Mac Performance](../14-performance-on-16gb-macs.md) - Specific guidance for memory-constrained systems
-- [Troubleshooting](../troubleshooting.md) - Graphics-specific issues and solutions
-
-## Frequently Asked Questions
-
-### Do I need GPTK4 for DXMT to work well?
-
-No. DXMT operates independently of the D3DMetal/GPTK payload. GPTK4 only affects the separate D3DMetal backend. However, GPTK4 is still recommended for overall system performance improvements even when using DXMT.
-
-### Can I use DLSS with DXMT?
-
-Yes, but only with a patched DXMT that includes the NGX resource-parameter fix ([3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235)). Stock DXMT 0.80 in CrossOver 26.3 will produce a black screen with DLSS enabled.
-
-### Why must I use `-force-d3d11` with Endfield?
-
-Endfield defaults to Vulkan/DirectX 12 rendering, which is problematic under CrossOver:
-- DirectX 12 → vkd3d fails to compile DXIL/SM6 shaders (white screen)
-- Native Vulkan → MoltenVK has swapchain recreation issues (black screen after FPS/V-Sync changes)
-- DirectX
+| GUI setting | Key | Values | Notes |
+|---|---|---|---|
+| Graphics backend | `CX_GRAPHICS_BACKEND` | `d3dmetal`, `dxmt`, `dxvk`, `wined3d` | Key absent = **Auto** |
+| DLSS (D3DMetal) | `D3DM_ENABLE_METALFX` | `1` | D3DMetal + DXMT only |
+| DLSS (DXMT) | `DXMT_ENABLE_NVEXT` | `1` | Requires DXMT with NGX fix |
+| MSync | `WINEMSYNC` | `1` | Mach-semaphore sync |
+| High Resolution Mode | (GUI only) | On/Off | **
