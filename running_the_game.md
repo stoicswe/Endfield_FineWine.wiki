@@ -1,279 +1,251 @@
 # Running the Game
 
-*Arknights: Endfield* can be run on Apple Silicon macOS using a **custom‑patched CrossOver Wine**.  
-This guide explains how to obtain the required patches, build a patched Wine, deploy it into a copy of CrossOver, create the game bottle, and launch the game.  
+> **Endfield_FineWine** — Run **Arknights: Endfield** on Apple Silicon macOS through a custom-patched CrossOver Wine build. This page is the **Getting Started** entry point for actually launching and playing the game once your patched environment is ready.
 
----  
+If you have not yet built and deployed the patched Wine, start with **[Installation & setup](installation.md)**. This page assumes you have a working `/Applications/CrossOver_Endfield_Patch.app` and an `Arknights Endfield` bottle.
 
-## Table of Contents
+---
 
-1. [Prerequisites](#prerequisites)  
-2. [Quick Start (using the Patcher.app)](#quick-start)  
-3. [Manual Build and Installation](#manual-build-and-installation)  
-4. [Cloning and Building Locally](#cloning-and-building-locally)  
-5. [Deploying the Patched Wine into CrossOver](#deploying-the-patched-wine-into-crossover)  
-6. [Creating the Bottle and Installing the Game](#creating-the-bottle-and-installing-the-game)  
-7. [Running the Game](#running-the-game)  
-8. [Debug Logging](#debug-logging)  
-9. [Troubleshooting](#troubleshooting)  
-10. [See Also](#see-also)  
+## 1. Overview
 
----  
+There are two supported ways to start the game:
 
-## Prerequisites
+| Method | What it opens | Best for |
+|--------|---------------|----------|
+| **`Arknights Endfield.app`** (double-clickable alias) | The **Gryphline launcher** (`Launcher.exe`) via the direct Wine path | Installing, updating, and launching through the official launcher |
+| **`scripts/launch-endfield.sh`** | `Endfield.exe` directly with `-force-d3d11` | Skipping the launcher once the game is installed |
 
-| Requirement | Details |
-|-------------|---------|
-| **Mac** | Apple Silicon (M‑series) only. Intel Macs are not supported. |
-| **macOS** | 15 (Sequoia) or newer. Tested on macOS 27.0 and macOS 26.5. |
-| **Rosetta 2** | Required for the x86_64‑only Wine build. Install with:<br>`softwareupdate --install-rosetta --agree-to-license` |
-| **CrossOver** | **26.3** (the swapped modules must match the Wine 11.0 ABI). Install a licensed copy from <https://www.codeweavers.com/crossover>. |
-| **Xcode Command‑Line Tools** | `xcode-select --install` |
-| **Homebrew** | <https://brew.sh> (Apple Silicon, `/opt/homebrew`) |
-| **Disk space** | ~5 GB for the build tree; the build takes ~10 min on an M4, longer on fewer cores. |
-| **GPTK4 (optional but recommended)** | Apple’s Game Porting Toolkit 4 improves performance and reduces RAM usage. Install it after mounting the *“Evaluation environment for Windows games …”* DMG (see §5). |
+> **Do not** use the CrossOver GUI bottle **Start** button to launch the Gryphline launcher. The launcher's Chromium/QtWebEngine renderer crashes on that path ([docs/15](project-information/15-launcher-qtwebengine-crash.md)). Use the double-clickable alias or the direct launch script instead.
 
-> **⚠️ MacBook Air is OFF‑LIMITS** – it has no active cooling, so sustained CPU translation under Rosetta will quickly cause severe thermal throttling and stalls. Use an actively‑cooled Mac (MacBook Pro, Mac Studio, Mac mini, etc.).  
+---
 
----  
+## 2. Prerequisites
 
-## Quick Start (using the Patcher.app)
+Before running, confirm the following:
 
-The **Patcher.app** (found in the latest release on the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases)) does the following automatically:
+| Requirement | Detail |
+|-------------|--------|
+| **Mac** | Apple Silicon (M-series). **Intel is not supported.** |
+| **macOS** | 15 (Sequoia) or newer; tested on 26.5 and 27.0 |
+| **Rosetta 2** | Required: `softwareupdate --install-rosetta --agree-to-license` |
+| **CrossOver** | **26.3**, licensed, from [codeweavers.com](https://www.codeweavers.com/crossover) |
+| **Patched app** | `/Applications/CrossOver_Endfield_Patch.app` (built via `scripts/swap-into-crossover.sh`) |
+| **Bottle** | `Arknights Endfield` (Windows 11 64-bit, created via `scripts/create-bottle.sh`) |
+| **Game** | Licensed Arknights: Endfield, installed via the Gryphline launcher into the bottle |
 
-1. **Downloads** the latest patch set.  
-2. **Installs** Apple’s GPTK4/D3DMetal (if you mount the *“Evaluation environment for Windows games …”* DMG).  
-3. **Creates** a double‑clickable `Arknights Endfield.app` that launches the Gryphline launcher via the direct `wine --cx-app` path (the GUI “Start” button crashes the launcher’s Chromium renderer).  
+> [!WARNING]
+> **MacBook Air is OFF-LIMITS.** MacBook Airs have no active cooling. Sustained Rosetta 2 translation causes severe thermal throttling, stuttering, and freezes. Use an actively cooled Mac (MacBook Pro, Mac Studio, Mac mini).
+
+---
+
+## 3. Method 1 — Using the Patcher App (Recommended)
+
+The easiest path is the **FineWine Patcher.app**, available from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases).
+
+### What ships in releases
+
+Releases (and nightlies) include:
+
+1. **The patcher** — builds and deploys the patched Wine modules into a copy of CrossOver.
+2. **`Arknights.Endfield.app.zip`** — a double-clickable launcher alias. Drop it next to the patched app (`/Applications` by default) and double-click to open the Gryphline launcher.
+
+### Optional: GPTK4 / D3DMetal
+
+The patcher can install Apple's **Game Porting Toolkit 4 (GPTK4)** D3DMetal libraries if you mount the *"Evaluation environment for Windows games …"* DMG first. GPTK4 is **never bundled or redistributed** — the patcher only reads from the DMG you supply.
+
+- **DXMT path:** GPTK4 is **not required**. DXMT has its own D3D11→Metal implementation.
+- **D3DMetal path:** GPTK4 upgrades the separate D3DMetal backend (DirectX 12 → Metal 4).
 
 ### Steps
 
-1. **Download** the latest release zip from the releases page and extract it.  
-2. **Mount** the *“Evaluation environment for Windows games …”* DMG (found in the same release) if you want GPTK4.  
-3. **Double‑click** `Patcher.app`.  
-  - The app will ask whether to install GPTK4; answer **Yes** if you mounted the DMG.  
-  - It will create a patched CrossOver bundle (`CrossOver_Endfield_Patch.app`) and a launcher alias (`Arknights Endfield.app`) next to it.  
+1. Download the latest release from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases).
+2. Extract `FineWine Patcher.app` and `Arknights.Endfield.app.zip`.
+3. Place `Arknights Endfield.app` next to `/Applications/CrossOver_Endfield_Patch.app`.
+4. Double-click **`FineWine Patcher.app`** to build/deploy (or skip if already deployed).
+5. Double-click **`Arknights Endfield.app`** to open the Gryphline launcher.
+6. Log in, install/update the game, and click **Launch with DirectX 11** (dropdown next to Start).
 
-> **Note:** The launcher alias opens the Gryphline launcher via the *direct* `wine --cx-app` path, which avoids the Chromium crash that occurs when the launcher is started from the CrossOver GUI’s **Start** button.  
+---
 
-### Running the game
+## 4. Method 2 — Manual Build and Installation
 
-- **Double‑click** `Arknights Endfield.app`.  
-- The installer creates the game inside the patched CrossOver bottle and then opens the Gryphline launcher.  
-- To start the game **directly** (bypassing the launcher) after it is installed, use the provided script:  
+If you prefer full control (or are contributing), use the shell scripts.
 
-```bash
-./scripts/launch-endfield.sh
-```bash
-
----  
-
-## Manual Build and Installation
-
-If you prefer a manual approach (e.g., to audit the process), follow the steps below.
-
-### 1. Install the required dependencies
+### Step 1 — Build the patched Wine
 
 ```bash
-
-# Rosetta 2 (required for the x86_64‑only Wine build)
-
-softwareupdate --install-rosetta --agree-to-license
-
-# Xcode Command‑Line Tools
-
-xcode-select --install
-
-# Homebrew (Apple Silicon)
-
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-
-# Core dependencies
-
-brew install bison mingw-w64 meson pkg-config freetype gnutls molten-vk sdl2
-```bash
-
-> **Tip:** Ensure the Homebrew `bison` version is ≥ 3.0 (`which bison`). Older versions cause the build to fail.
-
-### 2. Clone the repository
-
-```bash
-git clone https://github.com/stoicswe/Endfield_FineWine.git
+git clone <your-fork-url> Endfield_FineWine
 cd Endfield_FineWine
-```bash
 
-### 3. Build the patched Wine
+# One-shot: deps → fetch → apply patches → configure → build (~20–60 min)
 
-The repository ships a helper script that automates the whole build:
-
-```bash
 ./scripts/build-wine.sh all
 ```bash
 
-The script performs the following steps (see [04‑building‑crossover‑wine.md](04-building-crossover-wine.md) for full details):
+Or step-by-step:
 
-1. Installs missing Homebrew dependencies.  
-2. Forces the build under Rosetta 2 (`arch -x86_64`).  
-3. Downloads CrossOver 26.3 source (the release that matches your installed CrossOver).  
-4. Applies all 24 patches (including the Rosetta‑specific fixes).  
-5. Configures and builds a **64‑bit‑only** Wine binary.  
+```bash
+./scripts/build-wine.sh deps       # Homebrew: bison, mingw-w64, meson, pkg-config, ...
+./scripts/build-wine.sh fetch      # CrossOver 26.3 Wine source (~142 MB)
+./scripts/build-wine.sh apply      # git apply all patches
+./scripts/build-wine.sh configure  # 64-bit-only under arch -x86_64
+./scripts/build-wine.sh build      # make -j
+```bash
 
-> **Result:** a minimal Wine build that contains only the patched modules (`ntdll.so`, `kernel32.dll`, `ntoskrnl.exe`) and no graphics libraries.  
-
-### 3. Deploy the patched Wine into CrossOver
-
-The script `swap-into-crossover.sh` automates the deployment:
+### Step 2 — Deploy into CrossOver
 
 ```bash
 ./scripts/swap-into-crossover.sh
 ```bash
 
-What the script does:
+This:
+- Copies `/Applications/CrossOver.app` to a staging folder
+- Swaps in the patched modules (`ntdll.so`, `kernel32.dll`, `ntoskrnl.exe`)
+- Optionally installs GPTK4 D3DMetal if `GPTK_DIR` is set
+- Re-seals the bundle with an ad-hoc signature
+- Outputs `/Applications/CrossOver_Endfield_Patch.app`
+- Creates the double-clickable **`Arknights Endfield.app`** beside it
 
-1. Copies your installed `CrossOver.app` to a staging folder (`CrossOver_Endfield_Patch.app`).  
-2. Replaces the three patched modules (`ntdll.so`, `kernel32.dll`, `ntoskrnl.exe`) in the CrossOver bundle’s `lib/wine/` directory.  
-3. Re‑signs the bundle with an ad‑hoc signature (`codesign --force --sign -`).  
-4. Removes the quarantine attribute (`xattr -drs com.apple.quarantine`).  
-5. Verifies the bundle (`codesign --verify --deep --strict`).  
-
-> **Important:** The script only works with **CrossOver 26.3** (the version that matches the Wine 11.0 ABI).  
-
----  
-
-## Creating the Bottle and Installing the Game
-
-### 1. Create a new bottle
+### Step 3 — Create the bottle and install the game
 
 ```bash
 ./scripts/create-bottle.sh
 ```bash
 
-The script creates a bottle named **`Arknights Endfield`** with the following settings:
+This creates the `Arknights Endfield` bottle (Win11 64-bit, D3DMetal + DLSS + MSync).
 
-- **Windows version:** Windows 11 64‑bit  
-- **Graphics backend:** `d3dmetal` (the bundled D3DMetal)  
-- **DLSS:** enabled (TAAU or FSR3)  
-- **MSync:** enabled  
+Then install the Gryphline launcher:
 
-If you need to change any of these later, edit the bottle’s `cxbottle.conf` or run:
-
-```bash
-UPDATE=1 ./scripts/create-bottle.sh   # re‑apply the same settings to an existing bottle
-```bash
-
-### 2. Install the Gryphline launcher
-
-1. Download the Windows launcher from <https://endfield.gryphline.com>.  
-2. In CrossOver, select **Arknights Endfield → Install Application into Bottle** (or run the CLI):  
-
-```bash
-/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine \
-  --bottle "Arknights Endfield" --wait-children ~/Downloads/GRYPHLINK_<version>.exe
+1. Download the Windows launcher from [endfield.gryphline.com](https://endfield.gryphline.com).
+2. In CrossOver: **Arknights Endfield** → *Install Application into Bottle*.
+3. Or via CLI:
+   ```bash
+   /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine \
+     --bottle "Arknights Endfield" --wait-children ~/Downloads/GRYPHLINK_<version>.exe
 ```javascript
+4. Log in and let the launcher download the game.
 
-3. Log in to the launcher, let it download the game, and let it install the game files into the bottle (`drive_c/users/<user>/AppData/LocalLow/Gryphline/Endfield`).  
+Full details: **[Installation & setup](installation.md)**.
 
-### 3. Verify the installation
+---
 
-- Open the bottle in CrossOver → **Advanced Settings → Graphics** → confirm the backend is `d3dmetal`.  
-- In the game’s **Graphics** menu, ensure **DirectX 11** is selected (the default after installation).  
+## 5. Launching the Game
 
----  
+### Option A — Via the Gryphline launcher (recommended for first run)
 
-## Running the Game
+Double-click **`Arknights Endfield.app`** (created next to the patched app by the installer/Patcher).
 
-### 1. Launch via the Patcher.app (recommended)
+This opens `Launcher.exe` through the **direct** `wine --cx-app` path, which keeps the Chromium renderer alive. From the launcher:
 
-- Double‑click `Arknights Endfield.app`.  
-- The app opens the Gryphline launcher, which then starts the game.  
+1. Log in to your Gryphline account.
+2. Install or update Arknights: Endfield.
+3. Click the dropdown next to **Start** and select **Launch with DirectX 11** (passes `-force-d3d11`).
+4. Click **Start**.
 
-### 2. Launch directly (bypass the launcher)
+> **Why the direct path?** The CrossOver GUI's bottle **Start** button crashes the launcher's QtWebEngine renderer. The direct path avoids this entirely ([docs/15](project-information/15-launcher-qtwebengine-crash.md)).
 
-After the game is installed, you can start it without the launcher:
+### Option B — Direct game launch (skip the launcher)
+
+Once the game is installed, you can bypass the launcher entirely:
 
 ```bash
+
+# Recommended wrapper script (handles wineserver cleanup, graphics args, debug logging)
+
 ./scripts/launch-endfield.sh
-```bash
 
-The script:
-
-- Starts `wineserver` for the bottle.  
-- Launches `Endfield.exe` with the `-force-d3d11` flag (forces DirectX 11).  
-- Cleans up the wineserver after the game exits.  
-
-### 3. Performance tips
-
-| Tip | Why it helps |
-|-----|--------------|
-| **Close browsers, Discord, and other heavy apps** before launching. | Reduces swap pressure; the game is CPU‑ and RAM‑bound. |
-| **Set in‑game resolution to 1080p** or lower the render scale to 70‑80 %. | Lowers GPU memory pressure (the game shares unified memory with the OS). |
-| **Enable MSync** in the bottle settings (already on by default). | Prevents stutter caused by delayed memory synchronization. |
-| **Use TAAU or AMD FSR3** if you are on the stock DXMT 0.80 build (DLSS is broken). | Avoids the “NGX: missing evaluation parameter Color” black‑screen bug. |
-| **Keep the machine cool** – avoid MacBook Air or any passive‑cooling device. | Prevents thermal throttling that would otherwise limit FPS. |
-
----  
-
-## Debug Logging
-
-To capture a detailed log for troubleshooting:
-
-```bash
-
-# Light debug (CrossOver errors only)
+# With light debug logging (Wine errors only)
 
 DEBUG=light ./scripts/launch-endfield.sh
 
-# Full CrossOver log (very verbose)
+# With full CrossOver log (heavy)
 
 DEBUG=1 ./scripts/launch-endfield.sh
 ```bash
 
-You can also pass `--debugmsg` directly to the `wine` binary:
+Or invoke Wine directly:
 
 ```bash
 CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
 "$CXR/bin/wine" --bottle "Arknights Endfield" \
-  --cx-app "C:/Program Files/GRYPHLINK/games/Arknights Endfield/Endfield.exe" \
-  -force-d3d11 \
-  --debugmsg err+all
+  --cx-app "C:/Program Files/GRYPHLINK/games/Arknights Endfield/Endfield.exe" -force-d3d11
 ```bash
 
-Logs are written to `~/endfield-debug/<timestamp>/cxlog.txt`.  
+### Re-pointing the alias to the game
 
----  
+To make `Arknights Endfield.app` launch `Endfield.exe` directly instead of the launcher:
 
-## Troubleshooting
+```bash
+./scripts/make-launcher-app.sh \
+  --target "C:/Program Files/GRYPHLINK/games/Arknights Endfield/Endfield.exe" \
+  --gfxargs "-force-d3d11"
+```bash
 
-| Symptom | Likely Cause | Fix |
+---
+
+## 6. Graphics Configuration
+
+Endfield defaults to **Vulkan/DirectX 12**, which do not render correctly under CrossOver 26.3. You **must** run in **DirectX 11**.
+
+### Required settings
+
+| Setting | Value | Notes |
+|---------|-------|-------|
+| Game renderer | **DirectX 11** | Use launcher dropdown **Launch with DirectX 11**, or `-force-d3d11` |
+| CrossOver backend | **DXMT** (`CX_GRAPHICS_BACKEND=dxmt`) | Recommended; thinnest D3D11→Metal translation |
+| Upscaling | **TAAU** or **AMD FSR3** | On stock DXMT 0.80 (CrossOver 26.3) |
+| Upscaling | **DLSS via MetalFX** | Only with DXMT NGX fix ([3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235)) |
+| MSync | **Enabled** | Set by `create-bottle.sh` |
+| High Resolution Mode | **Off** | Causes white screen ([#2](https://github.com/stoicswe/Endfield_FineWine/issues/2)) |
+
+### Backend comparison
+
+| Backend | Flag | 3D Rendering | Performance | Notes |
+|---------|------|--------------|-------------|-------|
+| **DXMT** | `-force-d3d11` | ✅ Full | ⭐ Best | **Recommended.** ~120 FPS on M4 Pro Max settings |
+| **D3DMetal** | `-force-metal` | ✅ Full | 🔶 Slower | Works, but lower FPS than DXMT |
+| **DXVK** | `-force-d3d11` | ⚠️ Partial | 🔴 Slow | Heavy shader stutter; EFMI mods fail |
+| **DirectX 12** | N/A | ❌ Broken | N/A | `Cannot load DXIL conversion library` — white screen |
+
+### GPTK4 (optional)
+
+GPTK4 upgrades the separate D3DMetal backend from 3.0 → 4. It is **not loaded by DXMT**, so it does not change DXMT FPS or shader behavior.
+
+To install manually:
+
+```bash
+GPTK_DIR="/Volumes/<mounted GPTK volume>/redist/lib/external" \
+  ./scripts/swap-into-crossover.sh
+```bash
+
+Full details: **[Graphics & performance](graphics-performance.md)**.
+
+---
+
+## 7. Performance Expectations
+
+Tested on an Apple **M4 Pro** (MacBook Pro, 12-core, 24 GB), macOS 27.0, CrossOver 26.3:
+
+| Mac Tier | Configuration | Expected FPS |
+|----------|---------------|--------------|
+| M4 Pro / M3 Pro / M4 Max (24 GB+) | Max Settings, DXMT + `-force-d3d11` + TAAU | **~120 FPS** |
+| M4 Pro / M3 Pro | Medium, 100% render scale, D3DMetal | ~60 FPS |
+| Base M1 / M2 / M3 / M4 (16 GB) | Medium / Low, DXMT + `-force-d3d11` + TAAU | ~45–60 FPS |
+| MacBook Air (any chip) | ❌ Not recommended | — |
+
+### Important performance notes
+
+- **CPU + RAM bound, not GPU.** Rosetta 2 JIT translation and Unity IL2CPP single-threaded render dispatch peg at least one core at ~100%.
+- **Temperatures:** Expect ~90 °C on actively cooled machines under sustained play. This is normal for Apple Silicon.
+- **Swap pressure:** 5–6 GB GPU VRAM competes with system RAM in unified memory. Quit browsers, Discord, and other heavy apps before launching.
+- **MacBook Air:** No active cooling → severe thermal throttling. **Do not use.**
+
+Full breakdown: **[Hardware Specs & Real-World Performance](performance.md)** and **[16 GB Mac measurements](14-performance-on-16gb-macs.md)**.
+
+---
+
+## 8. Troubleshooting (Quick Reference)
+
+| Symptom | Likely cause | Fix |
 |---------|--------------|-----|
-| **CrossOver.app is “damaged and can’t be opened”** | The bundle’s code signature is broken after the module swap. | Re‑run `./scripts/swap-into-crossover.sh` (it re‑signs the bundle). If you edited files manually, run `codesign --force --sign - --preserve-metadata=entitlements /Applications/CrossOver_Endfield_Patch.app`. |
-| **Game shows a white/blank screen** | Game defaults to Vulkan/DX12; CrossOver is using the wrong backend. | Ensure **DirectX 11** is selected in the launcher (dropdown next to **Start**) or launch with `-force-d3d11`. |
-| **Game crashes immediately after the launcher opens** | The launcher’s Chromium renderer (`QtWebEngineProcess.exe`) crashes under Wine. | Use the **direct‑launch** method (`scripts/launch-endfield.sh`) or the double‑clickable `Arknights Endfield.app`. |
-| **Game freezes with sound still playing** | Memory‑pressure freeze (swap > 6 GB, free memory ≈ 0). | Quit the game, free memory (e.g., close browsers), and relaunch. |
-| **`err:ntoskrnl:KeBugCheckEx 65636157`** | The new ACE‑CORE driver (`ACE-CORE*.sys`) is calling `DriverInit` with a user‑space return address, causing a bugcheck. | Apply the **ACE‑CORE patches** from the downstream fork (`mary-ext/crossover-wine-endfield`) – see §14 of the technical docs. |
-| **Game runs but the log shows `err:ntoskrnl:KeBugCheckEx 65636154` and services report `STOPPED`/`1067`** | The kernel component is not actually running (the watchdog aborts the host process). This is harmless for gameplay. | No action needed; just be aware that the ACE kernel driver is not active. |
-| **Launcher opens inconsistently and then crashes** | Rosetta timing interaction with MSync under D3DMetal. | Force‑quit leftover Wine processes, then recreate the bottle with MSync disabled:<br>`MSYNC=0 BACKEND=d3dmetal UPDATE=1 ./scripts/create-bottle.sh` |
-| **`unityplayer.dll` “missing or corrupt” (error 1114)** | DLL‑init failure caused by swapping graphics DLLs or launching the game directly without the proper working directory. | Restore the stock `d3d11/d3d12/dxgi.dll` files from a clean CrossOver install and always launch via the Gryphline launcher (or the provided script). |
-| **High‑Resolution Mode (Retina) shows a white screen** | The game’s “High Resolution Mode” is incompatible with the current D3DMetal implementation. | Keep **High Resolution Mode** **off** (the game will render at the “looks like” resolution). |
-| **Vulkan mode black screen after FPS/V‑Sync change** | MoltenVK cannot survive a swapchain recreation. | Force the game to stay in DirectX 11, or upgrade to the patched MoltenVK 1.4.2 (the script `swap-into-crossover.sh` already uses it). |
-| **Vulkan pipelines render as odd, stretched polygons after a MoltenVK update** | Stale Vulkan pipeline cache (`vulkan_pso_cache.bin`). | Delete the cache file and let the game rebuild it:<br>`rm "$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield/drive_c/users/crossover/AppData/LocalLow/Gryphline/Endfield/vulkan_pso_cache.bin"` |
-| **`err:ntoskrnl:KeBugCheckEx 65636154` with services `STOPPED`/`1067`** | The ACE‑CORE watchdog aborts the `winedevice` host process; the user‑mode ACE process stays alive, so the game runs fine. | No impact on gameplay; just a cosmetic kernel‑level issue. |
-
-### Common “first‑time” errors
-
-- **“CrossOver.app is damaged and can’t be opened”** – re‑run the swap script; it re‑signs the bundle.  
-- **`0xe0000008` crash in the launcher** – a Chromium‑under‑Wine OOM; use the direct‑launch script or the `Arknights Endfield.app` alias.  
-- **`WINEDEBUG` shows no output** – CrossOver’s wrapper overwrites `WINEDEBUG`; use `--debugmsg` instead of `WINEDEBUG`.  
-
----  
-
-## See Also
-
-- [Installation.md](installation.md) – full requirements, build steps, and detailed deployment.  
-- [Graphics & Performance.md](graphics-performance.md) – backend selection, GPTK4, DXMT, and performance tuning.  
-- [Troubleshooting.md](troubleshooting.md) – deeper diagnostics for common failures.  
-- [14‑Performance‑on‑16 GB Macs.md](14-performance-on-16gb-macs.md) – measured numbers and settings for low‑memory Macs.  
-- [13‑Working‑Solution.md](13-working-solution.md) – the final, verified solution that got the game to the login screen.  
-
----  
-
-*End of documentation.*
+| *"CrossOver_Endfield_Patch is damaged"* / exit 137 | Broken bundle code signature | Re-run `./
