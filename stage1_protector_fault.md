@@ -1,251 +1,168 @@
-# Stage 1 Protector Fault (EndfieldBase.dll)
+# Stage 1: The Protector Fault
 
-> **Status:** ✅ **Solved** – the fault is caused by Rosetta 2 rejecting plain NOP instructions, and the fix has been upstreamed in the CrossOver Wine build.  
-> **Last updated:** 2026‑09‑23  
-> **Related pages:** [12‑stage1‑protector‑fault.md](12-stage1-protector-fault.md), [10‑milestone‑1‑results.md](10-milestone-1-results.md), [13‑working‑solution.md](13-working-solution.md)
+## Overview
 
----
+**Status: ✅ SOLVED (2026-07-14)** — The `EndfieldBase.dll` protector fault has been identified and fixed. The root cause was a Rosetta 2 bug that rejects plain multi-byte NOP instructions (`0F 1F`), causing an illegal-instruction exception that triggered a recursive SEH unwind loop and stack overflow in VMProtect's anti-tamper layer.
 
-## 1. Overview
-
-**Stage 1** refers to the anti‑tamper (VMProtect/TenProtect) protection layer that lives in `EndfieldBase.dll`.  
-During launch the protector performs a series of anti‑debug checks (e.g. `NtQueryInformationProcess` for `ProcessDebugPort`, `ProcessWow64Information`, `ProcessExecuteFlags`).  
-
-If any of those checks fail, the protector raises an **`EXCEPTION_ILLEGAL_INSTRUCTION`** (`c000001d`) and then **jumps to a constant absolute address `0x6CD268`**.  
-On macOS (CrossOver under Rosetta 2) that address is **unmapped**, causing an **execute‑fault** (`c0000005`) which triggers a **colliding unwind** loop. The unwind handler re‑enters itself repeatedly until the stack overflows and the process is terminated.
-
-The result is a **repeated stack‑overflow loop** that prevents the game from ever reaching the ACE anti‑cheat stage.
+This page documents the investigation, the fault mechanism, and the fix. For the final outcome and patch set, see [13 — The Working Solution](13-working-solution.md).
 
 ---
 
-## 2. Root Cause Analysis
+## The Fault
 
-### 2.1 The exception chain (captured on macOS)
+### What happens on stock CrossOver (macOS)
+
+When launching `Endfield.exe` on an unpatched CrossOver build for Apple Silicon, the game never reaches the ACE anti-cheat stage. Instead, it fails inside `EndfieldBase.dll` — the game's VMProtect/TenProtect "tpshell" anti-tamper layer:
+
+```bash
+Endfield.exe and EndfieldBase.dll load fine
+  → EndfieldBase.dll runs anti-debug probes (NtQueryInformationProcess)
+  → Jumps to unmapped address 0x6CD268
+  → EXCEPTION_ACCESS_VIOLATION (c0000005), info[0]=8 (execute fault)
+  → Protector SEH handler re-enters itself repeatedly
+  → "detected collided unwind" ×273
+  → virtual_setup_exception stack overflow
+  → Process relaunches → loop
+```bash
+
+### Key Evidence
+
+| Property | Value |
+|---|---|
+| Faulting module | `EndfieldBase.dll` (TenProtect "tpshell") |
+| Fault address | `0x6CD268` (constant across all runs) |
+| Exception code | `c0000005` (EXCEPTION_ACCESS_VIOLATION) |
+| Info[0] | `0x8` (execute/DEP fault) |
+| Loop count | ~273 collisions before stack overflow |
+| ACE modules loaded | **None** — failure precedes ACE bootstrap |
+
+Full capture: [10 — Milestone 1 Results](10-milestone-1-results.md).
+
+---
+
+## Root Cause: Rosetta 2 Rejects a Plain NOP
+
+### The discovery
+
+After building a custom x86_64 CrossOver-26.3 Wine and instrumenting the illegal-instruction handler (`segv_handler` in `dlls/ntdll/unix/signal_x86_64.c`), the faulting bytes were captured:
 
 ```text
-seh:dispatch_exception code=c0000005 (EXCEPTION_ACCESS_VIOLATION) flags=0 addr=00000000006CD268
-dispatched_exception  info[0]=0000000000000008   # execute‑access fault
-dispatched_exception  rip=00000000006CD268 rsp=...
-dispatched_exception  info[0]=0000000000000008   # execute‑access fault (DEP)
-dispatched_exception  rip=00000000006CD268
+0f 1f c1  =  nop ecx  (multi-byte NOP, group 0F 1F /0)
 ```text
 
-The fault occurs **inside** `EndfieldBase.dll+0x4b02d0` (the protector’s SEH handler).  
-The unwind handler reports:
+**Rosetta 2 raises an illegal-instruction fault (`EXC_BAD_INSTRUCTION`) on a plain NOP.** This was simpler than the earlier AVX-512 hypothesis (which was wrong).
 
-```text
-seh:unwind_exception_handler detected collided unwind
-seh:call_seh_handlers calling handler 00006FFFFC5102D0 ... returned 1
-err:virtual:virtual_setup_exception stack overflow 1984 bytes addr 0x6ffffff95a3d stack 0x10840 (0x10000-0x110000)
-```text
+### Why it happens
 
-### 2.2 Why Rosetta 2 rejects a plain NOP
+VMProtect emits multi-byte `0F 1F` NOPs pervasively — **23,227 of them fire in a single launch**. On real x86 hardware these are valid no-ops with zero side effects. Under Rosetta 2, some forms of `0F 1F` erroneously raise an illegal-instruction fault, triggering Wine's SEH exception handling.
 
-The protector emits **multi‑byte NOP** instructions (`0F 1F C1` = `nop ecx`).  
-Rosetta 2 raises an **illegal‑instruction fault** (`c000001d`) on any `0F 1F` byte pair, even when the instruction is a harmless NOP.  
+CrossOver's existing `handle_cet_nop` hack already handles CET-space `0F 1E` (RDSSP) NOPs that Rosetta wrongly faults on — **but it has no case for `0F 1F`.** So each NOP fell through to `c000001d`, and the protector's SEH handler, processing the illegal instruction during its unwind, computed a bad recovery target (`0x6CD268`) → collided unwind loop → stack overflow.
 
-Wine’s `segv_handler` (`TRAP_x86_PRIVINFLT`) already contains a CrossOver‑specific hack (`handle_cet_nop`) that skips **CET‑space** `0F 1E` NOPs, but **there is no case for `0F 1F`**. Consequently the fault propagates to the unwind handler, which re‑enters itself and creates the infinite loop.
+### The fix
 
-### 2.3 The fix (decoded NOP length)
-
-The fix is to **decode the multi‑byte NOP** (modrm, optional SIB, optional displacement) and advance `RIP` past the whole instruction, effectively skipping it. A `0F 1F /0` NOP has **zero side effects**, so skipping it is semantically exact.
-
-#### Code change (excerpt)
+Add a `case 0x1F` to `handle_cet_nop` in `dlls/ntdll/unix/signal_x86_64.c`:
 
 ```c
-/* dlls/ntdll/unix/signal_x86_64.c – handle_cet_nop() */
-case 0x1F:   /* 0F 1F – multi‑byte NOP */
-{
-    /* Decode length: 0F 1F + modrm (1 byte) + optional SIB (1 byte) + optional displacement (4 bytes) */
-    uint8_t opcode1 = 0x0F;
-    uint8_t opcode2 = 0x1F;
-    uint8_t modrm   = *(uint8_t *)ip;               /* first byte after 0F 1F */
-    uint8_t sib     = 0;
-    uint8_t disp    = 0;
-    uint8_t len     = 2;   /* 0F 1F */
-
-    /* Check for SIB */
-    if ((modrm & 0xC) == 0x8) {   /* SIB bit set */
-        sib = *(uint8_t *)(ip + 2);
-        len += 1;                  /* add SIB byte */
-        if (sib & 0x04) {         /* index register */
-            len += 1;             /* add index register byte */
-        }
-        if (sib & 0x20) {         /* base register */
-            len += 1;             /* add base register byte */
-        }
-        if (sib & 0x10) {         /* displacement */
-            len += 4;             /* add 4‑byte displacement */
-        }
+case 0x1F: {
+    /* Decode multi-byte NOP length (modrm + optional SIB + displacement)
+    - and advance RIP past it. A 0F 1F /0 NOP has zero side effects,
+    - so skipping it is semantically exact and safe. */
+    unsigned char modrm = *(unsigned char *)(rip + 2);
+    int len = 3;  // 0F 1F + modrm
+    if ((modrm & 0xC7) == 0x04) {  // SIB byte present
+        len++;
+        if ((modrm & 0x07) == 0x05)  // disp32 follows SIB
+            len += 4;
+    } else if ((modrm & 0xC7) == 0x05) {  // disp32, no SIB
+        len += 4;
     }
-
-    /* Advance RIP past the whole instruction */
-    ip += len;
-    return 0;   /* handled – no exception */
+    context->Rip += len;
+    return TRUE;
 }
-```text
-
-The change lives in `dlls/ntdll/unix/signal_x86_64.c` (commit `47f94fcf5f8e` + `a9843953156b` from Tim Clem/CodeWeavers, 2024).
-
----
-
-## 3. Patch Details
-
-| File | Path | Commit | Lines |
-|------|------|--------|-------|
-| `dlls/ntdll/unix/signal_x86_64.c` | `dlls/ntdll/unix/signal_x86_64.c` | `47f94fcf5f8e` + `a9843953156b` (Tim Clem, 2024) | **~30 lines** added to `handle_cet_nop` (case 0x1F) |
-| `patches/stage1-macos/` | `patches/stage1-macos/` | – | contains the diff that implements the above case |
-
-The patch also adds a **debug `ERR`** line (harmless, fires 0× in production) that can be removed for a clean build.
-
----
-
-## 4. How the Fix Is Deployed
-
-1. **Build a custom CrossOver Wine**  
-   ```bash
-   ./scripts/build-wine.sh all   # deps → fetch → configure → build (under arch -x86_64)
-```python
-   The build produces an x86_64 Wine binary (the only architecture where the `#ifdef __x86_64__` hack compiles).
-
-2. **Swap the patched modules into a copy of CrossOver**  
-   ```bash
-   ./scripts/swap-into-crossover.sh
-```python
-   The script:
-  - copies `CrossOver.app` → `CrossOver_Endfield_Patch.app`
-  - replaces `x86_64-unix/ntdll.so`, `x86_64-windows/kernel32.dll`, `x86_64-windows/ntoskrnl.exe`
-  - re‑signs the bundle ad‑hoc (`codesign --force --sign -`) and removes quarantine (`xattr -drs com.apple.quarantine`).
-
-3. **Launch** the patched CrossOver (`CrossOver_Endfield_Patch.app`) against the `Arknights Endfield` bottle.  
-   The protector now runs, the NOP‑skip logic works, and the game reaches the ACE stage.
-
----
-
-## 5. Reproducing the Fault (for verification)
-
-### 5.1 Capture logs
-
-```bash
-
-# Use the provided helper – it sets CX_LOG and captures the full trace
-
-./scripts/01-capture-failure.sh \
-  --bottle "Arknights Endfield" \
-  --debugmsg "+loaddll,+module,+ntoskrnl,+seh,+relay" \
-  --wait-children \
-  "C:/Program Files/GRYPHLINK/Launcher.exe"
 ```html
 
-The script writes `~/endfield-debug/<timestamp>/cxlog.txt`.  
-Search for `c0000005` and `stack overflow` to verify the fault.
-
-### 5.2 Expected log snippet
-
-```html
-seh:dispatch_exception code=c0000005 (EXCEPTION_ACCESS_VIOLATION) flags=0 addr=00000000006CD268
-dispatched_exception  info[0]=0000000000000008   # execute‑access fault
-dispatched_exception  rip=00000000006CD268
-dispatched_exception  info[0]=0000000000000008   # execute‑access fault (DEP)
-dispatched_exception  rip=00000000006CD268
-seh:unwind_exception_handler detected collided unwind
-...
-err:virtual:virtual_setup_exception stack overflow 1984 bytes addr 0x6ffffff95a3d stack 0x10840 (0x10000-0x110000)
-```text
-
-If you see the above, the stage‑1 fault is reproduced.
+**Result:** `c000001d` = 0, `0x6CD268` = 0, stack overflow = 0. The protector runs, and ACE fully loads.
 
 ---
 
-## 6. Fixing the Fault (step‑by‑step)
+## Investigation Timeline
 
-### 6.1 Apply the patch
+### Phase 1: Capture the failure (Milestone 1)
 
-```bash
+- Captured on Apple M3, macOS 26.5.2, CrossOver 26.3.0 and 27.0 Preview
+- Confirmed the failure is a protector exception loop, **not** a kernel-driver wall and **not** a missing `ntoskrnl` function
+- Established that the failure occurs **before** ACE loads — a user-space-fixable class of problem
 
-# 1. Clone the repo (if you haven’t already)
+### Phase 2: Prior art hunt
 
-git clone https://github.com/stoicswe/Endfield_FineWine.git
-cd Endfield_FineWine
+- **WineHQ Bug 45083** — a near-exact documented-but-unfixed analog: a VMProtect-3.x 64-bit app (MetaTrader 5) that runs fine on Linux Wine but faults on macOS Wine with the identical exception family (recursive `c0000005` + `RtlUnwindEx` + stack overflow). Status: NEW, never solved publicly.
+- **Bug 34254** — same terminal signature, different root cause
+- **vinegar #382** — identical `virtual_setup_exception stack overflow` for Roblox/Hyperion
 
-# 2. Apply the stage‑1 patch (the diff is already in the repo)
+### Phase 3: Wine-source analysis
 
-git apply patches/stage1-macos/0001-rosetta-nop-skip.patch   # or just `git apply` the whole folder
-```bash
+Established with high confidence:
 
-The patch adds the `case 0x1F` block to `handle_cet_nop` in `dlls/ntdll/unix/signal_x86_64.c`.
+- The collided-unwind loop and stack-overflow are **portable C** — byte-identical on macOS and Linux. Wine is NOT buggy here; it faithfully resumes an unwind whose handler re-faults.
+- The root cause is that `0x6CD268` is mapped+executable on Linux but **unmapped on macOS**.
+- `info[0]=8` (execute-fault) survives only because DEP is enabled in the process. On macOS, `ERROR_sig` (the x86 page-fault error byte yielding bit `0x08`) is **synthesized by Rosetta 2**, not delivered by hardware — a prime macOS/Linux divergence point.
 
-### 6.2 Rebuild CrossOver Wine
+### Phase 4: Instrumentation and fix
 
-```bash
-./scripts/build-wine.sh all   # deps → fetch → configure → build
-```python
-
-The build must be **x86_64** (Rosetta) – the `#ifdef __x86_64__` guard ensures the int3 hack (stage 2) also compiles.
-
-### 6.3 Swap into CrossOver
-
-```bash
-./scripts/swap-into-crossover.sh
-```bash
-
-The script will:
-
-- copy `CrossOver.app` → `CrossOver_Endfield_Patch.app`
-- replace the three patched modules (`ntdll.so`, `kernel32.dll`, `ntoskrnl.exe`)
-- re‑sign the bundle (`codesign --force --sign -`) and strip quarantine (`xattr -drs com.apple.quarantine`).
-
-### 6.4 Verify
-
-```bash
-
-# Run a direct launch (no launcher) to confirm the protector no longer loops
-
-./scripts/launch-endfield.sh
-```bash
-
-You should see the game start, reach the login screen, and eventually the main menu. No repeated `c0000005` or stack‑overflow messages should appear.
+- Built custom x86_64 CrossOver Wine
+- Instrumented `segv_handler` to log faulting bytes
+- Identified the `0F 1F` NOP as the root cause
+- Implemented and verified the NOP-skip fix
 
 ---
 
-## 7. Troubleshooting Tips
+## The Patch
 
-| Symptom | Likely cause | Fix |
-|---------|--------------|-----|
-| **`c0000005` still appears** | The patched `ntdll.so` was not copied or the bundle was not re‑signed. | Re‑run `swap-into-crossover.sh` and verify the bundle’s signature (`codesign --verify`). |
-| **`EXCEPTION_ILLEGAL_INSTRUCTION` on a different address** | The protector may have been re‑located; the constant `0x6CD268` may no longer be valid. | Ensure you are using the **exact** CrossOver version that the patch was built for (26.3). |
-| **Build fails with “bison version too old”** | Homebrew’s default `bison` is 2.3; the build needs ≥ 3.0. | `brew install bison && export BISON=$(brew --prefix bison)/bin/bison` before building. |
-| **SIP blocks the patched bundle** | The bundle still carries a `com.apple.quarantine` xattr or a `com.apple.provenance` xattr. | Remove quarantine: `xattr -drs com.apple.quarantine CrossOver_Endfield_Patch.app` and re‑sign. |
-| **Launcher still crashes** | The crash is in the **launcher’s Chromium renderer**, not the protector. | Use `scripts/launch-endfield.sh` (direct `wine` path) or double‑click the generated `Arknights Endfield.app`. |
+**Location:** `patches/stage1-macos/`  
+**Target file:** `dlls/ntdll/unix/signal_x86_64.c`  
+**Function:** `handle_cet_nop()` in `segv_handler`, `TRAP_x86_PRIVINFLT` case
 
----
+The patch adds a `0F 1F` case to the existing CET NOP handler that decodes the multi-byte NOP's length and advances `RIP` past it. A `0F 1F /0` NOP has zero side effects, so skipping it is semantically exact and safe.
 
-## 8. References & Further Reading
+### Why this matters generally
 
-- **Root cause & patch details:** [12‑stage1‑protector‑fault.md](12-stage1-protector-fault.md)  
-- **Milestone 1 results (the captured log):** [10‑milestone‑1‑results.md](10-milestone-1-results.md)  
-- **Full working solution (stage 2 onward):** [13‑working‑solution.md](13-working-solution.md)  
-- **Linux baseline for dw‑proton patches:** [02‑dwproton‑ace‑patches.md](02-dwproton-ace-patches.md)  
-- **CrossOver Wine build guide:** [04‑building‑crossover‑wine.md](04-building-crossover-wine.md)  
+This is a Rosetta 2 NOP-handling gap that affects **any** VMProtect/TenProtect-protected game under CrossOver on Apple Silicon (cf. Bug 45083). The fix belongs upstream in CrossOver's `handle_cet_nop` alongside their existing `0F 1E` case.
 
 ---
 
-## 8. Quick Reference Cheat‑Sheet
+## Superseded Hypothesis: AVX-512
 
-| Action | Command |
-|--------|---------|
-| **Apply stage‑1 patch** | `git apply patches/stage1-macos/0001-rosetta-nop-skip.patch` |
-| **Build patched Wine** | `./scripts/build-wine.sh all` |
-| **Swap patched modules** | `./scripts/swap-into-crossover.sh` |
-| **Re‑sign & de‑quarantine** | `codesign --force --sign - CrossOver_Endfield_Patch.app`<br>`xattr -drs com.apple.quarantine CrossOver_Endfield_Patch.app` |
-| **Capture logs** | `./scripts/01-capture-failure.sh --debugmsg "+loaddll,+module,+ntoskrnl,+seh,+relay" --wait-children "C:/Program Files/GRYPHLINK/Launcher.exe"` |
-| **Check bundle integrity** | `codesign --verify --deep --strict CrossOver_Endfield_Patch.app` |
-| **Remove quarantine** | `xattr -drs com.apple.quarantine CrossOver_Endfield_Patch.app` |
+Earlier reasoning suspected `emulate_xgetbv` over-advertising AVX-512 (`0xe7`) on macOS 15+, leading the protector to run an AVX-512 instruction Rosetta rejects. The instruction-byte capture disproved this — `0f 1f c1` is a NOP, not AVX-512.
+
+<details>
+<summary>Full AVX-512 hypothesis (for the record)</summary>
+
+Earlier reasoning suspected `emulate_xgetbv` over-advertising AVX-512 (`0xe7`) on macOS 15+, leading the protector to run an AVX-512 instruction Rosetta rejects. The instruction-byte capture disproved it (`0f 1f c1` is a NOP, not AVX-512).
+
+</details>
 
 ---
 
-## 9. Closing Note
+## Related Documentation
 
-The stage‑1 protector fault is **not** a kernel‑driver or missing‑function issue; it is a **user‑space compatibility bug** in Rosetta 2’s exception handling. By decoding and skipping the multi‑byte NOP, the protector’s control flow becomes valid, the unwind loop terminates, and the game launches successfully.
+| Document | Description |
+|---|---|
+| [10 — Milestone 1 Results](10-milestone-1-results.md) | The original failure capture and analysis |
+| [11 — Linux vs macOS Comparison](11-linux-vs-macos-comparison.md) | Why the dw-proton patches are necessary-but-not-sufficient |
+| [13 — The Working Solution](13-working-solution.md) | The complete patch set and final outcome |
+| [02 — dw-proton ACE Patches](02-dwproton-ace-patches.md) | The stage-2 anti-cheat patches |
+| [09 — Implementation Roadmap](09-implementation-roadmap.md) | The original milestone plan |
 
-All steps have been tested on an Apple M4 Pro (macOS 27.0, CrossOver 26.3) and are fully documented in the linked pages. Follow the cheat‑sheet above to reproduce, fix, and verify the stage‑1 protector fault on your own system. Happy hacking!
+---
+
+## Key Identifiers
+
+```javascript
+Fault address:    0x6CD268 (constant, unmapped on macOS)
+Faulting module:  EndfieldBase.dll (TenProtect "tpshell")
+Exception:        c0000005 (EXCEPTION_ACCESS_VIOLATION), info[0]=8
+NOP opcode:       0F 1F C1 (nop ecx)
+Prior art:        WineHQ Bug 45083 (VMProtect on macOS)
+Fix file:         dlls/ntdll/unix/signal_x86_64.c
+Fix function:     handle_cet_nop() in segv_handler
+```javascript

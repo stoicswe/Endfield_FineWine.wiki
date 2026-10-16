@@ -1,223 +1,45 @@
-We need to produce comprehensive documentation for the "known_issues" page in the Troubleshooting section of the Endfield_FineWine wiki. The page should cover known issues, their causes, workarounds, and references. Use markdown, proper headings, etc.
-
-We need to synthesize all the information from the provided context. The known_issues page likely includes sections like:
-
-- Overview
-- List of known issues with details (maybe a table)
-- Each issue: description, cause, symptoms, workarounds, references.
-
-We need to ensure proper heading hierarchy, clear formatting, code snippets, links.
-
-Let's outline:
-
-- Title: Known Issues (Troubleshooting)
-- Intro paragraph.
-- Table of known issues (maybe with columns: Issue, Symptoms, Cause, Workaround, Reference).
-- Detailed sections for each issue (maybe separate subsections).
-- Also include troubleshooting tips, debugging logs, capture scripts.
-
-We need to incorporate many details: protector loop, ACE driver bug, launcher crash, graphics backend, etc.
-
-Let's extract known issues from context:
-
-- Protector loop (EndfieldBase.dll) - stage 1 - resolved with NOP skip (patches). But still a known issue? It's solved but still documented.
-
-- ACE driver bug (late 2026) - issue #43 - bugcheck 0x65636157, then 0x65636154, driver not running but user-mode ACE works. Fix via patches (stage2-dwproton). So known issue: ACE-CORE regression.
-
-- Launcher crash (QtWebEngine) - issue 15 - unresolved.
-
-- Graphics: need to run in DirectX 11, not Vulkan/DX12. White screen after update due to renderer reset. Workaround: set launcher to DirectX 11, use -force-d3d11, or use GPTK4.
-
-- Performance: memory pressure freeze on 16GB Macs, thermal throttling, swap pressure.
-
-- MacBook Air off-limits due to cooling.
-
-- NVIDIA DLSS causing black screen under DXMT.
-
-- GPTK4 optional, not required.
-
-- Module swap into CrossOver (scripted) - need to re-sign.
-
-- Bundle damaged due to signature.
-
-- ACE "driver error 13" persists if modules not loaded.
-
-- Game stops after late-2026 update due to new ACE-CORE driver.
-
-- Memory pressure freeze on 16GB Macs.
-
-- Vulkan mode black screen after FPS/VSync changes.
-
-- Vulkan mode GPU hang causing WindowServer kill.
-
-- Vulkan mode stretched polygons after patched MoltenVK.
-
-- Unityplayer.dll missing/corrupt error 1114.
-
-- High Resolution Mode white screen.
-
-- Two copies of game causing file access errors.
-
-- Freeze with sound still playing on 16GB Macs.
-
-- Start programs from CrossOver window, not per-program app stubs.
-
-- GRYPHLINK not listed in bottle.
-
-- In-game graphics: white/blank screen after update.
-
-- Vulkan mode black screen after FPS/VSync.
-
-- Vulkan mode GPU hang.
-
-- Vulkan mode stretched polygons after patched MoltenVK.
-
-- Unityplayer.dll missing/corrupt.
-
-- High Resolution Mode white screen.
-
-- Game stopped launching after late-2026 update - log ends in err:ntoskrnl:KeBugCheckEx 65636157 0 0 0 0.
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-- Game runs but log shows err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0 and ACE-CORE services STOPPED, exit 1067 (harmless).
-
-**Note:** The above list of issues is based on the provided context. If you need more detail on any specific issue, let me know!
+# Known Issues
+
+Common failures when running Arknights: Endfield through the patched CrossOver build, and what to do about them. For deeper engineering detail, follow the links into the research docs. To capture logs for a bug report, see [Debug logging](installation.md#debug-logging) in [installation.md](installation.md).
+
+## Setup & deployment
+
+- **"CrossOver.app is version X, expected 26.3"** — the swap needs a matching Wine ABI. Install CrossOver 26.3.
+- **"CrossOver_Endfield_Patch is damaged and can't be opened" (over and over) / binaries killed with exit 137** — the patched bundle's signature seal is missing or broken. Click **Cancel** (not *Move to Trash*), then re-run `./scripts/swap-into-crossover.sh`, which re-seals it (it moves an old copy macOS won't let it delete to the Trash). If you edited files inside the patched app by hand, re-seal it: `codesign --force --sign - --preserve-metadata=entitlements /Applications/CrossOver_Endfield_Patch.app`. Details: [05-swapping-into-crossover.md → Verified recipe](project-information/05-swapping-into-crossover.md#verified-recipe-2026-09-crossover-2620--macos-270--m4).
+- **ACE "driver error 13" comes back** — the patched `ntdll.so`/`ntoskrnl.exe` aren't loading; verify the swap paths and that you launched the *patched* app.
+- **The Gryphline launcher opens and then immediately closes when started from the CrossOver app's bottle *Start* button** — the launcher's **Chromium/QtWebEngine renderer** (`QtWebEngineProcess.exe`) crashes on that GUI path. It's unrelated to the ACE fixes, and **no bottle setting fixes it** (MSync off, High Resolution off, other graphics backends, GPU flags, and `--single-process` were all tested and still crash). **It *does* stay up via the direct `wine --cx-app` path**: double-click the generated **`Arknights Endfield.app`** (created next to the patched app by the installer/Patcher — see [15](project-information/15-launcher-qtwebengine-crash.md)), which opens the launcher that way. To start the game *directly* (once installed), use `scripts/launch-endfield.sh`.
+- **Game stopped launching after a late-2026 update — log ends in `err:ntoskrnl:KeBugCheckEx 65636157 0 0 0 0`** — the game replaced `ACE-BASE.sys` with a new `ACE-CORE*.sys` driver that aborts during `DriverEntry` (not a missing-export crash). **Fixed** by the `ace-core/0001–0014` patches; the game now launches and is playable. See [14-ace-core-regression.md](project-information/14-ace-core-regression.md) and issue [#43](https://github.com/stoicswe/Endfield_FineWine/issues/43). Capture a failure log with `scripts/01-capture-failure.sh` (use `WINEDEBUG=+ntoskrnl,+module,+loaddll`).
+- **The game runs, but the log shows `err:ntoskrnl:KeBugCheckEx 65636154 0 0 0 0` and both ACE-CORE services report `STOPPED`, exit code `1067`** — **harmless for gameplay.** `65636154` decodes to `"Tace"`; ACE-CORE arms its process/thread/image callbacks (**all stubs in Wine**) and a background watchdog waits 1 s for the event, then bug-checks `ExitProcess()`-ing its `winedevice` host. The SCM sees the aborted host as `STOPPED`/`1067` (`ERROR_PROCESS_ABORTED`). The user-mode ACE process is separate and stays connected, so the game plays normally — but the kernel component is *not* actually running. Analysis and an experimental fix (`ace-core/0015`): [14-ace-core-regression.md §13.9](project-information/14-ace-core-regression.md).
+- **The launcher opens inconsistently, then crashes and leaves `winedevice`/`.exe` processes behind** — on Apple Silicon this can be the Rosetta/ACE timing path interacting with MSync, especially with D3DMetal. Force-quit the leftover Wine processes, then re-apply the bottle with MSync disabled and retry:
+  ```bash
+  MSYNC=0 BACKEND=d3dmetal UPDATE=1 ./scripts/create-bottle.sh
+```bash
+  If the problem started after switching to DXMT, also test the known-stable fallback: set the bottle backend to D3DMetal, launch the game in Vulkan, and do not run the XXMI DirectX 11 path. If disabling MSync does not help, capture the failure with [`scripts/01-capture-failure.sh`](../scripts/01-capture-failure.sh) before reopening the issue; repeated `c0000005` nested exceptions ending in a stack overflow point to the Wine/ACE timing path rather than graphics settings.
+- **Start programs from the CrossOver window**, not from the per-program app stubs CrossOver creates in `~/Applications/CrossOver/` (also what Spotlight/Launchpad find). Those stubs' signatures don't verify (`codesign`: "code has no resources but signature indicates they must be present"), so macOS can report them as damaged.
+- **GRYPHLINK isn't listed in the bottle** (CrossOver shows only "Uninstall GRYPHLINK") — the launcher's shortcuts weren't registered with CrossOver's menus (seen after installing the launcher from the command line). Re-register them, then reopen the bottle's page: `/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/cxmenu --bottle "Arknights Endfield" --install`.
+
+## In-game graphics
+
+- **White / blank screen (very common after a game update)** — the game shipped an update that reset its renderer to **Vulkan or DirectX 12**, and neither works well under CrossOver 26.3 (DX12 → `vkd3d` can't compile the game's DXIL/SM6 shaders → `Cannot load DXIL conversion library`; Vulkan needs a newer MoltenVK, see below). **Fix: run the game in DirectX 11** — start it with the launcher's **Launch with DirectX 11** (dropdown next to the Start button; the plain Start button uses the default renderer), or launch Unity with `-force-d3d11`. DX11 uses the mature D3DMetal/DXMT path and renders correctly. Do **not** try to fix this by overwriting CrossOver's `d3d11/d3d12/dxgi.dll` with the `apple_gptk` copies — that breaks `unityplayer.dll` init (Windows error **1114**); those D3DMetal DLLs are only meant to be loaded through CrossOver's own backend mechanism. Background: [graphics-performance.md](graphics-performance.md).
+- **Vulkan mode: the screen goes black after you change FPS or V-Sync** — CrossOver's MoltenVK doesn't survive the game recreating its swapchain. The game keeps running but won't close normally; stop it with:
+  ```bash
+  CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
+  WINEPREFIX="$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield" CX_ROOT="$CXR" "$CXR/bin/wineserver" -k
+```python
+  Then install MoltenVK 1.4.2 or the patched one ([graphics-performance.md](graphics-performance.md#experimental-the-vulkan-renderer)), or play in DirectX 11.
+- **Vulkan mode: logged out with every app closed after teleporting to Snowy Forest** — a GPU hang that makes macOS kill WindowServer ([#22](https://github.com/stoicswe/Endfield_FineWine/issues/22)). The patched MoltenVK is meant to fix this; with stock MoltenVK, play that area in DirectX 11.
+- **Vulkan mode: bushes/grass render as odd, stretched polygons (or blocky lines) after updating the patched MoltenVK** — the game's Vulkan pipeline cache is stale. `…/LocalLow/Gryphline/Endfield/vulkan_pso_cache.bin` holds the MSL/pipelines MoltenVK compiled under the *previous* module build; once the modules change (or `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS` changes), the game can reuse entries that no longer match and draw meshes with wrong shader/descriptor data. **Fix (manual):** quit the game, delete the cache, and let it rebuild:
+  ```bash
+  rm "$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield/drive_c/users/crossover/AppData/LocalLow/Gryphline/Endfield/vulkan_pso_cache.bin"
+```python
+  The next launch is slower while pipelines recompile (same cold-cache behaviour as the shader warm-up). Only the Vulkan renderer is affected — DirectX 11 is not. This project deliberately does **not** delete the cache automatically.
+- **Vulkan mode: a few pipelines fail to compile (`VkShaderModule … 'sampler' attribute parameter is out of bounds: must be between 0 and 15`)** — MoltenVK binds descriptors for **push-descriptor** sets individually (Metal argument buffers are disabled for them), so a shader using more than 16 combined image samplers exceeds Metal's 16-slot limit and its pipeline isn't created. These are usually unused material permutations; if a visible object is missing or black, this is the cause. (Upstream MoltenVK limitation; visible with `MVK_CONFIG_LOG_LEVEL=3` in a `diagnose-vulkan.sh` capture.)
+- **`unityplayer.dll` "missing or corrupt" (error 1114)** — a DLL-init failure, usually from swapping graphics DLLs (see above) or launching `Endfield.exe` directly without the launcher's working directory. Restore CrossOver's default `d3d11/d3d12/dxgi.dll`, and launch via the Gryphline launcher.
+- **High Resolution Mode** (the bottle's Advanced Settings) renders a white screen — leave it off ([#2](https://github.com/stoicswe/Endfield_FineWine/issues/2)).
+- **Black screen on later launches** — reported in [#2](https://github.com/stoicswe/Endfield_FineWine/issues/2); the reporter's workaround was to delete the game's registry data (`HKCU\Software\Gryphline\Endfield` and `…\Gryphline\sdk_data\…` — settings and login cache, e.g. via CrossOver → *Run Command* → `regedit`) and log in again. That resets the in-game settings.
+
+## General
+
+- **Two copies of the game running** — e.g. a direct `launch-endfield.sh` start plus one from the launcher. They fight over the same files ("The process cannot access the file…" in `Player.log`); quit both and start one.
+- **Freeze with sound still playing on a 16 GB Mac** — the memory-pressure freeze described in [14-performance-on-16gb-macs.md](project-information/14-performance-on-16gb-macs.md); force-quit, free memory, relaunch.
+- **Something else?** Capture a failure log with [`scripts/01-capture-failure.sh`](../scripts/01-capture-failure.sh) and open an issue. How the capture loop was used to find the original failure: [10-milestone-1-results.md](project-information/10-milestone-1-results.md).
