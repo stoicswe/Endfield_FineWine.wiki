@@ -1,320 +1,394 @@
-# Troubleshooting — Endfield_FineWine
+# Endfield_FineWine — Comprehensive Troubleshooting Guide
 
-This document covers common issues, diagnostic steps, and solutions for running **Arknights: Endfield** on Apple Silicon macOS using the patched CrossOver build.
+This guide covers common issues, diagnostic procedures, and solutions for running **Arknights: Endfield** on Apple Silicon macOS through the patched CrossOver Wine. Each section follows a clear **Problem → Diagnosis → Solution** structure.
 
 ---
 
 ## Table of Contents
 
-1. [Setup & Deployment Issues](#setup--deployment-issues)
-2. [In-Game Graphics Problems](#in-game-graphics-problems)
-3. [General Runtime Issues](#general-runtime-issues)
-4. [Debugging & Log Analysis](#debugging--log-analysis)
-5. [System Requirements](#system-requirements)
-6. [Integration & Compatibility](#integration--compatibility)
-7. [Support & Escalation](#support--escalation)
+1. [Common Error Messages and Solutions](#1-common-error-messages-and-solutions)
+2. [Diagnostic Steps and Tools](#2-diagnostic-steps-and-tools)
+3. [Installation and Setup Issues](#3-installation-and-setup-issues)
+4. [Runtime and Performance Problems](#4-runtime-and-performance-problems)
+5. [Configuration and Environment Issues](#5-configuration-and-environment-issues)
+6. [Debugging Procedures](#6-debugging-procedures)
+7. [Log Analysis Guidance](#7-log-analysis-guidance)
+8. [System Requirements Troubleshooting](#8-system-requirements-troubleshooting)
+9. [Integration and Compatibility Issues](#9-integration-and-compatibility-issues)
+10. [Escalation and Support Contact Information](#10-escalation-and-support-contact-information)
 
 ---
 
-## Setup & Deployment Issues
+## 1. Common Error Messages and Solutions
 
-### "CrossOver.app is version X, expected 26.3"
+### 1.1 "CrossOver.app is version X, expected 26.3"
 
-**Problem:** The swap script requires CrossOver 26.3 to match the Wine ABI.
+**Problem:** The patcher or swap script refuses to proceed because your CrossOver version doesn't match.
 
-**Solution:** Install CrossOver 26.3 from [codeweavers.com](https://www.codeweavers.com/crossover). The patched Wine modules are built for this specific version.
+**Diagnosis:**
+```bash
+/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine --version
+defaults read /Applications/CrossOver.app/Contents/Info CFBundleShortVersionString
+```bash
+
+**Solution:** Install **CrossOver 26.3** specifically from [codeweavers.com](https://www.codeweavers.com/crossover). The swapped Wine modules must match the build's Wine 11.0 ABI.
 
 ---
 
-### "CrossOver_Endfield_Patch is damaged and can't be opened"
+### 1.2 "CrossOver_Endfield_Patch is damaged and can't be opened"
 
-**Problem:** The patched bundle's signature seal is broken or missing.
+**Problem:** macOS reports the patched bundle as damaged, and binaries are killed with exit code 137.
+
+**Diagnosis:** The bundle's code signature seal is missing or broken.
 
 **Solution:**
 1. Click **Cancel** (not *Move to Trash*)
-2. Re-run `./scripts/swap-into-crossover.sh` to re-seal the bundle
-3. If you edited files manually, re-seal with:
+2. Re-run the swap script:
+   ```bash
+   ./scripts/swap-into-crossover.sh
+```bash
+3. If you edited files inside the patched app manually, re-seal it:
    ```bash
    codesign --force --sign - --preserve-metadata=entitlements /Applications/CrossOver_Endfield_Patch.app
 ```bash
 
-**Verification:** Run `codesign --verify --deep --strict /Applications/CrossOver_Endfield_Patch.app`
+**Reference:** [05-swapping-into-crossover.md → Verified recipe](project-information/05-swapping-into-crossover.md#verified-recipe-2026-09-crossover-2620--macos-270--m4)
 
 ---
 
-### ACE "driver error 13" persists
+### 1.3 ACE "driver error 13"
 
-**Problem:** The patched `ntdll.so`/`ntoskrnl.exe` aren't loading correctly.
+**Problem:** The ACE anti-cheat fails with a driver error during initialization.
+
+**Diagnosis:** The patched `ntdll.so`/`ntoskrnl.exe` aren't loading correctly.
 
 **Solution:**
 1. Verify you launched the **patched** app (`CrossOver_Endfield_Patch.app`), not stock CrossOver
-2. Check that the three module swaps succeeded:
+2. Check the swap paths in `scripts/swap-into-crossover.sh`
+3. Ensure the three patched modules are in place:
   - `lib/wine/x86_64-unix/ntdll.so`
   - `lib/wine/x86_64-windows/kernel32.dll`
   - `lib/wine/x86_64-windows/ntoskrnl.exe`
 
 ---
 
-### Gryphline launcher crashes immediately
+### 1.4 "d3d11.dll is missing expected entry point"
 
-**Problem:** The launcher's Chromium/QtWebEngine renderer crashes when started from CrossOver's GUI.
+**Problem:** Mod injection (XXMI/EFMI) fails with this error.
 
-**Solution:** Use the double-clickable `Arknights Endfield.app` launcher alias created next to the patched app. This uses the direct `wine --cx-app` path which stays up.
-
-To start the game directly (once installed):
-```bash
-./scripts/launch-endfield.sh
-```bash
-
----
-
-### Game stopped launching after update — `err:ntoskrnl:KeBugCheckEx 65636157`
-
-**Problem:** Game update replaced `ACE-BASE.sys` with new `ACE-CORE*.sys` driver.
-
-**Solution:** This is fixed by the `ace-core/0001-0014` patches. Ensure you're using FineWine 1.2.3 or later.
-
-**Diagnostic:** Capture failure log with:
-```bash
-WINEDEBUG=+ntoskrnl,+module,+loaddll ./scripts/01-capture-failure.sh
-```bash
-
----
-
-### ACE-CORE services report STOPPED, exit code 1067
-
-**Problem:** `KeBugCheckEx 65636154` ("Tace") — harmless for gameplay.
-
-**Solution:** This is cosmetic. The kernel component isn't running but the user-mode ACE process stays connected. Gameplay is unaffected.
-
----
-
-### Launcher opens inconsistently, leaves zombie processes
-
-**Problem:** Rosetta/ACE timing path interacting with MSync.
+**Diagnosis:** Wine is serving its builtin `d3d11.dll` instead of the mod's native DLL — a module-name collision.
 
 **Solution:**
-1. Force-quit leftover Wine processes
-2. Re-apply bottle with MSync disabled:
-   ```bash
-   MSYNC=0 BACKEND=d3dmetal UPDATE=1 ./scripts/create-bottle.sh
+1. Set DLL overrides: `d3d11=n,b;dxgi=n,b;d3dcompiler_47=n,b`
+2. Delete `nvapi64.dll` from the EFMI folder
+3. If using CrossOver 26.3, consider backporting the Wine 11.6 heuristic (see [02-wine-dll-loading-and-mod-dlls.md](mod-injection/02-wine-dll-loading-and-mod-dlls.md))
+
+**Reference:** XXMI issue [#51](https://github.com/SpectrumQT/XXMI-Launcher/issues/51)
+
+---
+
+### 1.5 "Cannot load DXIL conversion library"
+
+**Problem:** White screen when the game runs in DirectX 12 mode.
+
+**Diagnosis:** `vkd3d` cannot compile the game's DXIL/SM6 shaders.
+
+**Solution:** Force DirectX 11 mode:
+- Use the launcher's **Launch with DirectX 11** dropdown, or
+- Launch with `-force-d3d11` flag
+
+**Reference:** [graphics-performance.md → Run Endfield in DirectX 11](graphics-performance.md#️-run-endfield-in-directx-11-or-experimentally-vulkan)
+
+---
+
+### 1.6 "An exception occurred when the game security component was running" (1-1812-1020)
+
+**Problem:** ACE Center dialog appears and the game exits.
+
+**Diagnosis:** The new `ACE-CORE*.sys` driver has a timed watchdog that bugchecks after ~1 second.
+
+**Solution:** This is currently a **cosmetic** issue — the user-mode ACE path keeps the game playable. The kernel component is non-functional but gameplay continues. See [14-ace-core-regression.md](project-information/14-ace-core-regression.md) for the full analysis.
+
+---
+
+## 2. Diagnostic Steps and Tools
+
+### 2.1 Essential Diagnostic Commands
+
 ```bash
 
----
+# Check CrossOver/Wine version
 
-### GRYPHLINK not listed in bottle
+/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine --version
 
-**Problem:** Launcher shortcuts weren't registered with CrossOver's menus.
+# Check macOS version and hardware
 
-**Solution:** Re-register them:
+sw_vers
+uname -m
+sysctl -n machdep.cpu.brand_string
+
+# Check swap usage
+
+sysctl vm.swapusage
+
+# Check memory pressure
+
+memory_pressure | tail -1
+
+# Check GPU utilization and memory
+
+ioreg -r -d 1 -w 0 -c IOAccelerator | grep -oE '"(Device Utilization %|In use system memory)"=[0-9]+'
+
+# Check per-thread CPU of the game
+
+ps -M -p "$(pgrep -f 'Endfield[.]exe' | head -1)"
+
+# Sample call stacks (look for MTLCompiler / AGXMetal)
+
+sample "$(pgrep -f 'Endfield[.]exe' | head -1)" 5 1
 ```bash
-/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/cxmenu --bottle "Arknights Endfield" --install
+
+### 2.2 Log Capture Methods
+
+**Method 1: Using the capture script (recommended)**
+```bash
+DEBUG=light ./scripts/launch-endfield.sh    # Wine errors only
+DEBUG=1 ./scripts/launch-endfield.sh         # Full CrossOver log
 ```bash
 
----
-
-## In-Game Graphics Problems
-
-### DXMT: DLSS causes black screen
-
-**Problem:** CrossOver 26.3's bundled DXMT 0.80 has an NGX resource-parameter bug.
-
-**Solution:** Use **TAAU** or **AMD FSR3** instead.
-
-For DLSS support, use DXMT with the fix from [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235).
-
----
-
-### White/blank screen after game update
-
-**Problem:** Game reset renderer to Vulkan or DirectX 12.
-
-**Solution:** Run in DirectX 11:
-- Use launcher's **Launch with DirectX 11** dropdown
-- Or add `-force-d3d11` flag
-
----
-
-### Vulkan mode: black screen after FPS/V-Sync change
-
-**Problem:** CrossOver's MoltenVK doesn't survive swapchain recreation.
-
-**Solution:** Stop with:
+**Method 2: Direct wine invocation with debug channels**
 ```bash
 CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
-WINEPREFIX="$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield" CX_ROOT="$CXR" "$CXR/bin/wineserver" -k
+CX_LOG="$OUTDIR/cxlog.txt" \
+  "$CXR/bin/wine" --bottle "Arknights Endfield" \
+  --debugmsg "+ntoskrnl,+module,+loaddll,+seh,+process" \
+  --wait-children --cx-app "C:/Program Files/GRYPHLINK/Launcher.exe"
 ```bash
 
-Then use TAAU/FSR3 or upgrade MoltenVK.
-
----
-
-### Vulkan mode: black screen in Snowy Forest
-
-**Problem:** GPU hang causing macOS to kill WindowServer.
-
-**Solution:** Use DirectX 11 mode. The patched MoltenVK fixes this, but DX11 is more stable.
-
----
-
-### Vulkan mode: corrupted rendering after MoltenVK update
-
-**Problem:** Stale pipeline cache from previous module build.
-
-**Solution:** Delete the cache:
-```bash
-rm "$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield/drive_c/users/crossover/AppData/LocalLow/Gryphline/Endfield/vulkan_pso_cache.bin"
-```python
-
----
-
-### `unityplayer.dll` "missing or corrupt" (error 1114)
-
-**Problem:** DLL-init failure from swapping graphics DLLs.
-
-**Solution:** Restore CrossOver's default `d3d11/d3d12/dxgi.dll` and launch via Gryphline launcher.
-
----
-
-### High Resolution Mode renders white screen
-
-**Problem:** Known issue with bottle setting.
-
-**Solution:** Leave High Resolution Mode off.
-
----
-
-### Black screen on later launches
-
-**Problem:** Game reset its renderer settings.
-
-**Solution:** Reset registry data:
-- Delete `HKCU\Software\Gryphline\Endfield` and related keys via CrossOver → *Run Command* → `regedit`
-- Log in again
-
----
-
-## General Runtime Issues
-
-### Two copies of the game running
-
-**Problem:** They fight over the same files.
-
-**Solution:** Quit both instances and start one.
-
----
-
-### Freeze with sound playing on 16 GB Mac
-
-**Problem:** Memory-pressure freeze.
-
-**Solution:** Force-quit, free memory, relaunch. See [14-performance-on-16gb-macs.md](docs/14-performance-on-16gb-macs.md).
-
----
-
-## Debugging & Log Analysis
-
-### Capturing Failure Logs
-
-Use the provided script:
-```bash
-./scripts/01-capture-failure.sh
+**Method 3: OS-level tracing**
 ```bash
 
-For custom channels:
+# File system activity
+
+sudo fs_usage -f filesys
+
+# Network activity
+
+sudo fs_usage -f network
+
+# Process monitoring
+
+log stream --predicate 'process CONTAINS "wine" OR process CONTAINS "Endfield"'
 ```bash
-WINEDEBUG=+ntoskrnl,+module,+loaddll ./scripts/01-capture-failure.sh
-```python
 
-### Key Log Channels
+### 2.3 Verification Checklist
 
-| Channel | Purpose |
-|---------|---------|
-| `+ntoskrnl` | Kernel driver initialization |
-| `+module` | DLL loading and imports |
-| `+loaddll` | Module load order |
-| `+seh` | Exception handling |
-| `+process` | Process creation |
-
-### Log Analysis Guidance
-
-Look for:
-- `KeBugCheckEx` codes (e.g., `0x65636157`, `0x65636154`)
-- `unimplemented function` errors
-- `collided unwind` loops
-- `stack overflow` messages
+| Check | Command | Expected |
+|-------|---------|----------|
+| Patched app signature | `codesign --verify --deep --strict /Applications/CrossOver_Endfield_Patch.app` | "patched app verifies" |
+| Bundle seal | `spctl -a -vv /Applications/CrossOver_Endfield_Patch.app` | accepted |
+| Module swap | `shasum` the three patched modules against build output | Match |
+| rpath injection | `otool -l ntdll.so \| grep -A2 LC_RPATH` | Contains `@loader_path/../../../lib64` |
+| Backend selection | Check `cxbottle.conf` | `CX_GRAPHICS_BACKEND` set correctly |
 
 ---
 
-## System Requirements
+## 3. Installation and Setup Issues
 
-### Minimum Requirements
+### 3.1 Build Dependencies Missing
 
-| Component | Requirement |
-|-----------|-------------|
-| **Mac** | Apple Silicon (M-series) |
-| **macOS** | 15 (Sequoia) or newer |
-| **Rosetta 2** | Required (`softwareupdate --install-rosetta --agree-to-license`) |
-| **CrossOver** | 26.3 licensed version |
-| **Disk Space** | ~5 GB for build tree |
+**Problem:** Build fails due to missing tools.
 
-### MacBook Air Limitation
-
-**Not supported** — no active cooling. Expect severe thermal throttling.
-
----
-
-## Integration & Compatibility
-
-### Mod Injection Issues
-
-If using EFMI/XXMI mods:
-1. Ensure DXMT backend with `-force-d3d11`
-2. Check `EFMI/d3d11_log.txt` for "Proxy loading active"
-3. Verify `d3d11.dll` chain resolves to CrossOver's backend
-
-### GPTK4 Installation
-
-Mount Apple's "Evaluation environment for Windows games" DMG and use:
+**Required dependencies:**
 ```bash
-GPTK_DIR="/Volumes/<mounted GPTK volume>/redist/lib/external" ./scripts/swap-into-crossover.sh
+
+# Install Xcode Command Line Tools
+
+xcode-select --install
+
+# Install Homebrew (https://brew.sh)
+
+# Install build dependencies
+
+brew install bison mingw-w64 meson pkg-config
+```bash
+
+**Common issue:** macOS ships bison 2.3, but Wine needs ≥3.0:
+```bash
+brew install bison
+
+# Ensure Homebrew's bison is first on PATH
+
+echo 'export PATH="/opt/homebrew/opt/bison/bin:$PATH"' >> ~/.zshrc
+```bash
+
+### 3.2 Build Fails with "Your bison version is too old"
+
+**Problem:** Configure dies after a multi-hour build.
+
+**Solution:**
+```bash
+which bison  # Must NOT be /usr/bin/bison
+brew install bison
+export PATH="/opt/homebrew/opt/bison/bin:$PATH"
+```bash
+
+### 3.3 "Operation not permitted" when modifying the app
+
+**Problem:** macOS App Management protects the bundle.
+
+**Solution:** Use the scripted path (`swap-into-crossover.sh`), which builds a fresh copy in `$TMPDIR` and moves it into place.
+
+### 3.4 Bottle Creation Fails
+
+**Problem:** `create-bottle.sh` fails to create the bottle.
+
+**Solution:**
+```bash
+
+# Try with MSync disabled
+
+MSYNC=0 BACKEND=d3dmetal UPDATE=1 ./scripts/create-bottle.sh
+
+# Or manually create the bottle:
+
+# CrossOver → New Bottle → Windows 11 64-bit → Name: "Arknights Endfield"
+
+# Then set Graphics → D3DMetal, DLSS → on, MSync → on
+
+```bash
+
+### 3.5 Gryphline Launcher Not Found in Bottle
+
+**Problem:** CrossOver shows only "Uninstall GRYPHLINK" instead of the launcher.
+
+**Solution:** Re-register the launcher shortcuts:
+```bash
+/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/cxmenu \
+  --bottle "Arknights Endfield" --install
 ```bash
 
 ---
 
-## Support & Escalation
+## 4. Runtime and Performance Problems
 
-### When to Open an Issue
+### 4.1 White/Blank Screen
 
-- Game fails to launch with clear error messages
-- Patches don't apply cleanly
-- Performance issues on supported hardware
-- Mod injection problems
+**Problem:** Game launches but shows a white or blank screen.
 
-### Information to Include
+**Diagnosis:** The game is running in Vulkan or DirectX 12 mode, which doesn't render properly under CrossOver 26.3.
 
-1. Hardware specs (chip, RAM)
-2. macOS version
-3. CrossOver version
-4. FineWine version
-5. Full debug log (`CX_LOG=1` output)
-6. Steps to reproduce
+**Solution:** Force DirectX 11:
+- Use the launcher's **Launch with DirectX 11** dropdown, or
+- Launch with `-force-d3d11` flag via `scripts/launch-endfield.sh`
 
-### Contact Points
+**Note:** A game update can reset the renderer back to Vulkan/DX12 — re-select DirectX 11.
 
-- **GitHub Issues:** [stoicswe/Endfield_FineWine](https://github.com/stoicswe/Endfield_FineWine/issues)
-- **Documentation:** [docs/](docs/)
-- **Discord:** Check project README for community links
+### 4.2 Black Screen with DLSS Enabled
+
+**Problem:** Enabling DLSS in-game causes a black screen.
+
+**Diagnosis:** CrossOver 26.3's bundled DXMT 0.80 has an NGX resource-parameter bug.
+
+**Solution:** Use **TAAU** or **AMD FSR3** instead of DLSS with stock DXMT. A DXMT build containing the fix proposed in [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235) can run DLSS upscaling through MetalFX.
+
+### 4.3 Vulkan Mode: Black Screen After FPS/V-Sync Change
+
+**Problem:** Screen goes black after changing FPS or V-Sync in Vulkan mode.
+
+**Diagnosis:** CrossOver's MoltenVK doesn't survive swapchain recreation.
+
+**Solution:**
+1. Kill the game process:
+   ```bash
+   CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
+   WINEPREFIX="$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield" \
+     CX_ROOT="$CXR" "$CXR/bin/wineserver" -k
+```bash
+2. Install MoltenVK 1.4.2 or the patched version (see [graphics-performance.md](graphics-performance.md#experimental-the-vulkan-renderer))
+3. Or play in DirectX 11 mode
+
+### 4.4 Vulkan Mode: Logout After Teleporting to Snowy Forest
+
+**Problem:** macOS kills WindowServer, logging you out.
+
+**Diagnosis:** GPU hang in MoltenVK.
+
+**Solution:** Use the patched MoltenVK (see [graphics-performance.md](graphics-performance.md#experimental-the-vulkan-renderer)) or play that area in DirectX 11.
+
+### 4.5 Memory-Pressure Freeze (16 GB Macs)
+
+**Problem:** Game freezes with sound still playing on a 16 GB Mac.
+
+**Diagnosis:** The memory-pressure freeze — unified memory means GPU VRAM (5–6 GB) competes with the OS and game for the same RAM pool.
+
+**Solution:**
+1. Force-quit `Endfield.exe` (progress is saved server-side)
+2. Free memory by quitting background apps
+3. Relaunch with optimized settings (see [14-performance-on-16gb-macs.md](project-information/14-performance-on-16gb-macs.md))
+
+**Warning signs:** Swap climbing past ~6 GB with free memory near zero.
+
+### 4.6 Performance is CPU/RAM Bound, Not GPU
+
+**Problem:** Low FPS despite high-end GPU.
+
+**Diagnosis:** Gameplay performance is overwhelmingly **CPU and RAM bound**, not GPU:
+1. Rosetta 2 JIT overhead — every x86_64 instruction block is translated to ARM64
+2. Unity IL2CPP single-threaded render dispatch — the game's main thread is extremely hot
+3. Unified memory pressure — 5–6 GB GPU VRAM competes directly with system RAM
+
+**Solution:**
+- Close browsers, Discord, and other heavy background apps
+- Use `-force-d3d11` launch flag
+- Set in-game resolution to 1080p or use 70–80% render scale
+- Enable MSync in CrossOver bottle settings
 
 ---
 
-## Quick Reference: Common Fixes
+## 5. Configuration and Environment Issues
 
-| Issue | Quick Fix |
-|-------|-----------|
-| Damaged app | Re-run `swap-into-crossover.sh` |
-| Black screen | Use `-force-d3d11` |
-| DLSS broken | Use TAAU/FSR3 |
-| Memory freeze | Close other apps, monitor swap |
-| Launcher crash | Use `Arknights Endfield.app` alias |
-| ACE error 13 | Verify patched app, check ntoskrnl |
+### 5.1 High Resolution Mode Causes White Screen
+
+**Problem:** Enabling High Resolution Mode in CrossOver settings causes a white screen.
+
+**Solution:** Leave High Resolution Mode **off**. See [issue #2](https://github.com/stoicswe/Endfield_FineWine/issues/2).
+
+### 5.2 Graphics Backend Not Applying
+
+**Problem:** Changing the graphics backend in CrossOver settings doesn't take effect.
+
+**Diagnosis:** The `cxcompatdb.so` library fails to load due to missing rpath.
+
+**Solution:** Ensure `ntdll.so` has the correct rpath:
+```bash
+install_name_tool -add_rpath "@loader_path/../../../lib64" \
+  /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib/wine/x86_64-unix/ntdll.so
+codesign --force --sign - \
+  /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib/wine/x86_64-unix/ntdll.so
+```bash
+
+**Verification:** Check the log for `set_graphics_backend using d3dmetal as the graphics backend`.
+
+### 5.3 Bottle Backend Configuration
+
+**Problem:** Need to verify or change the bottle's graphics backend.
+
+**Solution:** Edit `cxbottle.conf` in the bottle directory:
+```yaml
+~/Library/Application Support/CrossOver/Bottles/Arknights Endfield/cxbottle.conf
+```text
+
+Set these keys:
+```text
+"CX_GRAPHICS_BACKEND" = "dxmt"           # or "d3dmetal", "dxvk", "wined3d"
+"DXMT_ENABLE_NVEXT" = "1"                # Enable DLSS via MetalFX (DXMT)
+"D3DM_ENABLE_METALFX" = "1"              # Enable DLSS via MetalFX (D3DMetal)
+"WINEMSYNC" = "1"                        # Enable MSync
+```text
+
+### 5.4 Two Copies of the Game Running
+
+**Problem:** Two instances of Endfield are running simultaneously.
+
+**Solution:** Quit both instances and start only one. They fight over the same files

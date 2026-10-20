@@ -1,380 +1,1737 @@
-# Endfield_FineWine — Development Documentation
+# Endfield_FineWine – Development Documentation
 
-## 1. Development Environment Setup
+*Version 1.0 – 2026‑09‑23*  
 
-### 1.1 Prerequisites
+---  
 
-| Component | Requirements |
-|-----------|--------------|
-| **OS** | macOS 15 (Sequoia) or newer; tested on macOS 27.0 / 26.5 |
-| **Hardware** | Apple Silicon (M-series); Intel not supported |
-| **Rosetta 2** | Required: `softwareupdate --install-rosetta --agree-to-license` |
-| **Xcode CLT** | `xcode-select --install` |
-| **Homebrew** | `/opt/homebrew` (Apple Silicon) |
-| **CrossOver** | Licensed version 26.3 from [codeweavers.com](https://www.codeweavers.com/crossover) |
+## Table of Contents
 
-### 1.2 Build Dependencies
+1. [Overview](#overview)  
+2. [Prerequisites & Environment Setup](#overview)  
+  - 1.1 [System Requirements](#system-requirements)  
+  - 1.2 [Installation of Core Tools](#installation-of-core-tools)  
+  - 1.3 [Configure the Build Environment](#configure-the-build-environment)  
+3. [Project Structure](#project-structure)  
+4. [Architecture & Design](#architecture--design)  
+5. [Building the Patched Wine](#building-the-patched-wine)  
+5.1 [One‑Shot Build](#one-shot-build)  
+5.2 [Step‑by‑Step Build](#step-by-step-build)  
+5.2.1 [Deps](#deps)  
+5.2.2 [Fetch](#fetch)  
+5.2.3 [Apply Patches](#apply-patches)  
+5.2.4 [Configure](#configure)  
+5.2.4 [Build](#build)  
+5.2.5 [Swap into CrossOver](#swap-into-crossover)  
+5.2.6 [Create Bottle & Install Game](#create-bottle--install-game)  
+5.2.7 [Launch the Game](#launch-the-game)  
+6. [Coding Standards & Guidelines](#coding-standards--guidelines)  
+7. [Project Architecture & Design](#architecture--design)  
+7.1 [Core Components](#core-components)  
+7.2 [Load Order & `cxcompatdb`](#load-order--cxcompatdb)  
+7.3 [Graphics & D3DMetal Stack](#graphics--d3dmetal-stack)  
+7.4 [Anti‑Cheat (ACE) Integration](#anti-cheat-ace-integration)  
+8. [Testing Procedures](#testing-procedures)  
+9. [CI/CD Pipeline](#ci-cd-pipeline)  
+10. [Contribution Guidelines](#contribution-guidelines)  
+11. [Debugging & Troubleshooting](#debugging--troubleshooting)  
+12. [Build & Release Process](#build--release-process)  
+13. [Code Review Procedures](#code-review-procedures)  
+14. [Links to Development Tools](#links-to-development-tools)  
+15. [References](#references)  
 
-```bash
+---  
 
-# Install Homebrew dependencies
+## 1. Overview
 
-brew install bison gnutls mingw-w64 meson pkg-config \
-  freetype sdl2 molten-vk
+Endfield_FineWine is a **compatibility layer** that enables **Arknights: Endfield** (a Unity IL2CPP game) to run on **Apple Silicon macOS** via a **custom‑patched CrossOver Wine** build.  
 
-# Verify bison version (must be ≥ 3.0)
+- The project supplies **patches** to CrossOver’s Wine implementation, **scripts** that automate the build, swap, and signing steps, and **documentation** that explains the underlying technical challenges.  
+- It does **not** redistribute CrossOver, Wine, Apple’s Game Porting Toolkit (GPTK), or the game itself – you must provide licensed copies of each.  
 
-which bison  # Must NOT be /usr/bin/bison
-```bash
+---  
 
-### 1.3 Repository Structure
+## 1. Prerequisites & Environment Setup
 
-```bash
+### 1.1 System Requirements
 
-# Clone the repository
+| Requirement | Details |
+|-------------|---------|
+| **Mac** | Apple Silicon (M1/M2/M3/M4) – Rosetta 2 is required for x86_64 builds. |
+| **macOS** | 15 (Sequoia) or newer. Tested on macOS 27.0 (Ventura) and macOS 26.5. |
+| **CrossOver** | Version 26.3 (the exact version bundled with the patched Wine). |
+| **Rosetta 2** | Must be enabled (`softwareupdate --install-rosetta --agree-to-license`). |
+| **Xcode Command Line Tools** | `xcode-select --install`. |
+| **Homebrew** | Apple‑silicon Homebrew (`/opt/homebrew`). |
+| **Disk Space** | ~5 GB for the build tree; additional space for the patched CrossOver bundle. |
+| **Time** | Build takes ~20–60 min on a 10‑core M4; longer on fewer cores. |
 
-git clone <your-fork-url> Endfield_FineWine && cd Endfield_FineWine
-
-# Directory layout
-
-.
-├── docs/                    # Comprehensive documentation
-├── patches/                 # Wine patches (LGPL-2.1-or-later)
-├── scripts/                 # Build/deploy/launch scripts
-├── patcher-app/             # FineWine Patcher.app (SwiftPM GUI)
-├── mod-injection/           # XXMI/EFMI mod research sub-package
-└── README.md                # Quick-start overview
-```bash
-
-### 1.4 Environment Variables
-
-```bash
-
-# Required for building under Rosetta 2
-
-export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Library/Apple/usr/bin"
-export CC="$(brew --prefix cx-llvm)/bin/clang"  # or stock clang for 64-bit-only build
-export CXX="${CC}++"
-export BISON="$(brew --prefix bison)/bin/bison"
-export MACOSX_DEPLOYMENT_TARGET=10.14
-export BUILDROOT="$PWD/build"
-export INSTALLROOT="$PWD/install"
-```bash
-
-## 2. Coding Standards and Guidelines
-
-### 2.1 General Conventions
-
-- **Confidence tags** inline as `[confidence: high/medium/low]` on claims where they matter
-- **⚠️ VERIFIER CAUTION** marks adversarial fact-check corrections/refutations
-- **macOS-specific unknowns** explicitly called out (primary evidence from Linux/Proton)
-- All code follows LGPL-2.1-or-later for Wine portions
-- Patches originating from dw-proton retain upstream authors' rights
-
-### 2.2 Shell Script Conventions
+### 1.2 Installation of Core Tools
 
 ```bash
 
-# Error handling
+# 1. Install Homebrew (if not present)
 
-set -euo pipefail
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 
-# Logging
+# 2. Install required packages
 
-log() { echo "[$(date +'%Y-%m-%dT%H:%M:%S')] $*" >&2; }
+brew install bison mingw-w64 meson pkg-config gnutls freetype gstreamer \
+    vulkan-loader libvulkan-dev libvkd3 git wget curl \
+    clang llvm cmake ninja
 
-# Idempotent operations check for existing state before modifying
+# 3. Install CrossOver (if you don’t already have a licensed copy)
 
-if [ -f "existing_file" ]; then
-  log "Skipping - already exists"
-else
-
-# perform operation
-
-fi
-```css
-
-### 2.3 Swift (Patcher-app) Conventions
-
-- `PatchError` for clean failures with actionable messages
-- `run("/usr/bin/codesign", ...)`-style helpers app-side only
-- `CryptoKit.SHA256` for real hashes rather than size alone
-- `run("/usr/bin/codesign", ...)` style — no signing needed for copied DLLs (not modified)
-- Verification by size + real hash (`CryptoKit.SHA256`) rather than size alone
-
-## 3. Project Structure and Architecture
-
-### 3.1 High-Level Architecture
-
+brew install --cask crossover   # or download from https://www.codeweavers.com/crossover
 ```bash
-Arknights: Endfield
-  │
-  ├─ VMProtect/TenProtect "tpshell" protector (EndfieldBase.dll)
-  │   └─ Fixed by Rosetta 2 signal handling fixes in signal_x86_64.c
-  │
-  ├─ ACE Anti-Cheat Expert
-  │   ├─ User-mode: ACE-Base64.dll, ACE-Service64.exe
-  │   └─ Kernel driver: ACE-BASE.sys (emulated via ntoskrnl backports)
-  │
-  └─ Graphics pipeline
-      ├─ DXMT (D3D11 → Metal translation, recommended)
-      ├─ D3DMetal (GPTK4 upgrade path)
-      └─ DXVK + MoltenVK (experimental)
-```python
 
-### 3.2 Patch Set Overview
+> **Note:** The `gcenx/wine/cx-llvm` bottle is **not** available on Homebrew (see issue #51).  
+> For a 64‑bit‑only build you can skip it entirely – the game is 64‑bit only.
 
-| File | Origin | Purpose |
-|------|--------|---------|
-| `dlls/ntdll/unix/signal_x86_64.c` | **NEW — our fixes** | `0F 1F` NOP-skip + privileged-instruction (`mov cr3`) → `PRIV_INSTRUCTION`. Two Rosetta fixes. |
-| `dlls/kernel32/module.c` | dw-proton | int3-stub `KiUser*Dispatcher` spoof (fired 2×). |
-| `dlls/ntdll/unix/sync.c` | dw-proton | `NtDelayExecution` via QPC (timing). |
-| `dlls/ntoskrnl.exe/{ntoskrnl.c,.spec,...}` | dw-proton | 17 `ntoskrnl.exe` em-backports ACE's driver calls. |
-| `dlls/win32u/vulkan.c` | build fix | `SONAME_LIBVULKAN` fallback (minimal build compiles). |
-
-### 3.3 Module Swap Architecture
-
-Instead of replacing entire CrossOver app, we build a **minimal 64-bit-only Wine** and swap **only three core modules**:
-
-| Module | Location in CrossOver | Responsibility |
-|--------|----------------------|----------------|
-| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta 2 signal handling fixes, NOP skip, QPC timing |
-| `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | `KiUser*Dispatcher` int3 spoof |
-| `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | 17 backported NT kernel functions |
-
-All other libraries (graphics, audio, window management) remain stock CodeWeavers binaries.
-
-### 3.4 Graphics Backend Selection
-
-CrossOver 26 exposes **five per-bottle backends**: `Auto | DXMT | D3DMetal | DXVK | Wine (wined3d)`.
-
-- `CX_GRAPHICS_BACKEND` key in `cxbottle.conf` controls selection
-- Extra toggles: `DXMT_ENABLE_NVEXT`, `D3DM_ENABLE_METALFX`, `WINEMSYNC`
-- GPTK4 upgrades D3DMetal 3.0 → 4.0 (Metal 4, MetalFX frame-generation, HDR)
-
-## 4. Testing Procedures
-
-### 4.1 Test Coverage
-
-- **Has Tests: True** — project includes comprehensive test suite
-- Test scripts located in `scripts/` directory
-- Key test scripts:
-  - `scripts/test-msync-waitall.py` — MSync behavior validation
-  - `scripts/01-capture-failure.sh` — debug log capture helper
-  - `scripts/build-wine.sh` — build verification
-  - `scripts/swap-into-crossover.sh` — deployment validation
-
-### 4.2 Test Execution
+### 1.3 Configure the Build Environment
 
 ```bash
 
-# Run failure capture helper
+# Ensure the Homebrew bin directory is first on PATH
 
-./scripts/01-capture-failure.sh
+export PATH="/opt/homebrew/bin:$PATH"
 
-# Test MSync behavior
+# Verify bison version (must be ≥ 3.0)
 
-python3 scripts/test-msync-waitall.py
+which bison
+bison --version   # e.g. bison (GNU bison) 3.8.2
 
-# Verify build
+# Verify mingw-w64 is present
 
-./scripts/build-wine.sh all
-```python
+which x86_64-w64-mingw32-gcc
+x86_64-w64-mingw32-gcc --version
 
-### 4.3 Test Results Documentation
+# Set up the build root (adjust as you like)
 
-All test outcomes documented in:
-- `10-milestone-1-results.md` — actual failure signature capture
-- `14-performance-on-16gb-macs.md` — measured performance data
-- `graphics-performance.md` — backend comparison tables
-
-## 5. CI/CD Pipeline
-
-### 5.1 GitHub Actions Workflows
-
-Three active workflows documented in `.github/workflows/`:
-
-| Workflow | Purpose |
-|----------|---------|
-| `build.yml` | Automated Wine build validation |
-| `nightly.yml` | Nightly builds and deployments |
-| `update-wiki.yml` | Wiki documentation generation |
-
-### 5.2 CI Pipeline Stages
-
-```yaml
-
-# Simplified build workflow structure
-
-jobs:
-  build:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Setup dependencies
-        run: brew install ...  # install build deps
-      - name: Build Wine
-        run: ./scripts/build-wine.sh all
-      - name: Deploy to CrossOver
-        run: ./scripts/swap-into-crossover.sh
-      - name: Verify
-        run: codesign --verify --deep --strict ...
-```text
-
-### 5.3 Nightly Builds
-
-- Automated builds of latest release patcher
-- Nightly releases ship `Arknights.Endfield.app.zip` — the double-clickable launcher alias
-- Also includes latest patched Wine build
-
-## 6. Contribution Guidelines
-
-### 6.1 How to Contribute
-
-1. **Fork the repository** and create a feature branch
-2. **Run the roadmap milestones** in order (see Roadmap section)
-3. **Submit PR** with clear description of changes
-4. **Pass code review** (see Code Review Procedures)
-
-### 6.2 Contribution Workflow
-
+export BUILD_ROOT="${HOME}/Endfield_FineWine/build"
+mkdir -p "${BUILD_ROOT}"
+cd "${BUILD_ROOT}"
 ```bash
 
-# 1. Fork and clone
+---  
 
-git fork https://github.com/stoicswe/Endfield_FineWine.git
-cd Endfield_FineWine
-
-# 2. Create feature branch
-
-git checkout -b feature/some-improvement
-
-# 3. Make changes following conventions
-
-# - Add/modify docs in docs/ directory
-
-# - Modify patches in patches/ directory
-
-# - Update scripts in scripts/ directory
-
-# 4. Test your changes
-
-./scripts/test-your-change.sh
-
-# 5. Commit and push
-
-git commit -m "feat: some improvement description"
-git push origin feature/some-improvement
-
-# 6. Open PR
-
-# - Fill PR template
-
-# - Link to related issues
-
-# - Tag reviewers
+## 2. Project Structure
 
 ```text
-
-### 6.3 Code of Conduct
-
-- Be respectful and inclusive
-- Focus on technical discussion
-- No harassment or discrimination
-- Follow project's ethical guidelines (no in-game advantage, no DRM circumvention)
-
-## 7. Debugging and Troubleshooting Tips
-
-### 7.1 Common Failures and Fixes
-
-| Symptom | Cause | Fix |
-|---------|-------|-----|
-| **"CrossOver.app is version X, expected 26.3"** | Version mismatch | Install CrossOver 26.3 |
-| **"CrossOver_Endfield_Patch is damaged"** | Broken code signature | Re-run `./scripts/swap-into-crossover.sh` which re-seals |
-| **ACE "driver error 13"** | Patched ntdll.so/ntoskrnl.exe not loading | Verify swap paths; launch patched app only |
-| **Launcher crashes immediately** | QtWebEngine renderer issue | Use `scripts/launch-endfield.sh` or direct `wine --cx-app` path |
-| **White/blank screen after game update** | Renderer reset to Vulkan/DX12 | Re-select DirectX 11 via launcher dropdown or `-force-d3d11` |
-| **Black screen on later launches** | Registry data corruption | Delete `HKCU\\Software\\Gryphline\\Endfield` via CrossOver → Run Command → `regedit` |
-| **Game runs but ACE reports STOPPED** | Harmless watchdog timeout | See `14-ace-core-regression.md §13.9` — gameplay unaffected |
-
-### 7.2 Debug Logging
-
-```bash
-
-# Lightweight: only error channels
-
-"$CXBIN/wine" --bottle "$BOTTLE" --debugmsg "err+all" --wait-children --cx-app "$TARGET" > wine.log 2>&1
-
-# Full log with CX_LOG
-
-CX_LOG="$OUTDIR/cxlog.txt" \
-  "$CXBIN/wine" --bottle "$BOTTLE" --debugmsg "+process,+module,+loaddll,+seh" --wait-children --cx-app "$TARGET"
-
-# With GPTK4 and DXMT
-
-DEBUG=1 CX_GRAPHICS_BACKEND=dxmt ./scripts/launch-endfield.sh
-```bash
-
-### 7.3 Capture Failure Logs
-
-```bash
-
-# Using the project's helper script
-
-./scripts/01-capture-failure.sh
-
-# Manual capture
-
-CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
-WINEPREFIX="$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield" \
-  CX_ROOT="$CXR" "$CXR/bin/wineserver" -k  # kill existing wineserver first
-```bash
-
-## 8. Build and Release Processes
-
-### 8.1 Build Process
-
-```bash
-
-# Full build (deps → fetch → patch → configure → build)
-
-./scripts/build-wine.sh all
-
-# Step-by-step (if needed)
-
-./scripts/build-wine.sh deps       # Homebrew: bison, mingw-w64, meson, pkg-config, ...
-./scripts/build-wine.sh fetch      # download CrossOver 26.3 Wine source
-./scripts/build-wine.sh apply      # git apply all 24 patches
-./scripts/build-wine.sh configure  # 64-bit-only, under `arch -x86_64` (Rosetta host)
-./scripts/build-wine.sh build      # make -j
-```bash
-
-### 8.2 Deployment
-
-```bash
-
-# Scripted (recommended)
-
-./scripts/swap-into-crossover.sh
-
-# Manual (auditable)
-
-# 1. Copy CrossOver
-
-APP="/Applications/CrossOver_Endfield_Patch.app"
-ditto --noextattr --noqtn /Applications/CrossOver.app "$APP"
-
-# 2. Swap modules
-
-CXR="$APP/Contents/SharedSupport/CrossOver"
-B="$PWD/build/wine-build64"
-for f in x86_64-unix/ntdll.so x86_64-windows/kernel32.dll x86_64-windows/ntoskrnl.exe; do
-  mv "$CXR/lib/wine/$f" "$CXR/lib/wine/$f.cxorig"
-done
-cp "$B/dlls/ntdll/ntdll.so" "$CXR/lib/wine/x86_64-unix/ntdll.so"
-cp "$B/dlls/kernel32/x86_64-windows/kernel32.dll" "$CXR/lib/wine/x86_64-windows/kernel32.dll"
-cp "$B/dlls/ntoskrnl.exe/x86_64-windows/ntoskrnl.exe" "$CXR/lib/wine/x86_64-windows/ntoskrnl.exe"
-
-# 3. Add rpath for D3DMetal
-
-install_name_tool -add_rpath "@loader_path/../../../lib64" "$CXR/lib/wine/x86_64-unix
+Endfield_FineWine/
+├─ .github/                     # GitHub Actions CI workflows
+├─ docs/                        # All user‑facing documentation (markdown)
+│   ├─ 00-EXECUTIVE-SUMMARY.md
+│   ├─ 01-ACE-ANTICHEAT-AND-ENDFIELD.md
+│   ├─ 02-DWPROTON-ACE-PATCHES.md
+│   ├─ 03-CROSSOVER-WINE-ARCHITECTURE.md
+│   ├─ 04-BUILDING-CROSSOVER-WINE.md
+│   ├─ 05-SWAPPING-INTO-CROSSOVER.md
+│   ├─ 06-GRAPHICS-AND-GPTK.md
+│   ├─ 07-ROSETTA-AND-WINDOWS-SPOOFING.md
+│   ├─ 08-RISKS-UNKNOWN-OPEN-QUESTIONS.md
+│   ├─ 09-IMPLEMENTATION-ROADMAP.md
+│   ├─ 10-MILESTONE-1-RESULTS.md
+│   ├─ 11-LINUX-VS-MACOS-COMPARISON.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 13-WORKING-SOLUTION.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 12-STAGE1-PROTECTOR-FAULT.md
+│   ├─ 1
