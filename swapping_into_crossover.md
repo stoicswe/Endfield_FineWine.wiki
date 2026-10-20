@@ -1,117 +1,82 @@
-# Swapping Modules into CrossOver
+# Swapping Into Crossover
 
-> **Engineering Reference** · Endfield_FineWiki
->
-> This page documents the **surgical module swap** that deploys the patched Wine build into a copy of CodeWeavers CrossOver, producing `/Applications/CrossOver_Endfield_Patch.app`. It covers the architecture, the scripted and manual deployment methods, code-signing / bundle re-sealing, GPTK4 integration, and verification.
+## Overview
 
----
+This document provides comprehensive documentation for the `swap-into-crossover.sh` script and the process of deploying a custom-patched Wine build into a CrossOver application bundle. This is a critical step in the Endfield_FineWine project that enables Arknights: Endfield to run on Apple Silicon macOS.
 
-## 1. Overview
+## What This Document Covers
 
-Arknights: Endfield cannot run on stock CrossOver because three independent layers block it: the VMProtect/TenProtect protector, the ACE anti-cheat, and Rosetta 2 signal-handling bugs on Apple Silicon. The fix lives in **only three Wine modules**:
+- Understanding the swap process and its purpose
+- Prerequisites and requirements
+- Step-by-step deployment instructions
+- Code signing and bundle integrity
+- Troubleshooting common issues
+- Advanced configuration options
 
-| Patched module | Location in CrossOver bundle | Responsibility |
-|---|---|---|
-| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta 2 signal fixes (`0F 1F` NOP skip, `mov cr3` privileged-instruction classification), `NtDelayExecution` QPC timing |
-| `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | `KiUser*Dispatcher` int3 spoof (tpshell workaround) |
-| `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | 17 backported NT kernel functions from dw-proton |
+## Background: Why We Need to Swap
 
-Instead of replacing the entire CrossOver application (which bundles proprietary components, custom Clang builds, and graphics runtimes), we build a **minimal 64-bit-only Wine** and swap just these three core modules into a copy of `CrossOver.app`. All other libraries—graphics, audio, window management, fonts, TLS—remain stock CodeWeavers binaries.
+CrossOver (CodeWeavers' commercial Wine distribution) provides a robust platform for running Windows applications on macOS. However, for Arknights: Endfield to function properly, we need to inject custom Wine modules that:
 
-> **Why only three modules?** The patched Wine build is intentionally minimal (no bundled fonts/TLS/graphics libs). CrossOver already provides everything else, so swapping the full tree is unnecessary and risks breaking the D3DMetal/GPTK integration.
+1. Fix Rosetta 2 signal handling bugs
+2. Implement missing NT kernel functions for ACE anti-cheat compatibility
+3. Enable proper timing mechanisms
 
----
+Rather than building a complete replacement for CrossOver, we surgically swap only the necessary modules into an existing CrossOver installation.
 
-## 2. Architecture: The `LC_RPATH` / `cxcompatdb.so` Dependency
+## Prerequisites
 
-CrossOver's `ntdll.so` dynamically loads `cxcompatdb.so` at process startup to configure graphics backends (e.g. `CX_GRAPHICS_BACKEND=d3dmetal`). `cxcompatdb.so` depends on `@rpath/libgnutls.30.dylib` in `lib64/`.
-
-dyld resolves rpaths through the **calling image** (`ntdll.so`). Because the minimal Wine build did not carry CrossOver's custom rpath, `cxcompatdb.so` would silently fail to load, falling back to WineD3D and producing DirectX device creation failure (`0x80004005`).
-
-The fix: bake `@loader_path/../../../lib64` directly into `ntdll.so`'s `LC_RPATH` using `install_name_tool`, ensuring D3DMetal initializes correctly.
-
-```text
-ntdll.so (patched)
-  └─ dlopen cxcompatdb.so
-       └─ needs @rpath/libgnutls.30.dylib
-            └─ resolved via ntdll.so's LC_RPATH: @loader_path/../../../lib64
-```text
-
----
-
-## 3. Prerequisites
+### System Requirements
 
 | Requirement | Details |
-|---|---|
-| **macOS** | 15 (Sequoia) or newer; tested on 26.5 and 27.0 |
-| **Hardware** | Apple Silicon (M-series). Intel is not supported. |
+|-------------|---------|
+| **Mac** | Apple Silicon (M-series); Intel not supported |
+| **macOS** | 15 (Sequoia) or newer — tested on 27.0 / 26.5 |
 | **Rosetta 2** | Required: `softwareupdate --install-rosetta --agree-to-license` |
-| **CrossOver** | **26.3**, licensed, from [codeweavers.com](https://www.codeweavers.com/crossover). The swapped modules must match this Wine 11.0 ABI. |
-| **Build tree** | Patched Wine built via `./scripts/build-wine.sh all` (~5 GB, ~10–60 min depending on hardware) |
-| **Disk space** | ~5 GB for the build tree plus the CrossOver copy |
+| **CrossOver** | **26.3**, licensed, from [codeweavers.com](https://www.codeweavers.com/crossover) |
+| **Xcode CLT** | `xcode-select --install` |
+| **Homebrew** | [brew.sh](https://brew.sh) |
 
----
+### Build Artifacts
 
-## 4. Method 1: Scripted Deployment (Recommended)
+Before running the swap script, ensure you have:
 
-The `scripts/swap-into-crossover.sh` script automates the entire process:
+- A successfully built patched Wine (from `scripts/build-wine.sh all`)
+- The build output in `build/wine-build64/`
 
-1. Copies `/Applications/CrossOver.app` into a staging folder
-2. Swaps in the patched modules (plus GPTK4's D3DMetal if `GPTK_DIR` is set)
-3. Adds the `lib64` rpath to `ntdll.so`
-4. Re-seals the bundle with an ad-hoc signature
-5. Verifies the bundle before first launch
-6. Moves it into place as `/Applications/CrossOver_Endfield_Patch.app`
-7. Creates a double-clickable `Arknights Endfield.app` launcher beside it
+## The Swap Process
 
-### Basic usage
+### Basic Usage
 
 ```bash
 ./scripts/swap-into-crossover.sh
 ```bash
 
-### With GPTK4 / D3DMetal
+This script performs the following operations:
 
-Mount Apple's *"Evaluation environment for Windows games …"* DMG first, then point the script at its `redist/lib/external` folder:
+1. Copies `/Applications/CrossOver.app` to a staging location
+2. Swaps in the patched Wine modules
+3. Optionally installs GPTK4/D3DMetal if `GPTK_DIR` is set
+4. Re-signs the bundle with an ad-hoc signature
+5. Verifies the signature integrity
+6. Moves the patched app to `/Applications/CrossOver_Endfield_Patch.app`
+7. Creates a double-clickable launcher alias
 
-```bash
-GPTK_DIR="/Volumes/<mounted GPTK volume>/redist/lib/external" ./scripts/swap-into-crossover.sh
-```bash
+### Manual Deployment (Advanced)
 
-> GPTK4 is **optional** for DXMT (`-force-d3d11`). It upgrades the separate D3DMetal backend (3.0 → 4.0) and is macOS 27-era software. See [graphics-performance.md](../graphics-performance.md#installing-gptk4-optional).
-
-### Script options
-
-| Option / Env var | Meaning |
-|---|---|
-| `GPTK_DIR` | Path to GPTK's `redist/lib/external` for D3DMetal replacement |
-| `SKIP_GPTK=1` | Rebuild with stock D3DMetal 3.0 (revert GPTK4) |
-| `MOD_CHAIN=1` | Optional mod-chain (EFMI) phase — see [mod-injection/08](../mod-injection/08-patcher-integration-plan.md) |
-
----
-
-## 5. Method 2: Manual Deployment (Auditable)
-
-If you prefer to perform the swap by hand (e.g. to understand or audit it), follow these steps exactly.
-
-### 5.1 Copy CrossOver
+If you prefer to understand or audit the process, here's the manual approach:
 
 ```bash
 
-# Must be CrossOver 26.3; the original stays intact
+# Copy CrossOver (must be 26.3) so the original stays intact
 
 APP="/Applications/CrossOver_Endfield_Patch.app"
 ditto --noextattr --noqtn /Applications/CrossOver.app "$APP"
 
 CXR="$APP/Contents/SharedSupport/CrossOver"
 B="$PWD/build/wine-build64"
-```bash
 
-### 5.2 Swap the three patched modules
+# Swap the 3 patched modules (move the originals aside as backups)
 
-Move the originals aside as backups (`.cxorig`), then copy the patched builds in:
-
-```bash
 for f in x86_64-unix/ntdll.so x86_64-windows/kernel32.dll x86_64-windows/ntoskrnl.exe; do
   mv "$CXR/lib/wine/$f" "$CXR/lib/wine/$f.cxorig"
 done
@@ -119,104 +84,238 @@ done
 cp "$B/dlls/ntdll/ntdll.so"                           "$CXR/lib/wine/x86_64-unix/ntdll.so"
 cp "$B/dlls/kernel32/x86_64-windows/kernel32.dll"     "$CXR/lib/wine/x86_64-windows/kernel32.dll"
 cp "$B/dlls/ntoskrnl.exe/x86_64-windows/ntoskrnl.exe" "$CXR/lib/wine/x86_64-windows/ntoskrnl.exe"
-```bash
 
-### 5.3 Fix the `ntdll.so` rpath and re-sign the module
+# ntdll.so needs CrossOver's lib64 rpath (cxcompatdb -> gnutls -> D3DMetal), then an ad-hoc signature
 
-```bash
 install_name_tool -add_rpath "@loader_path/../../../lib64" "$CXR/lib/wine/x86_64-unix/ntdll.so"
 codesign --force --sign - "$CXR/lib/wine/x86_64-unix/ntdll.so"
-```bash
 
-### 5.4 Re-seal the outer bundle
+# Re-seal the outer bundle ad-hoc (nested CodeWeavers signatures and the app's entitlements are
 
-Editing the bundle breaks its code-signature seal. A bundle with a broken seal is flagged as "damaged" and every binary inside is killed (exit 137). **Do not just delete the seal** — re-seal it:
+# kept) and verify it BEFORE the first launch — a bundle with a broken seal gets flagged as
 
-```bash
+# "damaged" and every binary in it is killed. Don't just delete the seal.
+
 xattr -drs com.apple.quarantine "$APP"
-xattr -rd  com.apple.FinderInfo "$APP"
+xattr -rd com.apple.FinderInfo "$APP"
 codesign --force --sign - --preserve-metadata=entitlements "$APP"
 codesign --verify --deep --strict "$APP" && echo "patched app verifies"
-```python
+```bash
 
-> `--preserve-metadata=entitlements` keeps CodeWeavers' entitlements (e.g. `disable-library-validation`, camera/mic) while applying a fresh ad-hoc signature to the outer bundle.
+## Module Swap Details
 
----
+### What Gets Swapped
 
-## 6. Bundle Identifier Isolation (Important)
+| Module | Location | Purpose |
+|--------|----------|---------|
+| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta 2 signal handling fixes, NOP skip, QPC timing |
+| `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | `KiUser*Dispatcher` int3 spoof |
+| `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | 17 backported NT kernel functions |
 
-If the patched app keeps `CFBundleIdentifier = com.codeweavers.CrossOver`, macOS Launch Services treats the original and patched copies as interchangeable. Bottle-created app launchers may delegate to the original `CrossOver.app`, bypassing the patched anti-cheat modules and causing an instant crash.
+### Why These Specific Modules
 
-To isolate the environment:
+The swap is intentionally minimal:
 
-1. Change `CFBundleIdentifier` in `Contents/Info.plist` to `com.codeweavers.CrossOvEF` (same byte length as stock).
-2. Unpack the seed launcher templates (`Menu Helper.cpbz2`, `Bottle Helper.cpbz2`), patch their internal `Info.plist` and Mach-O binaries to target `com.codeweavers.CrossOvEF`, re-sign ad-hoc, and repack.
-3. Newly created app launchers from the patched CrossOver will then always route to the patched build.
+- **ntdll.so**: Contains the core Rosetta 2 fixes for handling multi-byte NOPs and privileged instructions
+- **kernel32.dll**: Provides the anti-cheat dispatcher spoof
+- **ntoskrnl.exe**: Implements missing NT kernel functions required by ACE
 
----
+All other libraries (graphics, audio, window management, fonts, TLS) remain stock CodeWeavers binaries.
 
-## 7. Verification
+## Code Signing and Bundle Integrity
 
-Before launching the game, verify the patched bundle:
+### The Challenge
+
+CrossOver's bundle is signed with CodeWeavers' Developer ID. When we modify binaries inside the bundle, we must re-sign them. However, simply stripping the signature can cause issues with macOS's library validation.
+
+### The Solution
+
+Our approach:
+
+1. **Ad-hoc re-sign the outer bundle** with `codesign --force --sign - --preserve-metadata=entitlements`
+2. **Keep nested binaries signed** with CodeWeavers' original signatures
+3. **Verify integrity** before first launch
+
+### Verification Steps
 
 ```bash
+
+# Check the patched app's signature
+
+codesign -dv --entitlements :- /Applications/CrossOver_Endfield_Patch.app
+
+# Verify the bundle
+
+spctl -a -vv /Applications/CrossOver_Endfield_Patch.app
+
+# Deep verification
+
 codesign --verify --deep --strict /Applications/CrossOver_Endfield_Patch.app
 ```bash
 
-Expected output: no errors, exit code 0. You should also see every process log:
+## GPTK4 Integration (Optional)
 
-```text
-set_graphics_backend using d3dmetal as the graphics backend
-```text
+If you have Apple's Game Porting Toolkit 4 installed, you can integrate it during the swap:
 
-If you see `error loading cxcompatdb.so: Library not loaded: @rpath/libgnutls.30.dylib`, the rpath fix on `ntdll.so` was not applied correctly.
+```bash
+GPTK_DIR="/Volumes/<mounted GPTK volume>/redist/lib/external" ./scripts/swap-into-crossover.sh
+```bash
 
----
+Or manually:
 
-## 8. Code-Signing Deep Dive
+```bash
+GPTK_VOL="/Volumes/<mounted GPTK volume>"
+APP="/Applications/CrossOver_Endfield_Patch.app"
+cd "$APP/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external"
 
-### Why re-seal instead of stripping?
+mv D3DMetal.framework D3DMetal.framework-old
+mv libd3dshared.dylib  libd3dshared.dylib-old
 
-CrossOver's bundle carries CodeWeavers' Developer ID signatures. Simply stripping `Contents/CodeResources` and `Contents/_CodeSignature` (what CXPatcher does by default) works **only while the copy has no `com.apple.provenance` extended attribute**. macOS attaches `com.apple.provenance` to files created by Gatekeeper-checked apps. Once present, a stripped bundle has **every binary SIGKILLed on exec** (`wineserver --version` exits 137), and macOS shows *"CrossOver_Endfield_Patch is damaged and can't be opened"* on every attempt. After the first failure, macOS also tags the bundle with `com.apple.macl` and blocks further edits inside it.
+ditto --noextattr --noqtn "$GPTK_VOL/redist/lib/external/" .
 
-### Verified recipe (CrossOver 26.3 / macOS 27.0 / M4)
+cd - >/dev/null
+xattr -rd com.apple.FinderInfo "$APP"
+codesign --force --sign - --preserve-metadata=entitlements "$APP"
+codesign --verify --deep --strict "$APP" && echo "patched app verifies"
+```bash
+
+## Advanced Options
+
+### Environment Variables
+
+| Variable | Purpose |
+|----------|---------|
+| `GPTK_DIR` | Path to GPTK4 redist directory for D3DMetal integration |
+| `SKIP_GPTK` | Set to `1` to skip GPTK4 installation |
+| `MOD_CHAIN` | Set to `1` to enable mod chain support |
+| `MOD_BOTTLE` | Specify the bottle name for mod chain |
+
+### Command Line Flags
 
 ```bash
 
-# On a fresh copy that has never been launched
+# Skip GPTK4 installation
 
-xattr -drs com.apple.quarantine CrossOver_Endfield_Patch.app
-xattr -rd  com.apple.FinderInfo  CrossOver_Endfield_Patch.app
-codesign --force --sign - --preserve-metadata=entitlements CrossOver_Endfield_Patch.app
-codesign --verify --deep --strict CrossOver_Endfield_Patch.app
+SKIP_GPTK=1 ./scripts/swap-into-crossover.sh
+
+# Enable mod chain support
+
+MOD_CHAIN=1 MOD_BOTTLE="Arknights Endfield" ./scripts/swap-into-crossover.sh
+
+# Rebuild with GPTK4
+
+GPTK_DIR="/path/to/gptk/redist/lib/external" ./scripts/swap-into-crossover.sh
 ```text
 
-Key behaviors:
-- Nested binaries keep CodeWeavers' Developer ID signatures.
-- `bin/wineloader` and `bin/wineserver` carry `com.apple.security.cs.disable-library-validation`, so they load the ad-hoc-signed `ntdll.so`.
-- Swapped PE modules (`kernel32.dll`, `ntoskrnl.exe`) need no signature of their own — stock CrossOver PE files have none; the bundle seal covers them.
-- GPTK's `D3DMetal.framework` / `libd3dshared.dylib` keep Apple's signature when copied with `ditto --noextattr`.
-- Replace swapped files with `mv` + `cp` rather than overwriting in place, and don't launch the bundle before it verifies.
+## Troubleshooting
 
----
+### Common Issues
 
-## 9. Troubleshooting
+#### "CrossOver_Endfield_Patch is damaged and can't be opened"
 
-| Symptom | Cause | Fix |
-|---|---|---|
-| **"CrossOver_Endfield_Patch is damaged and can't be opened"** (repeatedly) | Broken bundle seal or `com.apple.provenance` xattr present | Re-run `./scripts/swap-into-crossover.sh`, which re-seals. If you hand-edited files inside the app, re-seal: `codesign --force --sign - --preserve-metadata=entitlements /Applications/CrossOver_Endfield_Patch.app` |
-| Binaries killed with exit 137 | Seal stripped while `com.apple.provenance` xattr is present | Re-seal the outer bundle ad-hoc (see §8) |
-| `d3d11: failed to create device and context (80004005)` | `cxcompatdb.so` failed to load → no D3DMetal backend | Verify `install_name_tool -add_rpath "@loader_path/../../../lib64"` was applied to `ntdll.so` |
-| ACE "driver error 13" | Patched `ntdll.so`/`ntoskrnl.exe` not loading | Verify swap paths and that you launched the *patched* app, not stock CrossOver |
-| `err:ntoskrnl:KeBugCheckEx 65636157 0 0 0 0` | Late-2026 ACE-CORE driver regression | Apply `ace-core/0001–0014` patches; see [14-ace-core-regression.md](../project-information/14-ace-core-regression.md) |
-| Launcher crashes from CrossOver GUI Start button | QtWebEngine/Chromium renderer failure on that path | Use the generated `Arknights Endfield.app` (direct `wine --cx-app` path) or `scripts/launch-endfield.sh` |
+**Cause**: The bundle's signature is broken or the quarantine attribute wasn't properly removed.
 
-For deeper engineering detail, see [troubleshooting.md](../troubleshooting.md) and [12-stage1-protector-fault.md](../project-information/12-stage1-protector-fault.md).
+**Solution**:
+```bash
 
----
+# Remove quarantine and re-sign
 
-## 10. Related Documentation
+xattr -drs com.apple.quarantine /Applications/CrossOver_Endfield_Patch.app
+xattr -rd com.apple.FinderInfo /Applications/CrossOver_Endfield_Patch.app
+codesign --force --sign - --preserve-metadata=entitlements /Applications/CrossOver_Endfield_Patch.app
+codesign --verify --deep --strict /Applications/CrossOver_Endfield_Patch.app
+```text
 
-| Doc | Relevance |
-|---|---|
-| [installation.md](../installation.md) | Full end-to
+#### "Operation not permitted" when modifying the app
+
+**Cause**: macOS's App Management protection prevents modifications to launched apps.
+
+**Solution**: Use the scripted path which builds a fresh copy, or move the app to Trash before modifying.
+
+#### "error while loading shared libraries" or similar
+
+**Cause**: The rpath for `cxcompatdb.so` is incorrect, preventing D3DMetal from loading.
+
+**Solution**: Ensure the rpath is correctly set:
+```bash
+install_name_tool -add_rpath "@loader_path/../../../lib64" \
+  /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib/wine/x86_64-unix/ntdll.so
+```bash
+
+### Verification Checklist
+
+Before launching the patched app:
+
+- [ ] `codesign --verify --deep --strict` passes
+- [ ] No `com.apple.quarantine` xattr remains
+- [ ] The three patched modules are in place
+- [ ] Original modules are backed up with `.cxorig` extension
+
+## Related Documentation
+
+- [Installation & Setup](installation.md) - Complete setup guide
+- [Technical Architecture](technical.md) - Deep dive into the patches
+- [Graphics Performance](graphics-performance.md) - Backend selection and GPTK4
+- [Troubleshooting](troubleshooting.md) - Common issues and solutions
+- [Building Wine](04-building-crossover-wine.md) - Build process details
+
+## Best Practices
+
+1. **Always backup your original CrossOver.app** before running the swap script
+2. **Verify the signature** before first launch to avoid macOS marking the bundle as damaged
+3. **Use the scripted approach** unless you have specific debugging needs
+4. **Keep the original CrossOver.app** for comparison and recovery
+5. **Test with a simple application first** before launching Endfield
+
+## The Swap Script in Detail
+
+The `swap-into-crossover.sh` script (located in `scripts/`) automates the entire process. Here's what it does:
+
+```bash
+
+# !/bin/bash
+
+# Key operations in swap-into-crossover.sh
+
+# 1. Set up paths
+
+DEST_APP="/Applications/CrossOver_Endfield_Patch.app"
+CXR="$DEST_APP/Contents/SharedSupport/CrossOver"
+
+# 2. Copy CrossOver if needed
+
+if [ ! -d "$DEST_APP" ]; then
+    ditto --noextattr --noqtn /Applications/CrossOver.app "$DEST_APP"
+fi
+
+# 3. Swap modules
+
+for f in x86_64-unix/ntdll.so x86_64-windows/kernel32.dll x86_64-windows/ntoskrnl.exe; do
+    mv "$CXR/lib/wine/$f" "$CXR/lib/wine/$f.cxorig"
+done
+
+cp build/wine-build64/dlls/ntdll/ntdll.so "$CXR/lib/wine/x86_64-unix/ntdll.so"
+cp build/wine-build64/dlls/kernel32/x86_64-windows/kernel32.dll "$CXR/lib/wine/x86_64-windows/kernel32.dll"
+cp build/wine-build64/dlls/ntoskrnl.exe/x86_64-windows/ntoskrnl.exe "$CXR/lib/wine/x86_64-windows/ntoskrnl.exe"
+
+# 4. Fix rpath and sign
+
+install_name_tool -add_rpath "@loader_path/../../../lib64" "$CXR/lib/wine/x86_64-unix/ntdll.so"
+codesign --force --sign - "$CXR/lib/wine/x86_64-unix/ntdll.so"
+
+# 5. Re-sign outer bundle
+
+xattr -drs com.apple.quarantine "$DEST_APP"
+xattr -rd com.apple.FinderInfo "$DEST_APP"
+codesign --force --sign - --preserve-metadata=entitlements "$DEST_APP"
+
+# 6. Verify
+
+codesign --verify --deep --strict "$DEST_APP"
+```bash
+
+## Conclusion
+
+The swap process is a delicate operation that requires careful attention to code signing and bundle integrity. By following the documented procedures and understanding the underlying mechanisms, you can successfully deploy a patched CrossOver that enables Arknights: Endfield to run on Apple Silicon macOS.
+
+Remember to always verify the signature before first launch, and keep your original CrossOver.app for recovery if needed.
