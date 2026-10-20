@@ -1,726 +1,503 @@
-# Endfield_FineWine - Development Documentation
+# Endfield_FineWine — Developer Documentation
 
-## Overview
+> **Arknights: Endfield on Apple Silicon macOS via custom-patched CrossOver Wine**
 
-Endfield_FineWine is a compatibility project that enables **Arknights: Endfield** to run on Apple Silicon macOS through a custom-patched CrossOver Wine. This project provides the necessary compatibility edits to bring the game to a near-native macOS gaming experience, including anti-cheat support and graphics translation optimizations.
+---
 
 ## Table of Contents
 
 1. [Development Environment Setup](#development-environment-setup)
-2. [Coding Standards & Guidelines](#coding-standards--guidelines)
-3. [Project Structure & Architecture](#project-structure--architecture)
+2. [Coding Standards and Guidelines](#coding-standards-and-guidelines)
+3. [Project Structure and Architecture](#project-structure-and-architecture)
 4. [Testing Procedures](#testing-procedures)
 5. [CI/CD Pipeline](#cicd-pipeline)
 6. [Contribution Guidelines](#contribution-guidelines)
-7. [Debugging & Troubleshooting](#debugging--troubleshooting)
-8. [Build & Release Processes](#build--release-processes)
+7. [Debugging and Troubleshooting](#debugging-and-troubleshooting)
+8. [Build and Release Processes](#build-and-release-processes)
 9. [Code Review Procedures](#code-review-procedures)
-10. [Development Tools & Resources](#development-tools--resources)
+10. [Development Tools](#development-tools)
 
 ---
 
 ## Development Environment Setup
 
-### Prerequisites
+### Hardware Requirements
 
-#### System Requirements
+| Component | Requirement |
+|---|---|
+| **Mac** | Apple Silicon (M-series); **Intel not supported** |
+| **macOS** | 15 (Sequoia) or newer — tested on 27.0 / 26.5 |
+| **Rosetta 2** | Required: `softwareupdate --install-rosetta --agree-to-license` |
+| **Disk Space** | ~5 GB for the build tree |
+| **Memory** | 16 GB minimum; 24 GB+ recommended |
 
-```bash
-
-# macOS (Apple Silicon)
-
-- macOS 15 (Sequoia) or newer (tested on 27.0, 26.5)
-- Rosetta 2 installed: softwareupdate --install-rosetta --agree-to-license
-- Apple Silicon (M-series) - Intel not supported
-
-# Development Tools
-
-- Xcode Command Line Tools: xcode-select --install
-- Homebrew: https://brew.sh
-- Git: git --version
-- Python 3.8+: python3 --version
-```python
-
-#### Required Homebrew Packages
+### Software Dependencies
 
 ```bash
 
-# Core build dependencies
+# Xcode Command Line Tools
 
-brew install bison git make pkg-config
+xcode-select --install
 
-# CrossOver Wine build dependencies
+# Homebrew (Apple Silicon, /opt/homebrew)
 
-brew install mingw-w64 meson
+# Install if not present:
 
-# Optional: For specific debugging
+/bin/bash -c "$(curl -fsSL https://brew.sh)"
 
-brew install lldb python3
-```python
+# Build dependencies
 
-#### CrossOver Installation
+brew install bison mingw-w64 meson pkg-config
+brew install freetype gnutls molten-vk sdl2
+
+# Additional tools
+
+brew install git make flex
+```bash
+
+### Repository Setup
 
 ```bash
 
-# Licensed CrossOver from CodeWeavers
+# Clone the repository
 
-# Download from: https://www.codeweavers.com/crossover
+git clone <your-fork-url> Endfield_FineWine
+cd Endfield_FineWine
 
-# Must be version 26.3 (matching Wine 11.0 ABI)
+# Initialize submodules (if any)
 
-# Verify installation
+git submodule update --init --recursive
 
-/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine --version
+# Set up the build environment
+
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export CC="$(brew --prefix)/bin/clang"
+export CXX="${CC}++"
+export BISON="$(brew --prefix bison)/bin/bison"
+export MACOSX_DEPLOYMENT_TARGET=10.14
 ```bash
 
-### Development Environment Setup Script
+### IDE and Editor Configuration
 
-Create a setup script in your project directory:
+- **VS Code** with extensions:
+  - Shell Script (for `.sh` files)
+  - Swift (for `patcher-app/` sources)
+  - Markdown All Tools (for documentation)
+  - GitLens — Git supercharged
+- **Xcode** for the Swift patcher app development
+- **Terminal** (or iTerm2) with Rosetta 2 confirmed active
+
+### Environment Verification
 
 ```bash
 
-# !/bin/bash
+# Verify toolchain
 
-# setup_dev_env.sh - Setup development environment for Endfield_FineWine
+which bison && bison --version
+which clang && clang --version
+which meson && meson --version
+which pkg-config && pkg-config --version
 
-set -e
+# Verify Rosetta 2 (should report translated)
 
-echo "🔧 Setting up Endfield_FineWine development environment..."
+sysctl proc_translated
 
-# Check macOS version
+# Verify architecture
 
-if [[ $(sw_vers -productVersion) < "15" ]]; then
-    echo "❌ macOS 15+ required. Current version: $(sw_vers -productVersion)"
-    exit 1
-fi
-
-# Check Rosetta
-
-if ! command -v arch &> /dev/null; then
-    echo "❌ Rosetta 2 not installed. Run: softwareupdate --install-rosetta --agree-to-license"
-    exit 1
-fi
-
-# Check Homebrew
-
-if ! command -v brew &> /dev/null; then
-    echo "❌ Homebrew not installed. Visit: https://brew.sh"
-    exit 1
-fi
-
-# Install dependencies
-
-echo "📦 Installing dependencies..."
-brew install bison git make pkg-config mingw-w64 meson
-
-# Verify Python
-
-if [[ $(python3 --version) < "3.8" ]]; then
-    echo "❌ Python 3.8+ required. Current version: $(python3 --version)"
-    exit 1
-fi
-
-# Clone project if not exists
-
-if [[ ! -d "Endfield_FineWine" ]]; then
-    echo "📥 Cloning Endfield_FineWine..."
-    git clone <your-repo-url> Endfield_FineWine
-    cd Endfield_FineWine
-else
-    cd Endfield_FineWine
-    echo "✅ Project already exists, updating..."
-    git pull
-fi
-
-echo "✅ Development environment setup complete!"
-echo "🚀 Ready to build: ./scripts/build-wine.sh all"
-```python
+uname -m  # Should be arm64 (host), but build targets x86_64
+```text
 
 ---
 
-## Coding Standards & Guidelines
+## Coding Standards and Guidelines
 
-### Python Code Standards
+### General Principles
 
-#### File Structure
+1. **All patches must apply cleanly** to CrossOver 26.3's Wine 11.0 source tree
+2. **Minimal, surgical changes** — only modify what is strictly necessary
+3. **Preserve upstream code style** in modified files
+4. **Every patch must include a descriptive header comment** explaining the purpose
+5. **No hardcoded paths** — use environment variables and configuration files
+6. **Scripts must be idempotent** where possible
 
-```python
-
-# scripts/
-
-# ├── build-wine.sh          # Wine build scripts
-
-# ├── swap-into-crossover.sh # Module deployment
-
-# ├── create-bottle.sh       # Bottle creation
-
-# ├── launch-endfield.sh     # Game launch
-
-# ├── tests/                 # Test suite
-
-# │   ├── test-msync-waitall.py
-
-# │   └── ...
-
-# └── README.md              # Script documentation
-
-```python
-
-#### Python Style Guide
-
-```python
-
-# scripts/test_example.py
-
-"""
-Example test file following project standards.
-"""
-
-import unittest
-from pathlib import Path
-
-class TestExample(unittest.TestCase):
-    """Example test class with proper documentation."""
-    
-    def setUp(self):
-        """Set up test fixtures before each test method."""
-        self.test_file = Path("test_file.txt")
-        self.test_file.write_text("test content")
-    
-    def tearDown(self):
-        """Clean up after each test method."""
-        if self.test_file.exists():
-            self.test_file.unlink()
-    
-    def test_file_creation(self):
-        """Test file creation functionality."""
-        self.assertTrue(self.test_file.exists())
-        self.assertEqual(self.test_file.read_text(), "test content")
-    
-    def test_file_deletion(self):
-        """Test file deletion functionality."""
-        self.test_file.unlink()
-        self.assertFalse(self.test_file.exists())
-```python
-
-#### Code Documentation Standards
-
-```python
-"""
-Module docstring: Brief description of module purpose.
-
-Key points:
-- Start with a one-line summary
-- Explain what the module does
-- List any dependencies
-- Note any important implementation details
-"""
-
-import os
-from typing import Optional, List
-
-class ExampleClass:
-    """Example class with proper documentation.
-    
-    This class demonstrates the project's coding standards for:
-    - Comprehensive docstrings
-    - Type hints
-    - Error handling
-    - Method organization
-    
-    Attributes:
-        attribute_name (type): Description of the attribute
-        another_attr (Optional[str]): Optional attribute with type hint
-    """
-    
-    def __init__(self, required_param: str, optional_param: Optional[int] = None):
-        """Initialize the ExampleClass.
-        
-        Args:
-            required_param (str): A required parameter description
-            optional_param (Optional[int], optional): An optional parameter.
-                Defaults to None.
-        
-        Raises:
-            ValueError: If required_param is empty
-        """
-        if not required_param:
-            raise ValueError("required_param cannot be empty")
-        
-        self.attribute_name = required_param
-        self.another_attr = optional_param
-    
-    def example_method(self, input_data: List[str]) -> dict:
-        """Process input data and return results.
-        
-        This method demonstrates proper error handling and return types.
-        
-        Args:
-            input_data (List[str]): List of input strings to process
-            
-        Returns:
-            dict: Processed results with counts and statistics
-            
-        Raises:
-            TypeError: If input_data is not a list
-            ValueError: If input_data contains invalid entries
-        """
-        if not isinstance(input_data, list):
-            raise TypeError("input_data must be a list")
-        
-        result = {
-            "count": len(input_data),
-            "uppercase": [item.upper() for item in input_data],
-            "valid_items": [item for item in input_data if item.strip()]
-        }
-        
-        return result
-```bash
-
-### Shell Script Standards
-
-#### Script Header
+### Shell Script Standards (`scripts/`)
 
 ```bash
 
-# !/bin/bash
+# !/usr/bin/env bash
 
-# =============================================================================
+# -*- coding: utf-8 -*-
 
-# Script: script_name.sh
+#
 
-# Description: Brief description of script purpose
+# Description: What this script does
 
-# Author: Your Name
+# Usage: ./script-name.sh [options]
 
-# Date: YYYY-MM-DD
-
-# Version: 1.0
-
-# Usage: ./script_name.sh [options]
-
-# =============================================================================
-
-set -euo pipefail  # Strict error handling
-
-# Configuration
-
-readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-readonly PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-
-# Logging function
-
-log() {
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"
-}
-
-error() {
-    log "ERROR: $*" >&2
-}
-
-warn() {
-    log "WARN: $*" >&2
-}
-```bash
-
-#### Example Script Structure
-
-```bash
-
-# !/bin/bash
-
-# =============================================================================
-
-# Script: scripts/build-wine.sh
-
-# Description: Build patched Wine for Endfield compatibility
-
-# Author: stoicswe
-
-# Date: 2026-09-23
-
-# =============================================================================
+# Set the script to exit on error and trace commands
 
 set -euo pipefail
 
-# Configuration
+# Use strict mode
 
-readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-readonly PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+IFS=$'\t\n'
 
-# Functions
+# Script directory (for sourcing other scripts)
 
-build_deps() {
-    log "Building dependencies..."
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-# Implementation
+# Color output for readability
 
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m' # No Color
+
+log_info()  { echo -e "${GREEN}[INFO]${NC}  $*"; }
+log_warn()  { echo -e "${YELLOW}[WARN]${NC}  $*"; }
+log_error() { echo -e "${RED}[ERROR]${NC} $*"; }
+log_debug() { [ "${DEBUG:-0}" = "1" ] && echo -e "[DEBUG] $*" || true; }
+
+# Usage function
+
+usage() {
+    cat <<EOF
+Usage: $(basename "$0") [OPTIONS]
+
+Options:
+  --help          Show this help message
+  --verbose       Enable verbose output
+  --dry-run       Show what would be done without executing
+
+Environment Variables:
+  DEBUG=1         Enable debug logging
+  SKIP_GPTK=1     Skip GPTK4 installation step
+EOF
 }
+```python
 
-build_wine() {
-    log "Building Wine..."
+**Requirements:**
+- Always use `set -euo pipefail`
+- Quote all variable expansions
+- Use `$(command)` for command substitution (not backticks)
+- Validate inputs before use
+- Clean up temporary files on exit (trap)
 
-# Implementation
+### Patches Standards (`patches/`)
 
+- Each patch file must have a clear, descriptive filename
+- Patches must be in unified diff format (`git diff` style)
+- Include context lines (minimum 3 lines)
+- Patches must apply with `git apply` on a clean tree
+- Group related patches in subdirectories with README.md
+
+### Swift Standards (`patcher-app/`)
+
+Follow Apple's Swift API Design Guidelines:
+- Use clear, descriptive names (not abbreviations where possible)
+- Prefer `let` over `var` when values don't change
+- Use guard statements for early exits
+- Document public APIs with Swift Documentation Comments
+- Use `OSLog` for structured logging
+
+```swift
+import Foundation
+import OSLog
+
+/// Applies the FineWine patch set to a CrossOver application bundle.
+final class PatcherEngine {
+    private let logger = Logger(subsystem: "com.stoicswe.EndfieldFineWine", category: "patcher")
+    
+    /// The source CrossOver application to patch.
+    let sourceApp: URL
+    
+    /// The destination for the patched application.
+    let destination: URL
+    
+    /// Initializes a new patcher engine.
+    /// - Parameters:
+    ///   - sourceApp: The original CrossOver.app location
+    ///   - destination: Where to create the patched copy
+    init(sourceApp: URL, destination: URL) {
+        self.sourceApp = sourceApp
+        self.destination = destination
+    }
 }
+```text
 
-# Main execution
+### Documentation Standards
 
-main() {
-    case "${1:-all}" in
-        "deps")
-            build_deps
-            ;;
-        "fetch")
-            build_fetch
-            ;;
-        "apply")
-            build_apply
-            ;;
-        "configure")
-            build_configure
-            ;;
-        "build")
-            build_build
-            ;;
-        "all")
-            build_deps
-            build_fetch
-            build_apply
-            build_configure
-            build_build
-            ;;
-        *)
-            error "Unknown build target: $1"
-            echo "Usage: $0 {deps|fetch|apply|configure|build|all}"
-            exit 1
-            ;;
-    esac
-}
-
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-    main "$@"
-fi
-```bash
+- Use [CommonMark](https://commonmark.org/) Markdown syntax
+- Tag confidence levels inline: `[confidence: high/medium/low]`
+- Mark macOS-specific unknowns: `⚠️ macOS unknown`
+- Use fenced code blocks with language tags
+- Include code examples for all scripts
+- Keep user-facing docs separate from engineering docs
 
 ---
 
-## Project Structure & Architecture
+## Project Structure and Architecture
 
-### Directory Structure
+### Repository Layout
 
-```text
+```python
 Endfield_FineWine/
-├── docs/                    # Documentation
-│   ├── README.md
+├── .github/
+│   ├── scripts/
+│   │   ├── generate-wiki.py          # Wiki documentation generator
+│   │   └── generate-release-notes.py # Release notes automation
+│   └── workflows/
+│       ├── build.yml                 # Wine build CI
+│       ├── nightly.yml               # Nightly build pipeline
+│       ├── update-wiki.yml           # Auto-update project wiki
+│       └── test.yml                  # Test suite runner
+├── docs/                             # User-facing documentation
 │   ├── installation.md
-│   ├── technical.md
 │   ├── performance.md
-│   └── ... (20+ documentation files)
-│
-├── scripts/                 # Development scripts
-│   ├── build-wine.sh
-│   ├── swap-into-crossover.sh
-│   ├── create-bottle.sh
-│   ├── launch-endfield.sh
-│   ├── tests/
-│   │   └── test-msync-waitall.py
-│   └── README.md
-│
-├── patches/                 # Wine patches (LGPL)
-│   ├── stage1-macos/        # Rosetta fixes
-│   ├── stage2-dwproton/     # ACE anti-cheat patches
-│   └── README.md
-│
-├── patcher-app/             # GUI patcher (MIT)
-│   ├── Sources/
-│   │   └── FineWinePatcher/
-│   │       ├── PatcherEngine.swift
-│   │       └── ContentView.swift
-│   └── README.md
-│
-├── mod-injection/           # Modding research (MIT)
+│   ├── troubleshooting.md
+│   ├── technical.md
+│   ├── graphics-performance.md
+│   └── project-information/
+│       ├── 00-EXECUTIVE-SUMMARY.md
+│       ├── 01-ace-anticheat-and-endfield.md
+│       ├── 02-dwproton-ace-patches.md
+│       ├── 03-crossover-wine-architecture.md
+│       ├── 04-building-crossover-wine.md
+│       ├── 05-swapping-into-crossover.md
+│       ├── 06-graphics-and-gptk.md
+│       ├── 07-rosetta-and-windows-spoofing.md
+│       ├── 08-risks-unknowns-open-questions.md
+│       ├── 09-implementation-roadmap.md
+│       ├── 10-milestone-1-results.md
+│       ├── 11-linux-vs-macos-comparison.md
+│       ├── 12-stage1-protector-fault.md
+│       ├── 13-working-solution.md
+│       ├── 14-ace-core-regression.md
+│       └── 15-launcher-qtwebengine-crash.md
+├── mod-injection/                    # Mod loading research
 │   ├── README.md
 │   ├── 01-xxmi-efmi-mod-loading.md
 │   ├── 02-wine-dll-loading-and-mod-dlls.md
-│   └── ... (10+ research files)
-│
-├── .github/                 # GitHub workflows
-│   ├── workflows/
-│   │   ├── build.yml
-│   │   ├── nightly.yml
-│   │   └── update-wiki.yml
-│   └── scripts/
-│       ├── generate-wiki.py
-│       └── generate-release-notes.py
-│
+│   ├── 03-crossover-backend-landscape.md
+│   ├── 04-dwproton-and-related-patches.md
+│   ├── 05-known-issues-and-references.md
+│   ├── 06-experiment-plan.md
+│   ├── 07-load-ordering-and-chaining.md
+│   └── 08-patcher-integration-plan.md
+├── patches/                          # Wine patch files (LGPL)
+│   ├── README.md
+│   ├── stage1-macos/                 # Rosetta 2 fixes
+│   └── stage2-dwproton/              # dw-proton anti-cheat ports
+│       └── ace-core/                 # ACE-CORE driver fixes
+├── patcher-app/                      # FineWine Patcher.app (Swift)
+│   ├── README.md
+│   ├── Sources/
+│   │   └── FineWinePatcher/
+│   │       ├── PatcherEngine.swift
+│   │       ├── ContentView.swift
+│   │       └── ModChain.swift
+│   └── Tests/
+│       └── FineWinePatcherTests/
+│           └── ModChainTests.swift
+├── scripts/                          # Build, deploy, and utility scripts
+│   ├── README.md
+│   ├── build-wine.sh                 # Build patched Wine
+│   ├── swap-into-crossover.sh        # Deploy into CrossOver
+│   ├── create-bottle.sh              # Create game bottle
+│   ├── launch-endfield.sh            # Launch the game
+│   ├── make-launcher-app.sh          # Create launcher alias
+│   ├── package.sh                    # Package release artifacts
+│   ├── apply-modules.sh              # Apply patched modules
+│   ├── build-moltenvk.sh             # Build patched MoltenVK
+│   ├── 01-capture-failure.sh         # Capture failure logs
+│   └── ...
+├── tests/                            # Python test suite
+│   └── test-msync-waitall.py
+├── .gitignore
+├── CONTRIBUTING.md
 ├── LICENSE
-├── README.md
-└── ... (other project files)
-```javascript
+└── README.md
+```python
 
 ### Architecture Overview
 
-#### Core Components
-
-1. **Patched Wine Modules**
-  - `ntdll.so`: Rosetta signal handling fixes + QPC timing
-  - `kernel32.dll`: KiUser*Dispatcher int3 spoof
-  - `ntoskrnl.exe`: 17 NT kernel function backports
-
-2. **Graphics Translation Pipeline**
-  - DXMT (D3D11 → Metal)
-  - D3DMetal (DirectX → Metal)
-  - DXVK (DirectX → Vulkan → MoltenVK)
-
-3. **Anti-Cheat System**
-  - VMProtect/TenProtect compatibility
-  - ACE kernel driver integration
-  - Timing and synchronization fixes
-
-#### Key Technologies
-
 ```mermaid
-graph TB
-    A[Endfield.exe] --> B[Unity Engine]
-    B --> C{Renderer Choice}
-    C -->|DX11| D[DXMT/D3DMetal]
-    C -->|Vulkan| E[DXVK + MoltenVK]
-    C -->|DX12| F[vkd3d + MoltenVK]
-    
-    D --> G[Apple Silicon GPU]
-    E --> G
-    F --> G
-    
-    A --> H[ACE Anti-Cheat]
-    H --> I[Kernel Backports]
-    H --> J[Timing Fixes]
-    H --> K[Rosetta Fixes]
+flowchart TD
+    subgraph Build["Build Pipeline"]
+        A[Fetch CrossOver Source] --> B[Apply Patches]
+        B --> C[Configure 64-bit-only]
+        C --> D[Build Wine Modules]
+    end
+
+    subgraph Deploy["Deployment"]
+        D --> E[Swap 3 Modules]
+        E --> F[Re-seal Bundle]
+        F --> G[Create Bottle]
+        G --> H[Install Game]
+    end
+
+    subgraph Runtime["Runtime Architecture"]
+        H --> I["Endfield.exe (Unity IL2CPP)"]
+        I --> J["VMProtect/TenProtect Armor"]
+        J --> K["Rosetta Fix 1: NOP Skip"]
+        J --> L["ACE Anti-Cheat"]
+        L --> M["Rosetta Fix 2: PRIV_INSTRUCTION"]
+        L --> N["ntoskrnl.exe Backports"]
+        L --> O["KiUser*Dispatcher Spoof"]
+        I --> P["Unity Renderer"]
+        P --> Q["DXMT / D3DMetal"]
+        Q --> R["Apple Silicon GPU (Metal)"]
+    end
 ```html
+
+### Module Swap Architecture
+
+The project surgically replaces only **three core modules** in a copy of CrossOver:
+
+| Module | Location | Contains |
+|---|---|---|
+| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta 2 signal fixes, NOP skip, QPC timing |
+| `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | `KiUser*Dispatcher` int3 spoof |
+| `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | 17+ backported NT kernel functions |
+
+All other libraries (graphics, audio, fonts, TLS) remain stock CodeWeavers binaries.
 
 ---
 
 ## Testing Procedures
 
-### Test Suite Structure
+### Test Types
 
-#### Unit Tests
+#### 1. Unit Tests (Python)
 
-```python
-
-# tests/test_msync_waitall.py
-
-"""
-Test MSync waitall functionality.
-"""
-
-import unittest
-import time
-from unittest.mock import patch, MagicMock
-
-class TestMSyncWaitall(unittest.TestCase):
-    """Test MSync waitall implementation."""
-    
-    def setUp(self):
-        """Set up test fixtures."""
-        self.mock_msync = MagicMock()
-        self.patcher = patch('module.msync', self.mock_msync)
-        self.mock_msync_instance = self.patcher.start()
-    
-    def tearDown(self):
-        """Clean up test fixtures."""
-        self.patcher.stop()
-    
-    def test_waitall_with_timeout(self):
-        """Test waitall with timeout."""
-        self.mock_msync_instance.waitall.return_value = True
-        
-        from module import waitall_function
-        result = waitall_function(timeout=5.0)
-        
-        self.mock_msync_instance.waitall.assert_called_once_with(timeout=5.0)
-        self.assertTrue(result)
-    
-    def test_waitall_without_timeout(self):
-        """Test waitall without timeout."""
-        self.mock_msync_instance.waitall.return_value = False
-        
-        from module import waitall_function
-        result = waitall_function()
-        
-        self.mock_msync_instance.waitall.assert_called_once_with()
-        self.assertFalse(result)
-    
-    def test_waitall_exception_handling(self):
-        """Test waitall exception handling."""
-        self.mock_msync_instance.waitall.side_effect = RuntimeError("Test error")
-        
-        from module import waitall_function
-        with self.assertRaises(RuntimeError):
-            waitall_function(timeout=1.0)
-```python
-
-#### Integration Tests
+Located in `tests/`:
 
 ```bash
 
-# !/bin/bash
+# Run the test suite
 
-# scripts/run_tests.sh
+python -m pytest tests/ -v
 
-# Run comprehensive test suite for Endfield_FineWine
+# Run specific test file
 
-set -euo pipefail
+python -m pytest tests/test-msync-waitall.py -v
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# Run with coverage
 
-echo "🧪 Running Endfield_FineWine test suite..."
-
-# Python tests
-
-if command -v python3 &> /dev/null; then
-    echo "🐍 Running Python tests..."
-    cd "$PROJECT_ROOT"
-    python3 -m pytest scripts/tests/ -v
-else
-    echo "⚠️  Python3 not found, skipping Python tests"
-fi
-
-# Shell script linting
-
-echo "🔍 Checking shell script syntax..."
-for script in "$PROJECT_ROOT/scripts"/*.sh; do
-    if [[ -f "$script" ]]; then
-        bash -n "$script" || {
-            echo "❌ Syntax error in $script"
-            exit 1
-        }
-    fi
-done
-
-echo "✅ All tests passed!"
+python -m pytest tests/ --cov=. --cov-report=term-missing
 ```python
 
-### Test Coverage
+**Test file:** `tests/test-msync-waitall.py`
+- Tests MSync wait-all behavior
+- Validates that all Wine server wait operations complete correctly
+- Critical for ensuring game process synchronization
 
-```python
+#### 2. Patcher App Tests (Swift)
 
-# scripts/tests/__init__.py
+```bash
 
-"""
-Test coverage configuration for Endfield_FineWine.
-"""
+# Run Swift tests
 
-import coverage
-import pytest
+cd patcher-app
+swift test
 
-def run_tests_with_coverage():
-    """Run tests with coverage reporting."""
-    cov = coverage.Coverage(
-        source=['scripts'],
-        omit=[
-            'scripts/tests/*',
-            'scripts/*/__pycache__/*',
-            'scripts/*/*.pyc'
-        ]
-    )
-    
-    cov.start()
-    
-# Run tests
+# Run with verbose output
 
-    exit_code = pytest.main([
-        'scripts/tests/',
-        '-v',
-        '--tb=short'
-    ])
-    
-    cov.stop()
-    cov.save()
-    
-# Generate reports
+swift test --verbose
 
-    cov.report()
-    cov.xml_report(outfile='coverage.xml')
-    cov.html_report(directory='htmlcov')
-    
-    return exit_code
+# Run specific test target
 
-if __name__ == '__main__':
-    exit(run_tests_with_coverage())
-```python
+swift test --filter FineWinePatcherTests.ModChainTests
+```text
+
+**Test coverage:** `patcher-app/Tests/FineWinePatcherTests/ModChainTests.swift`
+- Apply/re-apply idempotence
+- Byte-identical revert verification
+- CRLF preservation
+- Backend parsing validation
+
+#### 3. Build Verification Tests
+
+```bash
+
+# Verify patches apply cleanly
+
+./scripts/build-wine.sh apply
+
+# Verify build completes
+
+./scripts/build-wine.sh build
+
+# Verify module swap
+
+./scripts/swap-into-crossover.sh
+
+# Verify bottle creation
+
+./scripts/create-bottle.sh
+```text
+
+#### 4. Integration Tests
+
+Manual verification steps after each build:
+
+1. **Patch application:** All patches apply without conflicts
+2. **Build completion:** Wine modules compile successfully
+3. **Module swap:** CrossOver bundle verifies with `codesign --verify`
+4. **Bottle creation:** Game bottle initializes correctly
+5. **Game launch:** Game reaches login screen
+6. **Graphics rendering:** Game renders through D3DMetal/DXMT
+7. **Anti-cheat pass:** ACE initializes without errors
+
+### Test Environment
+
+```bash
+
+# Set up test environment
+
+export TEST_BOTTLE="Test_Arknights_Endfield"
+export TEST_APP="/Applications/CrossOver_Endfield_Patch.app"
+export WINEDEBUG="+ntoskrnl,+module,+loaddll,+seh"
+```text
+
+### Known Test Cases
+
+| Test ID | Description | Expected Result |
+|---|---|---|
+| T-001 | Patch series applies cleanly | `git apply` succeeds for all patches |
+| T-002 | Wine build completes | `make` returns exit code 0 |
+| T-003 | Module swap succeeds | `codesign --verify` passes |
+| T-004 | Game reaches login screen | No ACE errors in log |
+| T-005 | DX11 rendering works | Game renders through D3DMetal |
+| T-006 | MSync waitall | No deadlock in Wine server |
+| T-007 | ModChain apply/revert | `d3dx.ini` byte-identical after revert |
 
 ---
 
 ## CI/CD Pipeline
 
-### GitHub Actions Workflow
+### GitHub Actions Workflows
+
+#### Build Pipeline (`.github/workflows/build.yml`)
 
 ```yaml
-
-# .github/workflows/build.yml
-
-name: Build and Test
-
+name: Build
 on:
   push:
-    branches: [ main, develop ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
-  workflow_dispatch:
+    branches: [main]
 
 jobs:
-  test:
-    runs-on: macos-latest
-    strategy:
-      matrix:
-        python-version: [3.8, 3.9, "3.10", "3.11"]
-    
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v4
-      with:
-        python-version: ${{ matrix.python-version }}
-    
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -r requirements-dev.txt
-    
-    - name: Run Python tests
-      run: |
-        python -m pytest scripts/tests/ -v --cov=scripts --cov-report=xml
-    
-    - name: Upload coverage
-      uses: codecov/codecov-action@v3
-      with:
-        file: ./coverage.xml
-        flags: unittests
-        name: codecov-umbrella
-    
-    - name: Check shell script syntax
-      run: |
-        for script in scripts/*.sh; do
-          if [[ -f "$script" ]]; then
-            bash -n "$script" || exit 1
-          fi
-        done
-    
-    - name: Run integration tests
-      run: |
-        ./scripts/run_tests.sh
-
   build-wine:
     runs-on: macos-latest
-    needs: test
-    if: github.ref == 'refs/heads/main'
-    
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       
-    - name: Set up environment
+      - name: Install dependencies
+        run: |
+          brew install bison mingw-w64 meson pkg-config
+          brew install freetype gnutls molten

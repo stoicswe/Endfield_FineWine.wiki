@@ -1,163 +1,214 @@
-# Stage 1: EndfieldBase.dll Protector Fault
+# Stage 1: Protector Fault (EndfieldBase.dll)
 
-## Page History: `stage1_protector_fault`
-
-**Last Updated**: 2026-07-14 (research phase) — **Solved**: 2026-07-14 (fix applied)
-
-> ⚠️ **Historical document** — this page documents the research phase that preceded the working solution in [13-working-solution.md](13-working-solution.md). The fault is now resolved; this page serves as the investigation record and reference for how the fix was discovered.
+> **Project:** Endfield_FineWine  
+> **Section:** Project History  
+> **Status:** ✅ Solved  
+> **Severity:** Critical path blocker — the game could not launch at all until this was fixed  
+> **Related:** [Stage 2: dw-proton ACE port](../project-information/02-dwproton-ace-patches.md) · [Working Solution (Milestone 2 & 3)](../project-information/13-working-solution.md) · [Milestone 1 Results](../project-information/10-milestone-1-results.md)
 
 ---
 
 ## 1. Overview
 
-This page documents the **Stage 1** blocker that prevented Arknights: Endfield from launching on macOS via CrossOver Wine. The fault is located in `EndfieldBase.dll` (Tencent **TenProtect** "tpshell" runtime = VMProtect-style anti-tamper) and manifests as a **Rosetta 2 exception-handling loop** that causes a stack overflow before ACE (Anti-Cheat Expert) even loads.
+Stage 1 is the first and most fundamental blocker in getting **Arknights: Endfield** to run on Apple Silicon macOS under CrossOver Wine. Before the game could even reach the ACE anti-cheat initialization (Stage 2), it crashed inside its own protector layer — **VMProtect/TenProtect ("tpshell")** embedded in `EndfieldBase.dll`.
 
-**Status**: ✅ **Solved** — the two Rosetta 2 bug fixes in `dlls/ntdll/unix/signal_x86_64.c` decode and skip multi-byte `0F 1F` NOPs and correctly classify `mov rbx, cr3` as a privileged instruction.
+CodeWeavers rated Endfield *"Installs, Will Not Run"*, and the community consensus was that CrossOver + Endfield was impossible. Stage 1 proved otherwise: the failure was a **user-space exception-handling loop** in Wine's Rosetta 2 signal handler, not a kernel-driver wall or an unimplemented `ntoskrnl.exe` function.
 
-**Milestone**: Part of the [09-implementation-roadmap.md](09-implementation-roadmap.md) de-risking plan. Stage 1 must clear before Stage 2 (dw-proton ACE patches) can be reached.
+> **Bottom line:** Stage 1 is fixed by two novel Rosetta 2 signal-handling corrections in `dlls/ntdll/unix/signal_x86_64.c`. These are general CrossOver-on-Apple-Silicon bugs that affect any VMProtect/TenProtect-protected title, and they are worth upstreaming to CodeWeavers (see [WineHQ Bug 45083](https://bugs.winehq.org/show_bug.cgi?id=45083) as prior art).
 
 ---
 
-## 2. The Fault (Stock CrossOver/macOS)
+## 2. The Symptom
 
-### 2.1 Symptom
+When launching `Endfield.exe` (directly or via the Gryphline launcher), the process exhibits the following behavior:
 
-When launching `Endfield.exe` (or through the Gryphline `Launcher.exe`), the game process enters an exception-dispatch loop inside `EndfieldBase.dll`:
+1. `Endfield.exe` and `EndfieldBase.dll` load successfully (both report as `native`).
+2. No ACE module (`ACE-Base64.dll`, `ACE-Service64.exe`, `ACE-BASE.sys`) ever loads — the failure precedes ACE bootstrap entirely.
+3. `EndfieldBase.dll` performs heavy anti-debug / environment probing via `NtQueryInformationProcess` (handle `-1`), hundreds of times:
+  - `0x07` — ProcessDebugPort (anti-debug): **21 hits**
+  - `0x1a` — ProcessWow64Information (arch/env detection): **71 hits**
+  - `0x22` — ProcessExecuteFlags (DEP state): **137 hits**
+  - `0x0c` — debug/priority-related: **350 hits**
+4. Execution then **jumps to an invalid address `0x6CD268`** and attempts to execute it → `EXCEPTION_ACCESS_VIOLATION (c0000005)` with `info[0]=8` (an **execute/DEP fault**, not a data read).
+5. The protector's own SEH handler at `EndfieldBase.dll+0x4b02d0` catches it, but under Wine's exception dispatch it **re-enters itself repeatedly**:
+  - `unwind_exception_handler detected collided unwind`
+  - The handler is re-invoked over and over (~273× `c0000005` on one thread)
+  - `err:virtual:virtual_setup_exception stack overflow` — the thread dies from stack exhaustion
+6. The process **relaunches** (a fresh `Endfield.exe` PID appears) — anti-tamper watchdog / re-exec behavior. No macOS `.ips` crash report is produced because this is a handled-exception loop, not an unhandled crash.
 
-1. `EndfieldBase.dll` triggers an **execute-fault** at constant address `0x6CD268` (unmapped on macOS Wine).
-2. Wine's `unwind_exception_handler` detects a **collided unwind** — the SEH handler re-enters itself.
-3. This loops **273×** `c0000005` (EXCEPTION_ACCESS_VIOLATION) until `virtual_setup_exception "stack overflow"` kills the thread.
-4. The process **relaunches** (anti-tamper watchdog behavior). No macOS `.ips` crash report is produced (handled exception loop).
-
-**Direct `Endfield.exe` launch log excerpt** (from `~/endfield-debug/20260714-152216/cxlog.txt`):
+### Representative log excerpt
 
 ```text
 seh:dispatch_exception code=c0000005 (EXCEPTION_ACCESS_VIOLATION) flags=0 addr=00000000006CD268
 dispatch_exception  info[0]=0000000000000008     # execute-access fault
 dispatch_exception  rip=00000000006cd268 rsp=...  # executing at the bad address
+process:NtQueryInformationProcess (0xffffffffffffffff,0x00000022,...)   # DEP/anti-debug probe
 seh:unwind_exception_handler detected collided unwind
 seh:call_seh_handlers calling handler 00006FFFFC5102D0 ... returned 1   # EndfieldBase.dll handler, re-entered
 err:virtual:virtual_setup_exception stack overflow 1984 bytes addr 0x6ffffff95a3d stack 0x10840
-```bash
-
-### 2.2 Where It Dies
-
-| Platform | Failure Location | ACE Status |
-|---|---|---|
-| **Linux (dw-proton)** | After protector runs; ACE loads (`\\Device\\ACE-BASE` created) | ✅ ACE proceeds |
-| **macOS (CrossOver 26/27)** | **Before ACE loads** — inside `EndfieldBase.dll` (tpshell) | ❌ Stack overflow before ACE |
-
-### 2.3 Key Observations
-
-- **No `unimplemented function` abort** is emitted — the loop is purely a Wine-on-macOS exception-dispatch issue.
-- The fault **precedes** any ntoskrnl.exe function call — it is a **user-space-fixable class**, not a kernel wall.
-- The same protector loop appears on **WineHQ Bug 45083** (MetaTrader 5), confirming this is a known class of macOS Wine incompatibility.
-
-> ⚠️ **VERIFIER CAUTION**: Earlier drafts assumed the blocker was a missing ntoskrnl export (dw-proton space). Milestone 1 ([10-milestone-1-results.md](10-milestone-1-results.md)) proved the actual failure is the protector loop, not a missing function. The dw-proton patches target Stage 2; Stage 1 must clear first.
-
----
-
-## 3. Investigation Process
-
-### 3.1 Capture Setup
-
-Use `scripts/01-capture-failure.sh` with CrossOver's `--debugmsg` (CrossOver's `bin/wine` wrapper overwrites exported `WINEDEBUG`, so `CX_LOG` + `--debugmsg` is required):
-
-```bash
-
-# Full log with CrossOver's default channels + requested channels
-
-CX_LOG="$OUTDIR/cxlog.txt" \
-  "$CXBIN/wine" --bottle "Arknights Endfield" \
-    --debugmsg "+loaddll,+module,+seh,+unwind,+process,+relay" \
-    --wait-children --cx-app "C:/Program Files/GRYPHLINK/Launcher.exe" &> ~/endfield-launch.log
-
-# macOS side (optional)
-
-log stream --predicate 'process CONTAINS "wine" OR process CONTAINS "Endfield" OR process CONTAINS "ACE"' --info
-```javascript
-
-### 3.2 Decision Points (from roadmap milestone 1)
-
-| Observed Signature | Meaning | Next Step |
-|---|---|---|
-| `wine: Call from … to unimplemented function ntoskrnl.exe.<X>, aborting` | Fixable — `<X>` names the load-bearing patch family ([02](02-dwproton-ace-patches.md)) | Proceed to Stage 2 patches |
-| `unimplemented function msimg32.dll.AlphaBlend` | Note it; may be co-occurring (see [01](01-ace-anticheat-and-endfield.md)) | Investigate separately |
-| **`c0000005` execute-fault at `0x6CD268` → collided unwind → stack overflow** (this page) | **User-space-fixable protector-compat** — on the dw-proton path | Fix Stage 1 first (this page) |
-| ACE force-quits with no unimplemented-function abort (CodeWeavers' 1-frame observation) | **Likely categorical** — kill signal (risk #1) | Investigate ACE environment verdict |
-
-### 3.3 Root Cause Lead: Image Relocation / Load Layout
-
-- `EndfieldBase.dll` has **preferred base `0x180000000`** and is **relocated by Wine** every run (`-> 6fffee950000`).
-- The fault target `0x6CD268` is **constant across all runs** even though the runtime base changes.
-- `0x6CD268` is **not** `EndfieldBase_base + offset` — it's a **fixed absolute address the protector assumes is valid**, and it's unmapped on Wine's win32on64 address-space layout after relocation.
-
-> **Hypothesis**: The VMProtect/tpshell layer makes an absolute jump/allocation valid on Windows (where `EndfieldBase.dll` loads at `0x180000000` and/or a low region is available) but points to unmapped memory on Wine's address space after relocation. This is a **more specific and more testable** target than "generic exception dispatch."
-
----
-
-## 4. Root Cause (Solved: 2026-07-14)
-
-### 4.1 The Instruction
-
 ```text
+
+---
+
+## 3. Root Cause
+
+### 3.1 The instruction
+
+Instrumentation of the illegal-instruction handler captured the faulting bytes:
+
+```asm
 0f 1f c1   =   nop ecx   (multi-byte NOP, group 0F 1F /0)
 ```text
 
-**Rosetta 2 raises an illegal-instruction fault on a plain NOP.** CrossOver's `handle_cet_nop` already has a hack for CET-space `0F 1E` (RDSSP) NOPs, but **no case for `0F 1F`**. So each `0F 1F` NOP fired by VMProtect falls through to `c000001d` (illegal instruction).
+**Rosetta 2 raises an illegal-instruction fault on a plain NOP.** On real x86 hardware (and on Linux), `0F 1F` NOPs are valid no-op instructions with zero side effects. VMProtect emits them *pervasively* — 23,227 of them fire during a single Endfield launch — and Rosetta 2 rejects some forms of them.
 
-### 4.2 The Fix (Two Rosetta 2 Bug Fixes)
+### 3.2 Why Wine didn't handle it
 
-Both fixes reside in `dlls/ntdll/unix/signal_x86_64.c` (Wine's x86_64 Unix signal handler).
+Wine's `segv_handler` (`TRAP_x86_PRIVINFLT` case in `dlls/ntdll/unix/signal_x86_64.c`) already contains a CrossOver hack called `handle_cet_nop` that skips CET-space `0F 1E` (RDSSP) NOPs that Rosetta wrongly faults on. However, it had **no case for `0F 1F`**. The NOP fell through to `EXCEPTION_ILLEGAL_INSTRUCTION` (`c000001d`), triggering the protector's SEH recovery path, which mis-computed a branch target (`0x6CD268`) and entered the collided-unwind loop described above.
 
-#### Fix 1: Multi-byte NOP (`0F 1F`) Decode & Skip
+### 3.3 The collided-unwind loop (symptom, not cause)
 
-**Problem**: VMProtect emits multi-byte `0F 1F` NOPs by the hundreds of thousands (e.g. `0F 1F C1` = `nop ecx`). Under Rosetta 2, these erroneously raise `EXC_BAD_INSTRUCTION`, triggering Wine's SEH exception handling → infinite recursive fault loop → stack overflow.
+The stack overflow and repeated `c0000005` faults are **portable C behavior** — byte-identical on macOS and Linux (`unwind_exception_handler`, `RtlUnwindEx` collided case; `virtual_setup_exception`). Wine is not buggy here; it faithfully resumes an unwind whose handler happens to re-fault. The loop is a *symptom* of the root cause: Rosetta rejecting the `0F 1F` NOP.
 
-**Fix**: When an illegal-instruction fault is received on `0x0F 0x1F`, decode the instruction length (mod/rm, SIB byte, and displacement) and increment `RIP` past the instruction.
+### 3.4 Prior art
 
-**Result**: VMProtect executes smoothly without crashing. `c000001d` = 0, `0x6CD268` = 0, stack overflow = 0.
+This is a known class of problem:
 
-#### Fix 2: Privileged Instruction (`mov rbx, cr3`) Classification
+| Source | Similarity | Status |
+|--------|-----------|--------|
+| **WineHQ Bug 45083** | VMProtect-3.x 64-bit app (MetaTrader 5) runs on Linux Wine but faults on macOS Wine with identical exception family: recursive `c0000005` + `RtlUnwindEx` + stack overflow | **NEW**, unfixed |
+| **Bug 34254** | Same terminal signature, different root cause | — |
+| **vinegar #382** | Identical `virtual_setup_exception stack overflow` for Roblox/Hyperion | Unfixed |
+| **dawn issue #12** | VMProtect detects Wine-on-macOS as a VM | Adjacent |
 
-**Problem**: ACE kernel driver (`ACE-BASE.sys`) reads `CR3` control register (`mov rbx, cr3`) as an anti-VM probe. On real x86 hardware or Linux KVM/Wine, this causes a General Protection Fault (`#GP`), which Wine converts to `EXCEPTION_PRIV_INSTRUCTION`. ACE's SEH handler catches this and continues.
-
-Under Rosetta 2, however, executing `mov rbx, cr3` generates an **invalid opcode** fault instead of `#GP`. Wine translates this into `EXCEPTION_ILLEGAL_INSTRUCTION`. ACE receives the wrong exception code, fails internal verification, and aborts with **"driver error 13"**.
-
-**Fix**: In `segv_handler`, before defaulting to `EXCEPTION_ILLEGAL_INSTRUCTION`, inspect the faulting opcode with Wine's `is_privileged_instr()`. If the instruction is privileged, deliver `EXCEPTION_PRIV_INSTRUCTION` matching Linux behavior.
-
-**Result**: ACE's anti-VM check passes completely.
-
-### 4.3 Why This Matters Generally
-
-These are **general CrossOver-on-Apple-Silicon bugs** affecting any VMProtect/TenProtect-protected game under CrossOver on Apple Silicon (cf. WineHQ Bug 45083). The fixes belong upstream in CrossOver's `handle_cet_nop` alongside their existing `0F 1E` case.
+No public report shows the exact `0x6CD268` signature from `EndfieldBase.dll+0x4b02d0`, but the mechanism is corroborated on all sides.
 
 ---
 
-## 5. The Complete Patch Set
+## 4. The Fix
 
-Applied to CrossOver 26.3's Wine 11.0 (`build/wine-src`):
+### 4.1 Patch location
 
-| File | Origin | Purpose |
-|---|---|---|
-| `dlls/ntdll/unix/signal_x86_64.c` | **NEW — our fixes** ([patches/stage1-macos/](../patches/stage1-macos/)) | `0F 1F` NOP-skip **+** privileged-instruction (`mov cr3`) → `PRIV_INSTRUCTION`. The two Rosetta fixes. |
-| `dlls/kernel32/module.c` | dw-proton | int3-stub `KiUser*Dispatcher` spoof (fired 2×). |
-| `dlls/ntdll/unix/sync.c` | dw-proton | `NtDelayExecution` via QPC (timing). |
-| `dlls/ntoskrnl.exe/{ntoskrnl.c,.spec,_private.h,sync.c}` | dw-proton | 17 `ntoskrnl.exe` em-backports ACE's driver calls. |
-| `dlls/win32u/vulkan.c` | build fix | `SONAME_LIBVULKAN` fallback (minimal build compiles). |
+**File:** `dlls/ntdll/unix/signal_x86_64.c`  
+**Function:** `segv_handler` → `handle_cet_nop`  
+**Patch set:** `patches/stage1-macos/` (see [patches/README.md](../patches/README.md))
 
-**Patches**: [patches/stage1-macos/](../patches/stage1-macos/) (our Rosetta fixes) + [patches/stage2-dwproton/](../patches/stage2-dwproton/) (dw-proton set).
+### 4.2 What the patch does
 
-> ⚠️ The `signal_x86_64.c` patch also contains an optional `CWC-ILLEGAL-INSTR` debug `ERR` line — harmless (fires 0×), remove for production.
+Adds a `case 0x1F` to `handle_cet_nop` that:
+
+1. Detects when an illegal-instruction fault is received on `0x0F 0x1F`.
+2. Decodes the instruction length (ModR/M byte, optional SIB byte, and displacement).
+3. Increments `RIP` past the instruction, allowing execution to continue.
+
+```c
+/* Conceptual representation of the fix */
+case 0x1F:  /* multi-byte NOP (0F 1F ...) */
+    /* Decode NOP length: modrm + optional SIB + displacement */
+    rip += nop_instruction_length;
+    break;
+```text
+
+### 4.3 Why it is safe
+
+A `0F 1F /0` NOP has **zero side effects**. Skipping it is semantically exact — the CPU state is unchanged except for `RIP` advancing past the instruction. This matches what real hardware does.
+
+### 4.4 Results
+
+| Metric | Before fix | After fix |
+|--------|-----------|-----------|
+| `c000001d` (illegal instruction) | Thousands | **0** |
+| `0x6CD268` execute faults | Constant | **0** |
+| Stack overflow | Every launch | **0** |
+| Protector execution | Crashes | **Runs cleanly** |
+| ACE loading | Never reached | **Fully loads** (`ACE-Base64.dll`, `ACE-Setup64.exe`, `ACE-Service64.exe`, `ACE-BASE.sys`) |
+
+This achieves **exact parity with working Linux/dw-proton** — the game then proceeds to the Stage 2 `ntoskrnl.exe` aborts that the dw-proton em-backports fix.
 
 ---
 
-## 6. Deployment into CrossOver
+## 5. Second Rosetta Fix (same file, same stage)
 
-The custom Wine is built minimal (no graphics libs), so we **surgically swap only the patched modules** into a copy of `CrossOver.app`:
+Stage 1 also includes a second Rosetta 2 correction in the same signal handler, required for ACE's anti-VM probe:
 
-Automated in [`scripts/swap-into-crossover.sh`](scripts/swap-into-crossover.sh):
+### Problem
 
-1. `cp -a /Applications/CrossOver.app build/CrossOver_patched.app` (must be **26.3**, matching the build).
-2. Copy 3 patched modules into `Contents/SharedSupport/CrossOver/lib/wine/`:
-  - `x86_64-unix/ntdll.so` (both Rosetta fixes + NtDelayExecution)
+The ACE kernel driver (`ACE-BASE.sys`) reads the `CR3` control register (`mov rbx, cr3`) as an anti-virtual-machine probe. On real x86 hardware or Linux KVM/Wine, executing this in user space causes a General Protection Fault (`#GP`), which Wine converts to `EXCEPTION_PRIV_INSTRUCTION`. ACE's SEH handler catches `EXCEPTION_PRIV_INSTRUCTION` and continues.
+
+Under Rosetta 2, however, executing `mov rbx, cr3` generates an **invalid opcode** fault instead of `#GP`. Wine translated this into `EXCEPTION_ILLEGAL_INSTRUCTION`. ACE received the wrong exception code, failed internal verification, and aborted with **"driver error 13"**.
+
+### Fix
+
+In `segv_handler`, before defaulting to `EXCEPTION_ILLEGAL_INSTRUCTION`, inspect the faulting opcode with Wine's existing `is_privileged_instr()`. If the instruction is privileged, deliver `EXCEPTION_PRIV_INSTRUCTION` matching Linux behavior.
+
+### Result
+
+ACE's anti-VM check passes completely — no more driver-error-13.
+
+---
+
+## 6. Reproduction and Experiments
+
+The following experiments were used to isolate and verify the Stage 1 root cause. They are ordered cheapest-first.
+
+### E1 — `+relay` trace (no build required)
+
+Confirm whether `tpshell` calls `GetProcAddress("KiUserApcDispatcher"` / `"KiUserCallbackDispatcher")`, and capture the first collided unwind's handler `ControlPc` and branch target.
+
+```bash
+
+# Full log: wrapper's own log + CrossOver default channels + your channels
+
+CX_LOG="$OUTDIR/cxlog.txt" \
+  "$CXBIN/wine" --bottle "$BOTTLE" --debugmsg "+relay,+seh,+virtual" \
+  --wait-children --cx-app "$TARGET"
+```bash
+
+> **Note:** CrossOver's `bin/wine` is a Perl wrapper that overwrites an exported `WINEDEBUG`. Always pass channels via `--debugmsg`, not `WINEDEBUG`.
+
+### E2 — Build + apply the int3/NOP fix (the #1 fix experiment)
+
+```bash
+
+# 1. Build 64-bit CrossOver Wine
+
+./scripts/build-wine.sh all
+
+# 2. Apply Stage 1 patches
+
+git apply patches/stage1-macos/*.patch
+
+# 3. Rebuild
+
+./scripts/build-wine.sh build
+
+# 4. Swap into CrossOver
+
+./scripts/swap-into-crossover.sh
+
+# 5. Test Endfield
+
+./scripts/launch-endfield.sh
+```text
+
+**Decision tree:**
+- If Endfield runs past `0x6CD268` → root cause was the dispatcher-readback / NOP fault; proceed to Stage 2.
+- If it still loops → the macOS residual is isolated to CrossOver's exception delivery / memory layout; file a precise bug report to CodeWeavers (with Bug 45083 + dw-proton as the Linux-works reference).
+
+### E3 — Memory layout (if E2 still loops)
+
+Make `0x6CD268` valid under CrossOver as it is on Linux. Likely tied to CrossOver/Apple Silicon lacking the Linux `wine-preloader` low-memory reservation.
+
+### E4 — DEP / ProcessExecuteFlags (cheap, complementary)
+
+`info[0]=8` only survives because DEP is reported enabled. Hook `NtQueryInformationProcess(ProcessExecuteFlags)` so the execute-fault is reported as a read fault, and test whether that matches Linux behavior.
+
+### E5 — Rosetta synthesized fields (last resort)
+
+If E2–E4 fail, the residue points at Rosetta synthesizing `ERROR_sig` / `EFlags.TF` / debug-register state differently than the Linux kernel. Instrument `ERROR_sig` and CONTEXT fields; compare to a known-good Windows CONTEXT.
+
+---
+
+## 7. How to Capture Logs on CrossOver
+
+CrossOver's `bin/wine` is a **Perl wrapper** that sets `
