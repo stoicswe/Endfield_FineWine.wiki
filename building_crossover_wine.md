@@ -1,114 +1,250 @@
-# Building CrossOver Wine for Endfield_FineWine
+# Building CrossOver Wine — Engineering Reference
 
-## Overview
-
-This documentation guides you through building a custom-patched CrossOver Wine for running **Arknights: Endfield** on Apple Silicon macOS. The process involves compiling Wine from source, applying compatibility patches, and deploying the result into a CrossOver application bundle.
-
-**Note:** This documentation assumes you have an Apple Silicon Mac (M-series), macOS 15 (Sequoia) or newer, and a licensed copy of CrossOver 26.3.
+> **Section:** Engineering Reference · **Project:** Endfield_FineWine · **Status:** Stable (verified on CrossOver 26.3 / Wine 11.0)
+>
+> This page documents how to build a custom, patched CrossOver Wine from source on Apple Silicon for use with Arknights: Endfield. It covers the full toolchain, source acquisition, configuration, build steps, and deployment into a patched CrossOver bundle.
 
 ---
 
-## Prerequisites
+## 1. Overview
 
-### Hardware
+Endfield_FineWine patches CrossOver's Wine to allow Arknights: Endfield to run on Apple Silicon macOS. Rather than replacing the entire CrossOver application, the project builds a **minimal 64-bit-only Wine** and surgically swaps three core modules into a copy of CrossOver:
 
-- Apple Silicon Mac (M1, M2, M3, or M4 series)
-- macOS 15 (Sequoia) or newer recommended; tested on macOS 27.0 and 26.5
+| Module | CrossOver location | Responsibility |
+|--------|-------------------|----------------|
+| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta 2 signal handling fixes, NOP skip, QPC timing |
+| `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | `KiUser*Dispatcher` int3 spoof |
+| `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | 17 backported NT kernel functions |
 
-### Software
+All other libraries (graphics, audio, window management, fonts, TLS) remain stock CodeWeavers binaries.
 
-- **CrossOver 26.3** licensed from [CodeWeavers](https://www.codeweavers.com/crossover)
-- **Rosetta 2** required for x86_64 Wine under Apple Silicon
-  ```bash
-  softwareupdate --install-rosetta --agree-to-license
-```bash
-- **Xcode Command Line Tools**
-  ```bash
-  xcode-select --install
-```bash
-- **Homebrew** package manager
-  ```bash
-  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-```bash
-
-### Dependencies
-
-Install required build tools via Homebrew:
-```bash
-brew install bison flex mingw-w64 pkg-config git make
-```bash
-
-> ⚠️ **Critical:** Ensure `bison` version ≥ 3.0. Homebrew's system `bison` (v2.3) will cause configure to fail. Verify with `which bison` — it must NOT be `/usr/bin/bison`.
+> [!IMPORTANT]
+> The DIY FOSS build produces **x86_64 (Intel) Wine binaries that run under Rosetta 2** — it is **not** a native arm64 Wine. This is intentional: the dw-proton int3 dispatcher spoof is `#ifdef __x86_64__`-guarded and only compiles into an x86_64 build.
 
 ---
 
-## Repository Setup
+## 2. Prerequisites
 
-Clone the Endfield_FineWine repository:
+| Requirement | Detail |
+|-------------|--------|
+| **Mac** | Apple Silicon (M-series). Intel is not supported. |
+| **macOS** | 15 (Sequoia) or newer — tested on 27.0 / 26.5 |
+| **Rosetta 2** | Required: `softwareupdate --install-rosetta --agree-to-license` |
+| **CrossOver** | **26.3**, licensed, from [codeweavers.com](https://www.codeweavers.com/crossover) |
+| **Xcode CLT** | `xcode-select --install` |
+| **Homebrew** | [brew.sh](https://brew.sh) (Apple Silicon, `/opt/homebrew`) |
+| **Disk / time** | ~5 GB for the build tree; ~10–60 min build time depending on hardware |
+
+### Verify your environment
 
 ```bash
-git clone <your-fork-url> Endfield_FineWine && cd Endfield_FineWine
-```bash
 
-The repository contains:
-- `patches/` — Wine patches (LGPL-2.1-or-later, dw-proton provenance)
-- `scripts/` — Build, swap, bottle, and launch scripts
-- `docs/` — Engineering reference documentation
-- `project-information/` — Detailed technical write-ups
+# Rosetta 2
+
+softwareupdate --install-rosetta --agree-to-license
+
+# Xcode Command Line Tools
+
+xcode-select --install
+
+# Homebrew (Apple Silicon)
+
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+
+# CrossOver version check
+
+defaults read /Applications/CrossOver.app/Contents/Info.plist CFBundleShortVersionString
+
+# Expected: 26.3
+
+# Wine architecture (must be x86_64 for the int3 hack)
+
+file /Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wineserver
+```text
 
 ---
 
-## Building the Patched Wine
+## 3. Source Acquisition
 
-### One-Step Build
+Download the CrossOver 26.3 source tarball from CodeWeavers:
 
-The simplest approach uses the provided build script:
+```html
+https://media.codeweavers.com/pub/crossover/source/crossover-sources-26.3.0.tar.gz
+```bash
+
+> [!NOTE]
+> The CrossOver source page ([codeweavers.com/crossover/source](https://www.codeweavers.com/crossover/source)) may return HTTP 403 to automated fetchers. Use a browser to download the tarball.
+
+The tarball (~142 MB) contains `sources/` with `android, cabextract, freetype, glib, gnutls, makedep, moltenvk, po4a, vkd3d, wine` — **no `clang` or `llvm`**. This means the `win32on64` custom compiler path is unavailable; fortunately, Endfield is 64-bit only, so `win32on64` is not required.
+
+Clone the project repository:
+
+```bash
+git clone <your-fork-url> Endfield_FineWine
+cd Endfield_FineWine
+```bash
+
+---
+
+## 4. Build Dependencies
+
+Install via Homebrew:
+
+```bash
+
+# Core toolchain
+
+brew install bison mingw-w64 meson pkg-config
+
+# Runtime libraries (optional but recommended)
+
+brew install freetype gnutls molten-vk sdl2
+```bash
+
+### Critical: Bison version
+
+macOS ships `bison 2.3`, but Wine's configure requires **bison ≥ 3.0**. Homebrew's `bison` must be first on `PATH`:
+
+```bash
+which bison
+
+# Must NOT be /usr/bin/bison
+
+brew --prefix bison
+
+# Typically /opt/homebrew/opt/bison
+
+export PATH="$(brew --prefix bison)/bin:$PATH"
+bison --version
+
+# Expected: bison (GNU Bison) 3.x
+
+```bash
+
+> [!WARNING]
+> If the system `bison` (2.3) is used, configure will fail with *"Your bison version is too old"* — often only after a long build.
+
+---
+
+## 5. Build Environment Setup
+
+The build must run under `arch -x86_64` (Rosetta 2 host) to produce x86_64 Wine binaries:
+
+```bash
+export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Library/Apple/usr/bin"
+export MACOSX_DEPLOYMENT_TARGET=10.14
+export BUILDROOT="$PWD/build"
+export INSTALLROOT="$PWD/install"
+```bash
+
+> [!TIP]
+> The project's `scripts/build-wine.sh` handles `arch -x86_64` wrapping internally. You only need to set these variables if running the manual steps below.
+
+---
+
+## 6. Build Process (Step-by-Step)
+
+The project provides a one-shot script and individual steps for granular control.
+
+### Option A: One-shot build
 
 ```bash
 ./scripts/build-wine.sh all
 ```bash
 
-This performs all steps automatically: dependency installation, source fetching, patch application, configuration, and compilation.
+This runs: deps → fetch → apply → configure → build (~20–60 min on Apple Silicon).
 
-### Step-by-Step Build
+### Option B: Manual steps
 
-For auditing or troubleshooting, build manually:
+#### Step 1: Install dependencies
 
 ```bash
-
-# 1. Install dependencies
-
 ./scripts/build-wine.sh deps
+```bash
 
-# 2. Fetch CrossOver 26.3 Wine source (~142 MB)
+#### Step 2: Fetch CrossOver Wine source
 
+```bash
 ./scripts/build-wine.sh fetch
+```bash
 
-# 3. Apply all 24 patches (verified to apply cleanly)
+Downloads CrossOver 26.3 Wine source (~142 MB) and git-inits it.
 
+#### Step 3: Apply patches
+
+```bash
 ./scripts/build-wine.sh apply
+```bash
 
-# 4. Configure 64-bit-only Wine under Rosetta 2 host
+Applies all 24 patches (verified to apply cleanly). The patch set includes:
 
+- **Stage 1 (macOS):** Rosetta 2 signal fixes in `signal_x86_64.c` (NOP skip + privileged instruction classification)
+- **Stage 2 (dw-proton):** `ntoskrnl.exe` em-backports, `kernel32.dll` int3 spoof, `ntdll.so` QPC timing
+
+See [patches/README.md](../patches/README.md) for the full inventory.
+
+#### Step 4: Configure
+
+```bash
 ./scripts/build-wine.sh configure
+```bash
 
-# 5. Build Wine (make -j, ~10 min on 10-core M4)
+Configures a **64-bit-only** Wine under `arch -x86_64` (Rosetta host). No `cx-llvm` / `win32on64` is needed because Endfield is 64-bit only.
 
+#### Step 5: Build
+
+```bash
 ./scripts/build-wine.sh build
-```yaml
+```bash
 
-**Build notes:**
-- **No `cx-llvm` / `win32on64` needed.** Endfield is 64-bit only, so this builds a 64-bit-only Wine with the standard toolchain — sidestepping the (now-unavailable) patched CrossOver clang.
-- The build is intentionally **minimal** (no bundled fonts/TLS/graphics libs). We swap only 3 core modules into CrossOver, which already provides everything else.
-- The patch set and what each patch does: [patches/README.md](../patches/README.md)
+Runs `make -j` using all available cores. Build time is ~10 min on a 10-core M4, longer on fewer cores (1.5–2.5 h cold on a 3-vCPU CI runner).
 
 ---
 
-## Deploying into CrossOver
+## 7. Architecture Notes
 
-### Scripted (Recommended)
+### 64-bit-only recommendation
 
-The swap script automates module replacement, code-signing, and launcher creation:
+Arknights: Endfield is **64-bit only** — `Endfield.exe` loads at `0x140000000`, and all game DLLs load at 64-bit addresses. The `win32on64` / `cx-llvm` custom compiler exists only to run 32-bit guest code, which Endfield does not require.
+
+| Approach | Needed for Endfield? | Notes |
+|----------|---------------------|-------|
+| 64-bit-only Wine | ✅ Yes | Standard toolchain, no custom clang |
+| `win32on64` | ❌ No | Requires CodeWeavers patched clang/LLVM (unavailable via Homebrew) |
+| Native arm64 Wine | ❌ No | dw-proton int3 hack is `#ifdef __x86_64__` and would not compile |
+
+### Rosetta 2 execution
+
+```python
+Windows API → Wine (x86_64) → Rosetta 2 (x86_64→arm64) → arm64 CPU
+```json
+
+The build produces x86_64 Mach-O binaries that execute under Rosetta 2 translation. This is the only configuration where the load-bearing int3 dispatcher spoof exists.
+
+### Minimal build rationale
+
+The build is intentionally minimal (no bundled fonts/TLS/graphics libs). Only 3 core modules are swapped into CrossOver, which already provides everything else (D3DMetal, fonts, TLS, etc.).
+
+---
+
+## 8. Output and Artifacts
+
+Build artifacts land in:
+
+```text
+build/wine-build64/
+├── dlls/ntdll/ntdll.so
+├── dlls/kernel32/x86_64-windows/kernel32.dll
+└── dlls/ntoskrnl.exe/x86_64-windows/ntoskrnl.exe
+```text
+
+These are the three modules deployed into CrossOver via `scripts/swap-into-crossover.sh`.
+
+---
+
+## 9. Deployment into CrossOver
+
+### Scripted deployment (recommended)
 
 ```bash
 ./scripts/swap-into-crossover.sh
@@ -116,26 +252,26 @@ The swap script automates module replacement, code-signing, and launcher creatio
 
 This:
 1. Copies `/Applications/CrossOver.app` into a staging folder
-2. Swaps in the patched modules (plus GPTK4's D3DMetal if `GPTK_DIR` points at it)
-3. Re-seals the whole bundle with an ad-hoc signature
-4. Verifies it, and moves it into place as `/Applications/CrossOver_Endfield_Patch.app`
-5. Creates a double-clickable **`Arknights Endfield.app`** beside it that launches the game directly
+2. Swaps in the 3 patched modules
+3. Adds `@loader_path/../../../lib64` rpath to `ntdll.so` (required for `cxcompatdb.so` → `libgnutls.30.dylib` → D3DMetal)
+4. Re-seals the bundle with an ad-hoc signature
+5. Verifies the bundle
+6. Moves it into place as `/Applications/CrossOver_Endfield_Patch.app`
 
-### Manual Deployment
+### Manual deployment
 
-If you prefer to do it by hand (e.g., to understand or audit it):
+If you prefer to audit each step:
 
 ```bash
-
-# Copy CrossOver (must be 26.3) so the original stays intact
-
 APP="/Applications/CrossOver_Endfield_Patch.app"
-ditto --noextattr --noqtn /Applications/CrossOver.app "$APP"
-
 CXR="$APP/Contents/SharedSupport/CrossOver"
 B="$PWD/build/wine-build64"
 
-# Swap the 3 patched modules (move the originals aside as backups)
+# Copy CrossOver (must be 26.3)
+
+ditto --noextattr --noqtn /Applications/CrossOver.app "$APP"
+
+# Swap the 3 patched modules
 
 for f in x86_64-unix/ntdll.so x86_64-windows/kernel32.dll x86_64-windows/ntoskrnl.exe; do
   mv "$CXR/lib/wine/$f" "$CXR/lib/wine/$f.cxorig"
@@ -145,146 +281,58 @@ cp "$B/dlls/ntdll/ntdll.so"                           "$CXR/lib/wine/x86_64-unix
 cp "$B/dlls/kernel32/x86_64-windows/kernel32.dll"     "$CXR/lib/wine/x86_64-windows/kernel32.dll"
 cp "$B/dlls/ntoskrnl.exe/x86_64-windows/ntoskrnl.exe" "$CXR/lib/wine/x86_64-windows/ntoskrnl.exe"
 
-# ntdll.so needs CrossOver's lib64 rpath (cxcompatdb -> gnutls -> D3DMetal), then an ad-hoc signature
+# Add rpath so cxcompatdb.so can load libgnutls via lib64
 
 install_name_tool -add_rpath "@loader_path/../../../lib64" "$CXR/lib/wine/x86_64-unix/ntdll.so"
 codesign --force --sign - "$CXR/lib/wine/x86_64-unix/ntdll.so"
 
-# Re-seal the outer bundle ad-hoc and verify it BEFORE the first launch
+# Re-seal the outer bundle
 
-xattr -drs com.apple.quarantine "$APP"; xattr -rd com.apple.FinderInfo "$APP"
+xattr -drs com.apple.quarantine "$APP"
+xattr -rd com.apple.FinderInfo "$APP"
 codesign --force --sign - --preserve-metadata=entitlements "$APP"
 codesign --verify --deep --strict "$APP" && echo "patched app verifies"
-```bash
+```python
 
-**Why re-seal instead of stripping the seal:** [05-swapping-into-crossover.md → Verified recipe](05-swapping-into-crossover.md#verified-recipe-2026-09-crossover-2620--macos-270--m4).
-
-| Patched module | Contains |
-|---|---|
-| `lib/wine/x86_64-unix/ntdll.so` | the two Rosetta signal fixes + `NtDelayExecution` QPC timing |
-| `lib/wine/x86_64-windows/kernel32.dll` | the `KiUser*Dispatcher` int3 spoof |
-| `lib/wine/x86_64-windows/ntoskrnl.exe` | the 17 `ntoskrnl.exe` em-backports |
-
-Prefer a GUI? The [FineWine Patcher.app](../patcher-app/README.md) does the same module swap + re-seal without any developer tools.
+> [!IMPORTANT]
+> Do not launch the patched bundle before it verifies. A failed first launch tags the bundle with `com.apple.macl` and blocks further edits.
 
 ---
 
-## Creating the Bottle and Installing the Game
+## 10. Troubleshooting
 
-### Create the Bottle
+| Symptom | Likely cause | Fix |
+|---------|--------------|-----|
+| `configure` fails: "Your bison version is too old" | System `bison 2.3` used instead of Homebrew `bison 3.x` | `export PATH="$(brew --prefix bison)/bin:$PATH"` |
+| `cxcompatdb.so` fails to load → D3DMetal not applied → error `80004005` | Missing `LC_RPATH` on `ntdll.so` | `install_name_tool -add_rpath "@loader_path/../../../lib64" .../ntdll.so` |
+| `"CrossOver_Endfield_Patch is damaged"` / binaries killed with exit 137 | Broken bundle signature seal | Re-run `swap-into-crossover.sh`; it re-seals the bundle |
+| Build fails on `clang`/`llvm` not found | `cx-llvm` bottle unavailable (gcenx issue #51) | Not needed — Endfield is 64-bit only; skip `win32on64` |
+| `make` fails with missing headers | Incomplete source tarball or wrong CrossOver version | Verify you downloaded `crossover-sources-26.3.0.tar.gz` |
 
-```bash
-./scripts/create-bottle.sh    # "Arknights Endfield": Windows 11 64-bit, D3DMetal + DLSS + MSync
-```javascript
-
-Then install the Gryphline launcher into it:
-1. Download the Windows launcher from [endfield.gryphline.com](https://endfield.gryphline.com)
-2. Use CrossOver → **Arknights Endfield** → *Install Application into Bottle* (or run `wine --bottle "Arknights Endfield" --wait-children ~/Downloads/GRYPHLINK_<version>.exe`)
-3. Keep the default install location, log in, and let the launcher download the game
-
-> **Prefer the GUI for the bottle too?** Create a *Windows 11 64-bit* bottle named `Arknights Endfield` and set Graphics → D3DMetal, DLSS → on, MSync → on. `UPDATE=1 ./scripts/create-bottle.sh` re-applies the settings to an existing bottle.
-
-### Troubleshooting Bottle Creation
-
-- If the launcher crashes under Rosetta with leftover Wine processes, disable MSync:
-  ```bash
-  MSYNC=0 BACKEND=d3dmetal UPDATE=1 ./scripts/create-bottle.sh
-```bash
-- If the Gryphline launcher's Chromium renderer crashes (known issue — see [15-launcher-qtwebengine-crash.md](15-launcher-qtwebengine-crash.md)), use the direct `wine --cx-app` path instead of the GUI's Start button.
-
----
-
-## Running the Game
-
-### Double-Click the Launcher
-
-Double-click **`Arknights Endfield.app`** next to the patched CrossOver. This opens the Gryphline launcher through the direct wine path (the launcher's Chromium renderer crashes under the GUI's Start button, but stays up via this path).
-
-### Direct Game Launch (Skip the Launcher)
-
-Once installed, start the game directly (bypasses the launcher entirely):
+### Capture build logs
 
 ```bash
-
-# Using the launch script (handles wineserver cleanup, graphics args, debug logging):
-
-./scripts/launch-endfield.sh
-
-# Or invoke wine directly:
-
-CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
-"$CXR/bin/wine" --bottle "Arknights Endfield" \
-  --cx-app "C:/Program Files/GRYPHLINK/games/Arknights Endfield/Endfield.exe" -force-d3d11
-```bash
-
-> **Why an alias at all?** The launcher's Chromium web UI crashes when started from the CrossOver app's bottle **Start** button, but it stays up when started via the direct `wine --cx-app` path this app uses — [docs/15](project-information/15-launcher-qtwebengine-crash.md).
-
-### Debug Logging
-
-To capture a debug log:
-
-```bash
-DEBUG=light ./scripts/launch-endfield.sh    # Wine errors only — cheap enough to leave on while playing
-DEBUG=1 ./scripts/launch-endfield.sh        # The full CrossOver log — heavy
-```bash
-
-Or pass channels with `--debugmsg` on a direct `bin/wine` call:
-```bash
-"$CXR/bin/wine" --bottle "Arknights Endfield" --debugmsg "+loaddll,+module" --wait-children --cx-app "C:/Program Files/GRYPHLINK/games/Arknights Endfield/Endfield.exe"
+./scripts/build-wine.sh build 2>&1 | tee build-wine.log
 ```bash
 
 ---
 
-## Graphics Backend Configuration
+## 11. Related Documentation
 
-### Recommended Configuration (October 2026)
-
-| Setting | Value |
-|---|---|
-| **CrossOver Backend** | `dxmt` (`CX_GRAPHICS_BACKEND=dxmt`) |
-| **Launch Flag** | `-force-d3d11` |
-| **GPTK Patch** | v4 (Game Porting Toolkit 4) — **highly recommended** |
-| **Upscaling** | **TAAU** or **AMD FSR3** on stock DXMT; **DLSS via MetalFX** with the NGX fix below |
-
-> ⚠️ **GPTK4 (Game Porting Toolkit v4) is highly recommended.** The performance gains documented here (120 FPS, ~50% less RAM) were achieved with the GPTK4 patch installed. Without GPTK4, you may see significantly worse performance and shader translation issues. Mount the Apple "Evaluation environment for Windows games" DMG and use the patcher or `swap-into-crossover.sh` to install it.
-
-### Backend Comparison
-
-| Backend | Flag | Rendering | Mods (EFMI) | Performance | Notes |
-|---|---|---|---|---|---|
-| **DXMT** | `-force-d3d11` | ✅ Full 3D | ✅ Working | ⭐ Best | **Recommended.** Smooth, fast, with GPTK4 patch |
-| **D3DMetal** | `-force-metal` | ✅ Full 3D | ✅ Working | 🔶 Slower | Works but noticeably lower FPS than DXMT path |
-| **D3DMetal** | `-force-d3d11` | ✅ Full 3D | ✅ Working | 🔶 OK | Functional but DXMT outperforms it |
-| **DXMT** | *(no flag)* | ⚠️ 2D only | ❌ N/A | N/A | Black/grey screen — no 3D rendering without flag |
-| **DXVK** | `-force-d3d11` | ⚠️ Partial | ❌ Fails | 🔴 Slow | Heavy shader compilation stutter, EFMI won't load |
-| **DirectX 12** | N/A | ❌ Broken | ❌ N/A | N/A | `Cannot load DXIL conversion library` — white screen |
-
-### DLSS under DXMT: Stock and Patched Builds
-
-DXMT's `nvngx.dll` already implements DLSS upscaling through **MetalFX Temporal**. In CrossOver 26.3's bundled DXMT 0.80, Endfield hits a parameter-conversion bug: the game stores input textures through `SetVoidPointer`, while `NVSDK_NGX_D3D11_EvaluateFeature` retrieves them as `ID3D11Resource *`. The missing conversion in `castable()` makes that lookup fail, producing `NGX: missing evaluation parameter Color` and a black scene.
-
-- **Stock CrossOver 26.3 / DXMT 0.80:** use **TAAU** or **AMD FSR3**. FineWine 1.2.3 updates Wine and MoltenVK while retaining the source CrossOver app's DXMT modules, so installing that release alone leaves this bug in place.
-- **DXMT with the NGX fix:** DLSS upscaling has been tested working in Endfield's D3D11 path. Enable the bottle's **DLSS (MetalFX)** toggle (`DXMT_ENABLE_NVEXT=1`) and select DLSS in the game's graphics settings.
-
-For a stock installation, follow the upstream PR and CrossOver release notes for inclusion of the fix.
+| Document | Description |
+|----------|-------------|
+| [Installation & setup](installation.md) | Full end-to-end guide: build, deploy, bottle, install, launch |
+| [Swapping into CrossOver](05-swapping-into-crossover.md) | Detailed module swap, code-signing, SIP, and quarantine |
+| [Patches inventory](../patches/README.md) | Full patch list, origins, and licensing (LGPL-2.1-or-later) |
+| [Technical Architecture](technical.md) | Deep dive into Rosetta fixes, anti-cheat port, and graphics pipeline |
+| [Graphics & performance](graphics-performance.md) | D3DMetal, DXMT, DXVK backends and GPTK4 integration |
+| [Troubleshooting](troubleshooting.md) | Common failures and fixes |
+| [Scripts reference](../scripts/README.md) | All build, swap, bottle, launch, and capture scripts |
 
 ---
 
-## Troubleshooting Common Issues
+## 12. References
 
-### "CrossOver.app is version X, expected 26.3"
-
-The swap needs a matching Wine ABI. Install CrossOver 26.3 specifically.
-
-### "CrossOver_Endfield_Patch is damaged and can't be opened" / binaries killed with exit 137
-
-The patched bundle's signature seal is missing or broken. Click **Cancel** (not *Move to Trash*), then re-run `./scripts/swap-into-crossover.sh`, which re-seals it.
-
-If you edited files inside the patched app by hand, re-seal it:
-```bash
-codesign --force --sign - --preserve-metadata=entitlements /Applications/CrossOver_Endfield_Patch.app
-```bash
-
-### ACE "driver error 13" comes back
-
-The patched `ntdll.so`/`ntoskrnl.exe` aren't loading; verify
+- CrossOver source: <https://www.codeweavers.com/crossover/source>
+- CrossOver source tarballs: <https://media.codeweavers.com/pub/crossover/source/>
+-
