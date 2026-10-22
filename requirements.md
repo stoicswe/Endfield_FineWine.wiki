@@ -1,9 +1,17 @@
 # Requirements
 
-This page lists the hardware, software, and game requirements for running **Arknights: Endfield** on Apple Silicon macOS through the patched CrossOver Wine provided by the Endfield_FineWine project.
+This page lists the hardware, software, and game requirements for building and running **Arknights: Endfield** on Apple Silicon macOS using the patched CrossOver Wine from the [Endfield_FineWine](https://github.com/stoicswe/Endfield_FineWine) project.
+
+Use this page to verify your system is ready before following the [installation guide](installation.md).
+
+---
+
+## Overview
+
+Endfield_FineWine provides patches for CrossOver's Wine, plus scripts and documentation to build and deploy them. It does **not** contain or redistribute CrossOver, Wine, Apple's Game Porting Toolkit, or the game — you must bring your own licensed copies of each.
 
 > [!IMPORTANT]
-> This project provides **patches and scripts only**. It does **not** contain or redistribute CrossOver, Wine, Apple's Game Porting Toolkit, or the game itself. You must bring your own licensed copies of each component.
+> These patches are provided as-is. Using this tool is your choice, and you take on the risks associated with running the game in an unsupported configuration (see [LICENSE](LICENSE) and the [scope & ethics note](README.md#scope--ethics)).
 
 ---
 
@@ -11,65 +19,38 @@ This page lists the hardware, software, and game requirements for running **Arkn
 
 | Component | Requirement | Notes |
 |-----------|-------------|-------|
-| **Processor** | Apple Silicon (M-series) | **Intel Macs are not supported.** The patched Wine is an x86_64 build that runs under Rosetta 2. |
-| **Cooling** | Actively cooled Mac | MacBook Air is **off-limits** — no active cooling means severe thermal throttling under sustained Rosetta 2 translation. Use a MacBook Pro, Mac Studio, or Mac mini. |
-| **Memory** | 16 GB unified memory (minimum) | 24 GB+ recommended. Endfield's GPU allocations (5–6 GB) share unified memory with the OS and game. |
-| **Storage** | ~5 GB free | For the Wine build tree. Additional space is needed for the game installation itself. |
-| **Display** | Retina / external display | High Resolution Mode in CrossOver causes a white screen — leave it off. |
+| **Mac** | Apple Silicon (M-series) | **Intel Macs are not supported.** The patched Wine is x86_64 and runs under Rosetta 2. |
+| **Chip family** | M1, M2, M3, M4 (Pro/Max/Ultra included) | Tested on M4 Pro, M3, and base M4. |
+| **Memory (RAM)** | 16 GB minimum; 24 GB+ recommended | Unified memory is shared between the system, game, and GPU allocations (5–6 GB VRAM). |
+| **Cooling** | Active cooling required | **MacBook Air is off-limits** — no active cooling leads to severe thermal throttling, stuttering, and freezes. Use a MacBook Pro, Mac Studio, or Mac mini. |
+| **Disk space** | ~5 GB free | For the build tree and patched CrossOver copy. |
 
-### Tested Configurations
+### Real-World Performance Context
 
-| Machine | Chip | RAM | macOS | Result |
-|---------|------|-----|-------|--------|
-| MacBook Pro | M4 Pro (12-core) | 24 GB | 27.0 | ~120 FPS Max settings (DXMT + `-force-d3d11`) |
-| MacBook Pro | M3 (8-core) | 24 GB | 27.2 | ~45–60 FPS Custom settings |
-| MacBook Pro | M4 (10-core) | 16 GB | 27.0 | Playable at Low/Medium; memory-limited |
+Tested on an Apple **M4 Pro** (MacBook Pro, 12-core CPU, 24 GB unified memory), macOS 27.0, CrossOver 26.2/26.3:
 
-> [!WARNING]
-> **MacBook Air — OFF LIMITS.** Sustained CPU translation under Rosetta 2 generates intense, continuous heat. Without active cooling, the device will thermal-throttle into heavy stuttering, freezes, and stalls very quickly.
+- **~120 FPS** on Max settings using DXMT + `-force-d3d11`
+- ~8–12 GB RAM usage
+- Expect ~90 °C thermals under sustained play
+
+Performance is **CPU and RAM bound**, not GPU bound. See [performance.md](performance.md) for per-chip FPS targets and optimisation tips.
 
 ---
 
 ## Software Requirements
 
-### Operating System
+| Component | Requirement | Install / Verify |
+|-----------|-------------|------------------|
+| **macOS** | 15 (Sequoia) or newer | Tested on macOS 27.0 and 26.5 |
+| **Rosetta 2** | Required | `softwareupdate --install-rosetta --agree-to-license` |
+| **CrossOver** | **26.3** specifically, licensed | From [codeweavers.com](https://www.codeweavers.com/crossover) |
+| **Xcode Command Line Tools** | Required | `xcode-select --install` |
+| **Homebrew** | Required | [brew.sh](https://brew.sh) (Apple Silicon: `/opt/homebrew`) |
+| **Git** | Required (via Xcode CLT or Homebrew) | `git --version` |
 
-| Requirement | Version | Notes |
-|-------------|---------|-------|
-| **macOS** | 15 (Sequoia) or newer | Tested on macOS 27.0 and 26.5. |
-| **Rosetta 2** | Required | The patched Wine is x86_64 and runs under Rosetta 2 translation. |
+### CrossOver Version Note
 
-**Install Rosetta 2:**
-
-```bash
-softwareupdate --install-rosetta --agree-to-license
-```python
-
-### CrossOver
-
-| Requirement | Version | Notes |
-|-------------|---------|-------|
-| **CrossOver** | **26.3** | Licensed copy from [codeweavers.com](https://www.codeweavers.com/crossover). The swapped Wine modules must match CrossOver 26.3's Wine 11.0 ABI. |
-
-> [!IMPORTANT]
-> CrossOver point builds that all report `26.3` can ship different Wine modules. If you encounter issues, note your exact build version:
-> ```bash
-> defaults read /Applications/CrossOver.app/Contents/Info.plist CFBundleVersion
-> ```
-
-### Development Tools
-
-| Tool | Command | Notes |
-|------|---------|-------|
-| **Xcode Command Line Tools** | `xcode-select --install` | Required for compilers and build headers. |
-| **Homebrew** | [brew.sh](https://brew.sh) | Apple Silicon installs to `/opt/homebrew`. Used for build dependencies (bison, mingw-w64, meson, pkg-config, etc.). |
-
-**Verify installation:**
-
-```bash
-xcode-select -p
-brew --version
-```bash
+CrossOver **26.3** is required because the swapped Wine modules must match the build's Wine 11.0 ABI. Other CrossOver point builds may all report `26.3` but ship different Wine modules, which can cause mismatches. If a previous FineWine release worked for you, cross-check against it when reporting issues.
 
 ---
 
@@ -77,150 +58,143 @@ brew --version
 
 | Component | Requirement | Notes |
 |-----------|-------------|-------|
-| **Arknights: Endfield** | Licensed copy | You must own the game. This project does not provide game files. |
-| **Gryphline Launcher** | Windows installer | Download from [endfield.gryphline.com](https://endfield.gryphline.com). Installed into the CrossOver bottle. |
-| **Bottle Configuration** | Windows 11 64-bit | Created with the patched CrossOver app. Graphics backend: D3DMetal or DXMT. |
+| **Game** | Licensed Arknights: Endfield | You must own the game. |
+| **Launcher** | Gryphline launcher | Download from [endfield.gryphline.com](https://endfield.gryphline.com) |
+| **Install location** | CrossOver bottle | Installed via the Gryphline launcher into a CrossOver bottle named `Arknights Endfield` |
 
-> [!NOTE]
-> The Gryphline launcher is only needed to install and update the game. Once installed, launch `Endfield.exe` directly with `-force-d3d11` (see [installation.md](installation.md#5-run-the-game)).
+The project does **not** contain or redistribute the game. You bring your own licensed copy.
 
 ---
 
 ## Optional but Recommended
 
-### Apple Game Porting Toolkit 4 (GPTK4)
-
-| Component | Status | Notes |
-|-----------|--------|-------|
-| **GPTK4 / D3DMetal 4** | Highly recommended | Upgrades the D3DMetal backend from 3.0 to 4. Documented gains: ~120 FPS and ~50% RAM reduction on reference hardware. |
+| Component | Requirement | Notes |
+|-----------|-------------|-------|
+| **GPTK4 / D3DMetal 4** | Apple Game Porting Toolkit 4 | Highly recommended for best performance (120 FPS, ~50% RAM reduction on reference hardware). Download from [developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit/). Never bundled or redistributed by this project. |
+| **24 GB+ RAM** | Recommended | Provides comfortable headroom for unified memory pressure. |
 
 > [!IMPORTANT]
-> Apple's GPTK is **evaluation-only software**. You must download it yourself from [developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit/). It is never bundled or redistributed by this project.
-
-- **macOS 27:** GPTK4 is the recommended configuration.
-- **macOS 26:** CrossOver's bundled D3DMetal 3.0 is the matched version — no action needed.
-- GPTK4 only affects the separate D3DMetal backend; it does **not** change DXMT rendering behavior.
-
-See [graphics-performance.md](graphics-performance.md#installing-gptk4-optional) for installation instructions.
+> GPTK4 is **not** a DXMT dependency. DXMT has its own D3D11→Metal implementation and does not load D3DMetal. GPTK4 only changes the separate D3DMetal path; keep it optional when using `CX_GRAPHICS_BACKEND=dxmt`.
 
 ---
 
-## What This Project Does NOT Provide
+## Not Supported
 
-The repository's source and documentation do **not** include:
+The following configurations are explicitly **not supported**:
 
-- **CrossOver** — proprietary; obtain from CodeWeavers under your own license.
-- **Wine** — LGPL-2.1-or-later; the project patches Wine source but does not redistribute binaries.
-- **Apple's Game Porting Toolkit** — evaluation-only; download from Apple.
-- **Arknights: Endfield** — proprietary game; obtain from Gryphline.
-- **MoltenVK** — Apache-2.0; bundled in the patched Wine build artifacts only.
-
-Built artifacts (e.g. `FineWine Patcher.app`) bundle patched Wine modules (**LGPL-2.1-or-later**) and MoltenVK (**Apache-2.0**). See [patcher-app/README.md](../patcher-app/README.md) for the corresponding-source offer.
+- **Intel Macs** — Apple Silicon (M-series) only.
+- **macOS older than 15 (Sequoia)** — Rosetta 2 behavior and Wine compatibility are not guaranteed.
+- **CrossOver versions other than 26.3** — module ABI matching is required for the surgical swap.
+- **MacBook Air (any chip)** — no active cooling; sustained Rosetta 2 translation causes severe thermal throttling.
+- **DirectX 12** — fails under CrossOver 26.3 (`vkd3d` cannot compile DXIL/SM6 shaders). Use DirectX 11 (`-force-d3d11`) or Vulkan.
 
 ---
 
-## Verifying Your Setup
+## Verify Your System
 
-Run these checks before beginning installation:
+Run these commands in Terminal to confirm your machine meets the requirements:
 
-### 1. Confirm Apple Silicon
+### 1. Check Apple Silicon
 
 ```bash
 uname -m
 
 # Expected: arm64
 
+sysctl -n machdep.cpu.brand_string
+
+# Expected: Apple M-series (e.g., "Apple M4 Pro")
+
 ```bash
 
-If this returns `x86_64`, you are on an Intel Mac and **cannot** use this project.
-
-### 2. Confirm macOS Version
+### 2. Check macOS version
 
 ```bash
 sw_vers
 
-# Expected: ProductName: macOS, ProductVersion: 27.0 (or 15+/26.5+)
+# Expected: ProductVersion: 15.x or newer
 
 ```bash
 
-### 3. Confirm Rosetta 2 is Installed
+### 3. Check Rosetta 2
 
 ```bash
-pgrep oahd
+/usr/bin/pgrep oahd >/dev/null && echo "Rosetta 2 appears installed" || echo "Rosetta 2 NOT installed"
 
-# If no output, Rosetta 2 is not installed. Run:
+# If missing:
 
 softwareupdate --install-rosetta --agree-to-license
 ```bash
 
-### 4. Confirm CrossOver Version
+### 4. Check CrossOver 26.3
 
 ```bash
 defaults read /Applications/CrossOver.app/Contents/Info.plist CFBundleShortVersionString
 
 # Expected: 26.3
 
+/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine --version
+
+# Expected: wine-11.0 (CrossOver 26.3 ABI)
+
 ```bash
 
-### 5. Confirm Xcode CLT and Homebrew
+### 5. Check Xcode CLT and Homebrew
 
 ```bash
 xcode-select -p
 
-# Expected: /Library/Developer/CommandLineTools
+# Expected: /Library/Developer/CommandLineTools (or similar path)
 
 brew --version
 
 # Expected: Homebrew version output
 
-```text
+```bash
+
+### 6. Check available disk space
+
+```bash
+df -h /Applications | tail -1
+
+# Ensure ~5 GB free for the build tree
+
+```bash
 
 ---
 
-## Build Time & Disk Space Estimates
+## Build Time Estimates
 
-| Item | Estimate | Notes |
-|------|----------|-------|
-| **Build tree disk space** | ~5 GB | Source, objects, and intermediate build artifacts. |
-| **Build time (10-core M4)** | ~10 minutes | Warm build on a fast Apple Silicon Mac. |
-| **Build time (fewer cores)** | 1.5–2.5 hours | Cold build on CI runners or older hardware. |
-| **CrossOver swap** | ~1 minute | `scripts/swap-into-crossover.sh` copies and re-seals the bundle. |
-| **Bottle creation** | ~5–10 minutes | Depends on disk speed and bottle size. |
+| Mac Chip | Cores | Estimated Build Time |
+|----------|-------|----------------------|
+| M4 Pro / M4 Max | 10+ cores | ~10 minutes |
+| M3 Pro / M4 | 8–10 cores | ~20–40 minutes |
+| Base M1 / M2 / M3 | 8 cores | ~1–2 hours |
+| CI runner (3 vCPU) | 3 cores | 1.5–2.5 hours (cold build) |
 
----
-
-## Troubleshooting Requirement Issues
-
-| Symptom | Likely Cause | Fix |
-|---------|--------------|-----|
-| `uname -m` returns `x86_64` | Intel Mac | This project does not support Intel. |
-| macOS version < 15 | Too old | Upgrade to macOS 15 (Sequoia) or newer. |
-| Rosetta 2 not installed | Missing translation layer | Run `softwareupdate --install-rosetta --agree-to-license`. |
-| CrossOver version ≠ 26.3 | ABI mismatch | Install CrossOver 26.3 from CodeWeavers. The patched modules must match the Wine 11.0 ABI. |
-| `xcode-select` fails | Missing CLT | Run `xcode-select --install`. |
-| `brew: command not found` | Missing Homebrew | Install from [brew.sh](https://brew.sh). |
-| Build fails with "bison version too old" | System bison (2.3) | Install `bison` via Homebrew and ensure it precedes `/usr/bin` on PATH. |
+Build scripts render a live dashboard in the terminal (step checklist, progress bars, scrolling log tail). Full logs are written to `build/<step>.log`. Set `NO_UI=1` to force plain log output for piped/CI usage.
 
 ---
 
 ## Related Documentation
 
-| Document | Relevance |
-|----------|-----------|
-| [installation.md](installation.md) | Full step-by-step build, deploy, bottle creation, and launch instructions. |
-| [technical.md](technical.md) | Architectural deep dive on Rosetta fixes, anti-cheat ports, and graphics pipeline. |
-| [graphics-performance.md](graphics-performance.md) | Backend selection (D3DMetal/DXMT/DXVK) and optional GPTK4 installation. |
-| [troubleshooting.md](troubleshooting.md) | Common failures and fixes during setup and gameplay. |
-| [performance.md](performance.md) | Hardware specs, real-world FPS targets, and thermal behavior. |
-| [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md) | Measured performance on memory-constrained 16 GB Macs. |
+| Document | Description |
+|----------|-------------|
+| [README](README.md) | Project overview, quick start, license, and credits |
+| [installation.md](installation.md) | Full step-by-step build, deploy, bottle setup, and launch instructions |
+| [troubleshooting.md](troubleshooting.md) | Common failures and fixes (damaged bundle, white screen, error 1114, etc.) |
+| [performance.md](performance.md) | Hardware specs, real-world performance, and optimisation tips |
+| [graphics-performance.md](graphics-performance.md) | Graphics backends (D3DMetal, DXMT, DXVK) and optional GPTK4 upgrade |
+| [technical.md](technical.md) | Technical architecture deep dive |
 
 ---
 
 ## Next Steps
 
-Once you have verified all requirements above, proceed to:
+Once you have verified that your system meets all requirements above, proceed to the [installation guide](installation.md) to:
 
-1. **[Build the patched Wine](installation.md#1-build-the-patched-wine)** — `./scripts/build-wine.sh all`
-2. **[Deploy into CrossOver](installation.md#2-deploy-into-crossover---scripted-recommended)** — `./scripts/swap-into-crossover.sh`
-3. **[Create the bottle and install the game](installation.md#4-create-the-bottle-and-install-the-game)** — `./scripts/create-bottle.sh`
-4. **[Run the game](installation.md#5-run-the-game)** — `./scripts/launch-endfield.sh`
+1. Build the patched Wine from source
+2. Deploy it into a copy of CrossOver 26.3
+3. Create the `Arknights Endfield` bottle
+4. Install the game via the Gryphline launcher
+5. Launch and play

@@ -1,131 +1,58 @@
-# The Working Solution: Arknights: Endfield on Apple Silicon
+# Endfield_FineWine — The Working Solution
 
-> **Status: ✅ Working** — Verified on Apple M4 Pro (24 GB, macOS 27.0, CrossOver 26.3.0), M3 / macOS 26.5, and base M4 with 16 GB (playable, memory-limited — see [Performance on 16 GB Macs](14-performance-on-16gb-macs.md)).
+## Overview ✅
 
----
+**Arknights: Endfield** now runs on Apple Silicon macOS under a custom-patched CrossOver Wine — past the VMProtect/TenProtect protector, past the **ACE (Anti-Cheat Expert)** anti-cheat, rendering through Apple's **D3DMetal**, to the login screen and gameplay.
 
-## Overview
+This was universally considered impossible. CodeWeavers rated it *"Installs, Will Not Run"* and the community consensus was that CrossOver + Endfield was impossible. This repository is the first known working setup, plus the full engineering write-up of how it was found.
 
-Arknights: Endfield now runs on Apple Silicon macOS under a custom-patched CrossOver Wine — past the **VMProtect/TenProtect** protector, past the **ACE (Anti-Cheat Expert)** anti-cheat, rendering through Apple's **D3DMetal**, into the login screen and gameplay.
-
-This was universally considered impossible:
-- CodeWeavers rated it **"Installs, Will Not Run"**
-- Community consensus: CrossOver + Endfield could not work
-- **This repository is the first known working setup**, plus the full engineering write-up of how it was found.
+> **Status (2026-09-23): ✅ working.** Verified on an Apple M4 Pro (24 GB, macOS 27.0, CrossOver 26.3.0), on M3 / macOS 26.5, and on a base M4 with 16 GB (playable, memory-limited — see [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md)).
 
 ---
 
-## What Works
+## The Two Novel Discoveries: Rosetta 2 Bug Fixes
 
-| Component | Status | Notes |
-|-----------|--------|-------|
-| VMProtect/TenProtect "tpshell" protector (`EndfieldBase.dll`) | ✅ | Cleared by Rosetta NOP-skip fix |
-| ACE anti-cheat (user-mode + kernel driver `ACE-BASE.sys`) | ✅ | Fully passes — no more driver-error-13 |
-| Unity engine (`unityplayer.dll`, `GameAssembly.dll`) | ✅ | Loads and initializes |
-| Graphics via Apple D3DMetal | ✅ | `using d3dmetal as the graphics backend` |
-| Login screen renders | ✅ | Game is playable to account login |
-| Gameplay (combat, rendering) | ✅ | Stable past login |
+Both core fixes reside in `dlls/ntdll/unix/signal_x86_64.c` (in Wine's x86_64 Unix signal handler). They fix bugs in how Apple's **Rosetta 2** translates and raises CPU exceptions for x86_64 instructions on ARM64 hardware.
 
-> ⚠️ **One non-fatal residual:** An ACE thread aborts on `ntoskrnl.exe.PsGetProcessExitStatus` (dw-proton's maintainer noted this abort "isn't really related" to the blocker; it's not in the em-backports). The game reaches login regardless. Trivial stub = clean follow-up.
+### Bug 1: Rosetta faults on a multi-byte NOP (`0F 1F`)
 
-**Engine correction:** The runtime modules prove Endfield is **Unity IL2CPP**, not Unreal Engine 5 as initial research suggested.
+- **Problem:** VMProtect emits multi-byte `0F 1F` NOPs by the hundreds of thousands. Under standard x86 hardware, these are valid no-op instructions with zero side effects. Under Rosetta 2, some forms of `0F 1F` erroneously raise an illegal-instruction fault (`EXC_BAD_INSTRUCTION`), triggering Wine's SEH exception handling. This resulted in an infinite SEH recursive fault loop ("collided unwind") and stack overflow before the game even loaded.
+- **Fix:** When an illegal instruction fault is received on `0x0F 0x1F`, decode the instruction length (mod/rm, SIB byte, and displacement) and increment `RIP` past the instruction.
+- **Result:** VMProtect executes smoothly without crashing.
 
----
+### Bug 2: Rosetta mis-classifies privileged instructions (`mov reg, cr3`)
 
-## The Two Novel Discoveries
+- **Problem:** The ACE kernel driver (`ACE-BASE.sys`) reads the `CR3` control register (`mov rbx, cr3`) as an anti-virtual-machine probe. On real x86 hardware or Linux KVM/Wine, executing this in user space causes a General Protection Fault (`#GP`), which Wine converts to `EXCEPTION_PRIV_INSTRUCTION`. ACE's SEH handler catches `EXCEPTION_PRIV_INSTRUCTION` and continues. Under Rosetta 2, however, executing `mov rbx, cr3` generates an *invalid opcode* fault instead of `#GP`. Wine translated this into `EXCEPTION_ILLEGAL_INSTRUCTION`. ACE received the wrong exception code, failed internal verification, and aborted with **"driver error 13"**.
+- **Fix:** In `segv_handler`, before defaulting to `EXCEPTION_ILLEGAL_INSTRUCTION`, inspect the faulting opcode with Wine's `is_privileged_instr()`. If the instruction is privileged, deliver `EXCEPTION_PRIV_INSTRUCTION` matching Linux behavior.
+- **Result:** ACE's anti-VM check passes completely.
 
-Both are **Rosetta 2 bugs** in how it delivers CPU faults for x86 instructions, fixed in `dlls/ntdll/unix/signal_x86_64.c` (`segv_handler`, the `TRAP_x86_PRIVINFLT` case), alongside CrossOver's existing `handle_cet_nop`/`emulate_xgetbv` hacks.
-
-### 1. Rosetta Faults on a Plain NOP (`0F 1F`)
-
-**Problem:** VMProtect emits multi-byte `0F 1F` NOPs pervasively (100k+ per launch); Rosetta raises an illegal-instruction fault on them and CrossOver's `handle_cet_nop` had no `0F 1F` case.
-
-**Fix:** Decode the NOP length and skip it (it has no side effects).
-
-```c
-// In handle_cet_nop, add case for 0x1F (multi-byte NOP)
-case 0x1F: {
-    // Decode modrm, optional SIB, displacement
-    // Advance RIP past the instruction
-    break;
-}
-```text
-
-**Result:** VMProtect executes smoothly without crashing. Cleared stage 1 — the protector runs and ACE loads.
-
-### 2. Rosetta Mis-classifies Privileged Instruction (`mov rbx, cr3`)
-
-**Problem:** ACE's driver reads `CR3` control register (`mov rbx, cr3`) as an anti-VM probe. On Linux this is a `#GP` → Wine reports `EXCEPTION_PRIV_INSTRUCTION`, which ACE's SEH expects; under Rosetta it arrives as an *invalid-opcode* fault, so Wine reported `EXCEPTION_ILLEGAL_INSTRUCTION`. ACE received the wrong exception code, failed internal verification, and aborted with **"driver error 13"**.
-
-**Fix:** In `segv_handler`, before defaulting to `EXCEPTION_ILLEGAL_INSTRUCTION`, inspect the faulting opcode with Wine's `is_privileged_instr()`. If the instruction is privileged, deliver `EXCEPTION_PRIV_INSTRUCTION` matching Linux behavior.
-
-```c
-// In segv_handler, TRAP_x86_PRIVINFLT case
-if (is_privileged_instr(faulting_rip)) {
-    exception_code = EXCEPTION_PRIV_INSTRUCTION;
-}
-```html
-
-**Result:** ACE's anti-VM check passes completely.
-
-> **Both are general CrossOver-on-Apple-Silicon bugs** (they affect any VMProtect/TenProtect/kernel-anti-cheat title, cf. WineHQ Bug 45083) and are worth upstreaming to CodeWeavers.
+**Both are general CrossOver-on-Apple-Silicon bugs** (they affect any VMProtect/TenProtect/kernel-anti-cheat title, cf. WineHQ Bug 45083) and are worth upstreaming to CodeWeavers.
 
 ---
 
-## The Complete Patch Set
+## The Anti-Cheat Port (from Linux dw-proton)
 
-Applied to CrossOver 26.3's Wine 11.0 (`build/wine-src`):
+Linux's [dw-proton (Dawn Winery)](https://dawn.wine/) solved ACE anti-cheat execution under Proton. We ported these patches to CrossOver's Wine 11.0:
 
-| File | Origin | Purpose |
-|------|--------|---------|
-| `dlls/ntdll/unix/signal_x86_64.c` | **NEW — our fixes** ([patches/stage1-macos/](../patches/stage1-macos/)) | `0F 1F` NOP-skip **+** privileged-instruction (`mov cr3`) → `PRIV_INSTRUCTION`. The two Rosetta fixes. |
-| `dlls/kernel32/module.c` | dw-proton | int3-stub `KiUser*Dispatcher` spoof (fired 2×). |
-| `dlls/ntdll/unix/sync.c` | dw-proton | `NtDelayExecution` via QPC (timing). |
-| `dlls/ntoskrnl.exe/{ntoskrnl.c,.spec,_private.h,sync.c}` | dw-proton | 17 `ntoskrnl.exe` em-backports ACE's driver calls. |
-| `dlls/win32u/vulkan.c` | build fix | `SONAME_LIBVULKAN` fallback (minimal build compiles). |
+1. **`ntoskrnl.exe` backports (17 kernel routines):** ACE communicates with its Windows kernel driver (`ACE-BASE.sys`) which expects standard NT kernel exports. We backported implementations and stubs for missing functions:
+   - Guarded mutex primitives: `KeAcquireGuardedMutex`, `KeReleaseGuardedMutex`
+   - Process and session metadata: `PsGetProcessSessionId`, `PsGetProcessCreateTimeQuadPart`, `PsGetThreadProcess`, `PsGetProcessImageFileName`, `SeLocateProcessImageName`
+   - Token & security: `PsReferencePrimaryToken`
+   - Bug check callbacks: `KeRegisterBugCheckCallback`, `KeRegisterBugCheckReasonCallback`, `KeDeregisterBugCheckReasonCallback`
+   - Memory & thread tracking: `MmGetVirtualForPhysical`, `MmGetPhysicalMemoryRanges`, `PsGetContextThread`, `KeCapturePersistentThreadState`
 
-**Patches:** [patches/stage1-macos/](../patches/stage1-macos/) (our Rosetta fixes) + [patches/stage2-dwproton/](../patches/stage2-dwproton/) (dw-proton set). The `signal_x86_64.c` patch also contains an optional `CWC-ILLEGAL-INSTR` debug `ERR` line — harmless (fires 0×), remove for production.
+2. **`KiUser*Dispatcher` int3 spoof (`kernel32.dll`):** The `tpshell` (VMProtect/TenProtect in `EndfieldBase.dll`) hooks `KiUserApcDispatcher` and `KiUserCallbackDispatcher` to detect debugger presence and intercept dispatchers. The patch spoofs `GetProcAddress` for these symbols to return an `int3` stub, satisfying the hook without exposing real dispatcher addresses.
+
+3. **`NtDelayExecution` via QPC timing (`ntdll.so`):** ACE performs timing checks sensitive to sleep granularity. Replacing relative waits with high-resolution QueryPerformanceCounter (QPC) spin loops avoids anti-cheat timeouts.
 
 ---
 
-## How It's Deployed: Surgical Module Swap
+## The Surgical Module Swap Architecture
 
-The custom Wine is built minimal (no graphics libs), so we **surgically swap only the patched modules** into a copy of `CrossOver.app` and let CrossOver provide D3DMetal/Metal + fonts/TLS. This is automated in [`scripts/swap-into-crossover.sh`](../scripts/swap-into-crossover.sh):
-
-```bash
-
-# 1. Copy CrossOver (must be 26.3, matching the build)
-
-cp -a /Applications/CrossOver.app build/CrossOver_patched.app
-
-# 2. Copy 3 patched modules into Contents/SharedSupport/CrossOver/lib/wine/
-
-# - x86_64-unix/ntdll.so          (both Rosetta fixes + NtDelayExecution)
-
-# - x86_64-windows/kernel32.dll   (int3 hack)
-
-# - x86_64-windows/ntoskrnl.exe   (em-backports)
-
-# 3. Patch bundle identifier (CFBundleIdentifier -> com.codeweavers.CrossOvEF)
-
-# and seed launcher archives (Menu Helper.cpbz2, Bottle Helper.cpbz2)
-
-# so bottle launchers always route to the patched CrossOver.
-
-# 4. codesign --force --sign - swapped Mach-O files
-
-# Re-seal the outer bundle with ad-hoc signature
-
-# xattr -drs com.apple.quarantine
-
-# 5. Run the game through CrossOver_Endfield_Patch.app against the bottle
-
-```javascript
-
-### Why Only 3 Modules?
+Instead of compiling and replacing the entire monolithic CrossOver app (which bundles proprietary components, custom Clang builds, and graphics runtimes), we build a **minimal 64-bit-only Wine** and swap **only three core modules**:
 
 | Module | Location in CrossOver | Responsibility |
-|--------|----------------------|----------------|
+|---|---|---|
 | `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta 2 signal handling fixes, NOP skip, QPC timing |
 | `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | `KiUser*Dispatcher` int3 spoof |
 | `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | 17 backported NT kernel functions |
@@ -136,106 +63,62 @@ All other libraries (graphics, audio, window management, fonts, TLS) remain stoc
 
 CrossOver's `ntdll.so` dynamically loads `cxcompatdb.so` at process startup to configure graphics backends (e.g., `CX_GRAPHICS_BACKEND=d3dmetal`). `cxcompatdb.so` depends on `@rpath/libgnutls.30.dylib` in `lib64/`.
 
-dyld resolves rpaths through the calling binary (`ntdll.so`). Because our minimal build did not carry the custom rpath, `cxcompatdb.so` would silently fail to load, falling back to WineD3D and producing error `80004005` (DirectX device creation failure).
-
-Our scripts bake `@loader_path/../../../lib64` directly into `ntdll.so`'s `LC_RPATH` using `install_name_tool`, ensuring D3DMetal initializes correctly.
-
-```bash
-install_name_tool -add_rpath "@loader_path/../../../lib64" \
-  "$CXR/lib/wine/x86_64-unix/ntdll.so"
-codesign --force --sign - "$CXR/lib/wine/x86_64-unix/ntdll.so"
-```bash
+Our scripts (`swap-into-crossover.sh` and `PatcherEngine.swift`) bake `@loader_path/../../../lib64` directly into `ntdll.so`'s `LC_RPATH` using `install_name_tool`, ensuring D3DMetal initializes correctly.
 
 ---
 
-## Reproduce from Scratch
+## Graphics Translation Pipeline
 
-```bash
+### Recommended Configuration (October 2026)
 
-# 1. Clone and build
+| Setting | Value |
+|---|---|
+| **CrossOver Backend** | `dxmt` (`CX_GRAPHICS_BACKEND=dxmt`) |
+| **Launch Flag** | `-force-d3d11` |
+| **GPTK Patch** | v4 (Game Porting Toolkit 4) — **highly recommended** |
+| **Upscaling** | **TAAU** or **AMD FSR3** on stock DXMT; **DLSS via MetalFX** with the NGX fix below |
 
-git clone <your-fork-url> Endfield_FineWine && cd Endfield_FineWine
-./scripts/build-wine.sh all          # deps -> fetch -> patch -> configure -> build
+> **⚠️ IMPORTANT:** GPTK4 (Game Porting Toolkit v4) is highly recommended. The performance gains documented here (120fps, 50% RAM reduction) were achieved with the GPTK4 patch installed. Without GPTK4, you may see significantly worse performance and shader translation issues. Mount the Apple "Evaluation environment for Windows games" DMG and use the patcher or `swap-into-crossover.sh` to install it.
 
-# 2. Deploy into CrossOver
+### Backend Comparison
 
-./scripts/swap-into-crossover.sh     # -> /Applications/CrossOver_Endfield_Patch.app
+| Backend | Flag | Rendering | Mods (EFMI) | Performance | Notes |
+|---|---|---|---|---|---|
+| **DXMT** | `-force-d3d11` | ✅ Full 3D | ✅ Working | ⭐ Best | **Recommended.** Smooth, fast, with GPTK4 patch |
+| **D3DMetal** | `-force-metal` | ✅ Full 3D | ✅ Working | 🔶 Slower | Works but noticeably lower FPS than DXMT path |
+| **D3DMetal** | `-force-d3d11` | ✅ Full 3D | ✅ Working | 🔶 OK | Functional but DXMT outperforms it |
+| **DXMT** | *(no flag)* | ⚠️ 2D only | ❌ N/A | N/A | Black/grey screen — no 3D rendering without flag |
+| **DXVK** | `-force-d3d11` | ⚠️ Partial | ❌ Fails | 🔴 Slow | Heavy shader compilation stutter, EFMI won't load |
+| **DirectX 12** | N/A | ❌ Broken | ❌ N/A | N/A | `Cannot load DXIL conversion library` — white screen |
 
-# 3. Create bottle and install game
+### DLSS under DXMT: stock and patched builds
 
-./scripts/create-bottle.sh           # "Arknights Endfield": Win11 64-bit, D3DMetal + DLSS + MSync
+DXMT's `nvngx.dll` already implements DLSS upscaling through **MetalFX Temporal**. In CrossOver 26.3's bundled DXMT 0.80, Endfield hits a parameter-conversion bug: the game stores input textures through `SetVoidPointer`, while `NVSDK_NGX_D3D11_EvaluateFeature` retrieves them as `ID3D11Resource *`. The missing conversion in `castable()` makes that lookup fail, producing `NGX: missing evaluation parameter Color` and a black scene.
 
-# Then install Gryphline launcher via CrossOver GUI
+[3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235) proposes the resource-pointer conversions, preserving the original pointer. It addresses [3Shain/dxmt#233](https://github.com/3Shain/dxmt/issues/233), reported by LANCYPANCY; windlandneko supplied the PR and an Endfield A/B gameplay test on DXMT 0.80.
 
-# 4. Run the game (NOT the stock CrossOver app)
+- **Stock CrossOver 26.3 / DXMT 0.80:** use **TAAU** or **AMD FSR3**. FineWine 1.2.3 updates Wine and MoltenVK while retaining the source CrossOver app's DXMT modules, so installing that release alone leaves this bug in place.
+- **DXMT with the NGX fix:** DLSS upscaling has been tested working in Endfield's D3D11 path. Enable the bottle's **DLSS (MetalFX)** toggle (`DXMT_ENABLE_NVEXT=1`) and select DLSS in the game's graphics settings.
 
-open /Applications/CrossOver_Endfield_Patch.app
+For a stock installation, follow the upstream PR and CrossOver release notes for inclusion of the fix. GPTK updates affect the separate D3DMetal backend; this DXMT fix belongs in `nvngx.dll`.
 
-# Set bottle backend to DXMT (CX_GRAPHICS_BACKEND=dxmt) in launcher dropdown
+### Why DXMT + `-force-d3d11` Wins
 
-# or add -force-d3d11 flag
+1. **Thinner translation layer:** DXMT maps D3D11 API calls almost 1:1 to Metal, avoiding the heavier abstraction that D3DMetal introduces.
+2. **GPTK4 synergy:** The Game Porting Toolkit v4 patch improves Metal shader compilation and resource management, which benefits DXMT's direct pipeline more than D3DMetal's internal pipeline.
+3. **Mod compatibility:** EFMI's 3DMigoto `d3d11.dll` wrapper correctly chains through DXMT's D3D11 implementation, meaning the proxy → real-d3d11 handoff works cleanly.
+4. **Stable frame pacing:** No shader compilation stutter (unlike DXVK), and frame times are consistent.
+5. **Dramatically lower memory usage:** DXMT uses ~8–12 GB RAM vs D3DMetal's ~16 GB — up to a **50% reduction** — making the game viable on 16 GB machines with headroom to spare.
 
-```text
+### Measured Performance (October 2026)
 
-Full requirements, manual deployment, bottle/Gryphline setup, and launch options: **[Installation Guide](../installation.md)**.
+| Metric | D3DMetal (`-force-metal`) | DXMT (`-force-d3d11`) |
+|---|---|---|
+| **RAM Usage** | ~16 GB | ~8–12 GB (fluctuates) |
+| **Max Settings FPS** | Playable but lower | **120 fps** |
+| **Shader Stutters** | Occasional | Occasional (less frequent) |
+| **Upscaling** | DLSS via MetalFX | TAAU / FSR3; DLSS via MetalFX with the NGX fix |
+| **Mod Support** | ✅ | ✅ |
+| **CPU Cores Used** | ~4 cores | ~4 cores |
 
----
-
-## Operational Notes: Graphics Renderer & Game Updates
-
-After the anti-cheat is solved, the remaining day-to-day gotcha is the **graphics renderer**, and game updates make it recur:
-
-### Renderer Selection
-
-- **Endfield runs on DirectX 11 or Vulkan.** It defaults to Vulkan/DX12.
-- **DX12 fails under CrossOver 26.3** → white/blank screen (`vkd3d` errors `Cannot load DXIL conversion library`; its DXIL/SM6 shaders never compile).
-- **Native Vulkan** renders through MoltenVK, and the patched app bundles a patched MoltenVK ([Graphics Performance](../graphics-performance.md#the-vulkan-renderer)).
-- **DX11** uses the mature D3DMetal/DXMT path and is the most-tested choice.
-
-Set the renderer in the launcher's / in-game graphics settings (persists in the game's prefs / `Software\Gryphline\Endfield`).
-
-### Game Updates Reset Renderer
-
-A game update can reset the renderer back to **DirectX 12** → white screen returns. Re-select DirectX 11 (or Vulkan). This happened on 2026-07-15.
-
-### CrossOver Backend ≠ Game Renderer
-
-Setting the CrossOver backend to D3DMetal (`CX_ACTIVE_GRAPHICS_BACKEND=d3dmetal`) does **NOT** reroute the game's DX12 off `vkd3d` — verified. It helps DX11 go to D3DMetal, but will not save you from the game choosing DX12. The game-side DX11 setting is the fix.
-
-### Do NOT Overwrite D3D DLLs
-
-Do NOT "fix" the white screen by overwriting `lib/wine/x86_64-windows/{d3d11,d3d12,dxgi}.dll` with the `apple_gptk` (D3DMetal) copies. Those are only meant to load through CrossOver's own D3DMetal backend path; dropping them in as the defaults makes `unityplayer.dll` fail to initialize (**Windows error 1114**, "missing or corrupt"). If you did this, restore the defaults from a stock `CrossOver.app` (`lib/wine/x86_64-windows/`).
-
-### Launcher vs. Direct Launch
-
-The Gryphline launcher sets up the game's working directory (and session); launching `Endfield.exe` directly can hit the same 1114 on `unityplayer.dll`. Prefer the launcher.
-
----
-
-## The 2026-07-16 Regression: ntdll.so rpath → cxcompatdb → No D3DMetal (SOLVED)
-
-After a clean rebuild of the patch app, the game (set to DX11) failed with:
-```text
-d3d11: failed to create device and context (80004005)
-```text
-and fell back to wined3d (which then served D3D11 through its Vulkan renderer) — easily misread as "Vulkan is broken".
-
-### Diagnosis Chain
-
-1. `WINEDEBUG=+process` showed `err:winediag:wined3d_adapter_create Using the Vulkan renderer for d3d10/11 applications` in the game's process — **wined3d**, not D3DMetal, was serving d3d11, and wined3d's Vulkan renderer can't provide the feature levels Unity asks for → `80004005`.
-
-2. CrossOver applies the bottle's `CX_GRAPHICS_BACKEND=d3dmetal` **per process** via `lib/wine/x86_64-unix/cxcompatdb.so`, which stock `ntdll.so` dlopens at process start (CW Hack 24067, `start_main_thread` in `dlls/ntdll/unix/loader.c`).
-
-3. The log's smoking gun: `warn:module:start_main_thread error loading cxcompatdb.so: … Library not loaded: @rpath/libgnutls.30.dylib`. dyld resolves a dlopen'd library's `@rpath` dependencies through the **calling image's** `LC_RPATH` — the caller is ntdll.so. CodeWeavers' ntdll.so carries `@loader_path/../../../lib64` (where `libgnutls.30.dylib` lives); **our minimal Wine build's ntdll.so only had `@loader_path/`**. So cxcompatdb silently failed to load in every process, no backend was ever applied, and d3d11 fell through to wined3d.
-
-4. Fix (one command, now automated in `swap-into-crossover.sh`):
-   ```bash
-   install_name_tool -add_rpath "@loader_path/../../../lib64" \
-     .../x86_64-unix/ntdll.so
-```bash
-   then ad-hoc re-`codesign`. Verified: every process logs `set_graphics_backend using d3dmetal as the graphics backend`, DX11 device creation succeeds, the game renders.
-
-### Adjacent Findings
-
-- **Direct `Endfield.exe` launch does not inherit the launcher's DirectX-11 setting** — the launcher passes it at spawn. Without `-force-d3d11` Unity defaults to Vulkan. `launch-endfield.sh` now appends `-force-d3d11` (override with `GFXARGS`).
-- The base `/Applications/CrossOver.app` had GPTK4 (D3DMetal
+> **⚠️ NOTE:** Occas
