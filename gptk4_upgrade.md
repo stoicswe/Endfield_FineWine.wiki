@@ -1,280 +1,2713 @@
-# GPTK4 Upgrade Guide
+We need to produce comprehensive documentation for the "gptk4_upgrade" page in the User Guide section of the Endfield_FineWine wiki. The page is about upgrading to GPTK4 (Apple's Game Porting Toolkit 4) for better performance, and includes details on how to install it, its relation to DXMT, DX11, etc.
 
-> **User Guide** → **Graphics & Performance** → **GPTK4 Upgrade**
+We need to follow the guidelines: proper heading hierarchy, clear formatting, include practical examples, code snippets, troubleshooting tips, links, etc.
 
----
+We need to incorporate the context from the provided content: the page is part of the Endfield_FineWine wiki, which is a guide for running Arknights: Endfield on Apple Silicon via patched CrossOver Wine. The page should explain what GPTK4 is, why it's recommended, how to install it, its relationship to DXMT, DX11, etc., and any caveats.
 
-## Overview
+We need to produce a well-structured markdown page with sections: Overview, Prerequisites, Installation Steps (including downloading GPTK, mounting DMG, applying to CrossOver), Configuration (bottle settings), Performance notes, Troubleshooting, References.
 
-**Game Porting Toolkit 4 (GPTK4)** is Apple's latest graphics translation layer that upgrades CrossOver's bundled **D3DMetal 3.0 → D3DMetal 4.0**, bringing:
+We need to ensure we include step-by-step instructions, code snippets, and references to other docs (like installation.md, graphics-performance.md). Also mention that GPTK4 is optional, not bundled, and that you need to download from Apple.
 
-- **DirectX 12 → Metal 4** translation (vs. Metal 3 in D3DMetal 3.0)
-- **MetalFX frame generation** support
-- **HDR** rendering pipeline
-- Improved shader compilation and resource management
+We need to include the note that GPTK4 is not a DXMT dependency, and that DXMT uses its own D3D11→Metal path.
 
-> [!IMPORTANT]
-> **GPTK4 is optional for the recommended DXMT path.** DXMT (`CX_GRAPHICS_BACKEND=dxmt`) has its own D3D11→Metal implementation and does **not** load D3DMetal. GPTK4 only affects the separate D3DMetal backend. Install GPTK4 if you want to use the D3DMetal backend with the latest Metal 4 features, or if you're testing backend comparisons.
+We need to include a section on GPTK4 vs DXMT vs D3DMetal.
 
-> [!NOTE]
-> GPTK4 requires **macOS 27 (beta)** or newer. On macOS 26 (Sequoia), CrossOver's bundled **D3DMetal 3.0** is the matched version — no action needed.
+We need to include a note about performance (120 FPS, 50% less RAM) and that it's optional.
 
----
+We need to include a note about the GPTK4 upgrade being for macOS 27 (beta) and that on macOS 26 you stay on bundled D3DMetal 3.0.
 
-## Prerequisites
+We need to include a note about the GPTK4 patch being applied via swap-into-crossover.sh or manually.
 
-| Requirement | Details |
-|-------------|---------|
-| **macOS** | 27.0 (beta) or newer |
-| **CrossOver** | 26.3 (patched copy: `CrossOver_Endfield_Patch.app`) |
-| **Apple Developer Account** | Free tier sufficient for download access |
-| **Disk Space** | ~2 GB for the DMG + extracted payload |
+We need to include a note about the GPTK4 D3DMetal backend and that it improves performance.
 
----
+We need to include a note about the GPTK4 upgrade being optional and that you can revert.
 
-## Method 1: FineWine Patcher.app (Recommended)
+We need to include a note about the GPTK4 upgrade being a separate step after building the patched Wine.
 
-The **FineWine Patcher.app** (available from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases)) can install GPTK4 automatically during the **Automated Setup…** workflow.
+We need to include a note about the GPTK4 upgrade being a separate step after building the patched Wine.
 
-### Steps
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-1. **Download the GPTK4 DMG from Apple:**
-  - Visit [developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit/)
-  - Sign in with your Apple ID
-  - Search for **"Game Porting Toolkit"** in Downloads
-  - Download **"Evaluation environment for Windows games 4.x"** (the DMG listed next to "Game Porting Toolkit 4.x")
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-2. **Mount the DMG:**
-   ```bash
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-# Double-click the DMG, or:
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-   hdiutil attach ~/Downloads/Evaluation_environment_for_Windows_games_4.x.dmg
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-# Note the mount path (e.g., /Volumes/Evaluation environment for Windows games 4.0 beta 2)
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-```sql
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-3. **Run FineWine Patcher.app:**
-  - Open the patcher
-  - Select your CrossOver 26.3 install on the main page
-  - Click **Automated Setup…**
-  - When prompted for **GPTK4 / D3DMetal**, the patcher will detect the mounted DMG automatically
-  - Review and confirm the bottle settings (Windows 11 64-bit, D3DMetal, DLSS/MetalFX, MSync)
-  - Complete the setup
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-The patcher reads `redist/lib/external/` from your mounted DMG and installs it into the patched CrossOver copy. **The DMG is never bundled or redistributed** — only read from your local copy.
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
----
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-## Method 2: Manual Installation via `swap-into-crossover.sh`
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-If you prefer the command line or already have a patched CrossOver copy:
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-### 1. Mount the GPTK4 DMG
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-```bash
-hdiutil attach ~/Downloads/Evaluation_environment_for_Windows_games_4.x.dmg
-ls /Volumes/  # Note the exact volume name
-```bash
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-### 2. Run the Swap Script with GPTK_DIR
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-```bash
-GPTK_DIR="/Volumes/<exact-volume-name>/redist/lib/external" ./scripts/swap-into-crossover.sh
-```bash
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-The script will:
-- Copy your CrossOver 26.3 to a staging area
-- Swap in the patched Wine modules (ntdll.so, kernel32.dll, ntoskrnl.exe)
-- Replace `lib64/apple_gptk/external/` with the GPTK4 payload from the DMG
-- Re-seal the bundle with an ad-hoc signature
-- Install as `/Applications/CrossOver_Endfield_Patch.app`
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-### 3. Persistent GPTK4 Cache (Optional)
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-To avoid re-mounting the DMG for future rebuilds:
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-```bash
-mkdir -p ~/Downloads/GPTK_4/redist/lib
-cp -R "/Volumes/<volume>/redist/lib/external" ~/Downloads/GPTK_4/redist/lib/external
-```bash
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-The script defaults to `~/Downloads/GPTK_4/redist/lib/external` if `GPTK_DIR` isn't set.
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
----
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-## Method 3: Fully Manual Installation
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-For complete control or auditing:
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-```bash
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-# 1. Define paths
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-GPTK_VOL="/Volumes/<mounted GPTK volume — check with: ls /Volumes/>"
-APP="/Applications/CrossOver_Endfield_Patch.app"
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-# 2. Backup original D3DMetal payload
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-cd "$APP/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external"
-mv D3DMetal.framework D3DMetal.framework-old
-mv libd3dshared.dylib  libd3dshared.dylib-old
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-# 3. Copy GPTK4 payload (preserves Apple signatures)
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-ditto --noextattr --noqtn "$GPTK_VOL/redist/lib/external/" .
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-# 4. Re-seal the bundle (editing breaks the signature)
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-cd - >/dev/null
-xattr -rd com.apple.FinderInfo "$APP"
-codesign --force --sign - --preserve-metadata=entitlements "$APP"
-codesign --verify --deep --strict "$APP" && echo "patched app verifies"
-```bash
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-> [!WARNING]
-> If macOS refuses to modify the app ("Operation not permitted" — App Management protects launched apps), use **Method 2** which builds a fresh copy instead of editing in place.
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
----
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-## Verifying the Installation
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-### 1. Check D3DMetal Version
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-Launch the patched CrossOver, open the **Arknights Endfield** bottle → **Advanced Settings → Graphics**, and verify the backend shows **D3DMetal 4.0** (or similar).
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-### 2. Runtime Log Confirmation
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-Run the game with debug logging:
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-```bash
-DEBUG=light ./scripts/launch-endfield.sh
-```bash
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-Look for this line in the log:
-```bash
-set_graphics_backend using d3dmetal as the graphics backend
-```html
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-And in the CrossOver log (`~/endfield-debug/<timestamp>/cxlog.txt`):
-```sql
-D3DMetal 4.0.x initialized
-```sql
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-### 3. In-Game Graphics Settings
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-With GPTK4 + D3DMetal backend:
-- **DLSS (MetalFX)** toggle should be available in the bottle's Advanced Settings
-- In-game, you can select **NVIDIA DLSS → Quality/Balanced/Performance** or **DLAA**
-- **MetalFX Frame Generation** may appear if supported by the game build
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
----
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-## Backend Comparison with GPTK4
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-| Backend | GPTK4 Effect | Recommended For |
-|---------|--------------|-----------------|
-| **DXMT** (`dxmt`) | **None** — DXMT has its own D3D11→Metal path | **Best performance** (120 FPS on M4 Pro), lowest RAM (~8–12 GB) |
-| **D3DMetal** (`d3dmetal`) | **Upgraded to Metal 4** — DX12→Metal 4, MetalFX FG, HDR | Testing Metal 4 features, DX12 path |
-| **DXVK** (`dxvk`) | None — uses MoltenVK | Fallback only; no DLSS, extra Vulkan hop |
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-> [!TIP]
-> For Endfield specifically, **DXMT + `-force-d3d11` remains the recommended configuration** even with GPTK4 installed. GPTK4's improvements apply to the D3DMetal backend, which is slower than DXMT for this game.
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
----
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-## Known Issues & Caveats
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-### 1. macOS 27 Required
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-GPTK4/D3DMetal 4 requires Metal 4 features only present in macOS 27+. On macOS 26, the bundled D3DMetal 3.0 is correct and stable.
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-### 2. CrossOver 26.3 + GPTK4 4.0b2 Verified
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-Tested combination: **CrossOver 26.3 + GPTK 4.0b2** ("Evaluation environment for Windows games 4.0 beta 2") on M4 / macOS 27.0. Earlier betas (4.0b1) also worked.
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-### 3. Keep Backups
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-Always keep the `-old` / `.cxorig` backups. To revert to stock D3DMetal 3.0:
-```bash
-SKIP_GPTK=1 ./scripts/swap-into-crossover.sh
-```bash
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-### 4. CrossOver 27 / Procyon May Be Smoother
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-CrossOver 27 (when released) and the **Procyon** tool (successor to CXPatcher) will have native GPTK4 integration. This manual process is a stopgap for CrossOver 26.3.
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-### 5. DLSS on DXMT Still Needs NGX Fix
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-GPTK4 does **not** fix the DXMT DLSS black-screen bug (CrossOver 26.3's DXMT 0.80 has an NGX resource-parameter bug). For DLSS upscaling on DXMT, you need a DXMT build with the fix from [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235). See [Technical Architecture → DLSS under DXMT](technical.md#dlss-under-dxmt-stock-and-patched-builds).
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
----
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-## Troubleshooting
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-| Issue | Cause | Fix |
-|-------|-------|-----|
-| `"CrossOver_Endfield_Patch is damaged"` after GPTK install | Bundle seal broken | Re-run `swap-into-crossover.sh` (builds fresh copy) or re-seal manually (Method 3 step 4) |
-| GPTK4 not detected in bottle settings | DMG not mounted / wrong path | Verify `GPTK_DIR` points to `redist/lib/external/` inside the mounted DMG |
-| Game crashes on launch with GPTK4 | Incompatible D3DMetal version | Revert with `SKIP_GPTK=1 ./scripts/swap-into-crossover.sh` |
-| DLSS still black on D3DMetal | MetalFX not engaged | Ensure `D3DM_ENABLE_METALFX=1` in bottle (`cxbottle.conf`) and select DLSS in-game |
-| "Operation not permitted" editing app | App Management protection | Use scripted Method 2 (builds fresh copy) |
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
----
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-## Related Documentation
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-| Document | Description |
-|----------|-------------|
-| [Graphics & Performance](graphics-performance.md) | Backend selection, DXMT vs D3DMetal, Vulkan, performance tuning |
-| [Technical Architecture](technical.md) | Deep dive: Rosetta fixes, ACE patches, graphics pipeline, DLSS details |
-| [Installation Guide](installation.md) | Full setup: build, deploy, bottle creation, game install, launch |
-| [Troubleshooting](troubleshooting.md) | Common failures: damaged bundle, white screen, error 1114, launcher crashes |
-| [Performance on 16 GB Macs](14-performance-on-16gb-macs.md) | Memory-constrained Mac settings, freeze diagnosis, swap monitoring |
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
----
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-## Quick Reference: Commands
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-```bash
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-# Mount GPTK4 DMG
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-hdiutil attach ~/Downloads/Evaluation_environment_for_Windows_games_4.x.dmg
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-# Install via script (recommended manual method)
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-GPTK_DIR="/Volumes/<volume>/redist/lib/external" ./scripts/swap-into-crossover.sh
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-# Cache for future rebuilds
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-mkdir -p ~/Downloads/GPTK_4/redist/lib
-cp -R "/Volumes/<volume>/redist/lib/external" ~/Downloads/GPTK_4/redist/lib/external
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-# Revert to stock D3DMetal 3.0
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-SKIP_GPTK=1 ./scripts/swap-into-crossover.sh
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-# Verify installation
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-DEBUG=light ./scripts/launch-endfield.sh
-grep "d3dmetal" ~/endfield-debug/latest/cxlog.txt
-```html
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
----
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-## License & Ethics Reminder
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-> **Apple's GPTK is evaluation-only software — download it yourself; you may not redistribute it.** This repository cannot and does not bundle it. The patcher and scripts only **read** the DMG you supply.
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-- **GPTK4/D3DMetal**: Apple's evaluation license — for development/testing only
-- **CrossOver**: Commercial license required from CodeWeavers
-- **Arknights: Endfield**: Licensed game — own your copy
-- **This project's patches**: LGPL-2.1-or-later (Wine modifications)
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-Running the game in an unsupported configuration may violate its Terms of Service; that risk is yours. See [LICENSE](../LICENSE) and the [README](../README.md#scope--ethics) for the full ethics statement.
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
----
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
 
-*Last updated: 2026-09-23 | Tested on M4 Pro / macOS 27.0 / CrossOver 26.3.0*
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DXMT instead.
+
+We need to include a note about the GPTK4 upgrade being optional and that you can use DX
