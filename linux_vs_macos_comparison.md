@@ -1,129 +1,133 @@
-# linux_vs_macos_comparison
+# Linux vs macOS Comparison
+
+> **Status:** Historical analysis from the research phase. Documents the key finding that the dw-proton Linux fix was **necessary-but-not-sufficient** for macOS — our macOS blocker was an earlier, macOS-specific failure that dw-proton does not address. See [13-working-solution.md](13-working-solution.md) for the final solution.
 
 ## Overview
 
-This document provides a comprehensive comparison of the failure signatures and root causes encountered when running **Arknights: Endfield** on Linux (via dw-proton/Proton) versus macOS (via CrossOver Wine). It documents the key differences between the two platforms, the evolution of the fix strategy, and the implications for the project roadmap.
+This document compares the failure signatures of Arknights: Endfield on Linux (under dw-proton/Proton) versus macOS (under CrossOver on Apple Silicon). The comparison was critical to determining whether the known Linux fix would also work on macOS, and ultimately revealed that macOS had a **different, earlier failure point** that required novel fixes.
 
-The comparison is essential for understanding why the project took a two-stage approach and why macOS-specific fixes were needed beyond the Linux dw-proton patches.
+## Linux Failure Signature (what dw-proton fixes)
 
----
+On Linux, Endfield gets **far** before failing. The failure occurs **after** the protector runs and **after** ACE loads:
 
-## Linux Failure Signatures
+### Key Evidence
 
-### Documented Failures That Prompted the dw-proton Fix
-
-The Linux dw-proton patches were developed in response to specific failure signatures observed in the wild. These are the failures that the dw-proton commit `b816be489` addressed:
-
-| Source | Failure Signature | Stage |
-|--------|------------------|-------|
+| Source | Failure Point | Stage |
+|--------|--------------|-------|
 | **WineHQ bug 59411** (2026-02-14, Ubuntu 25.04, wine-11.2-staging) | `wine: Call from 00006FFFFFBFD887 to unimplemented function ntoskrnl.exe.PsGetProcessImageFileName, aborting` | Late (ACE loaded) |
 | **dwproton issue #30** (Endfield CN) | `wine: Call from 00006FFFFFBFD917 to unimplemented function ntoskrnl.exe.PsGetProcessExitStatus, aborting` | Late |
 | **GE-Proton issue #433** | `wine: Call from 00006FFFFFC0D1F7 to unimplemented function msimg32.dll.AlphaBlend, aborting` + ACE dialog "driver error code (13-131104-257)" | ACE init |
 
-**Key observation:** On Linux, the game gets "far" — WineHQ 59411's log shows ACE's kernel driver actually loading (`\\Device\\ACE-BASE`), DXVK/Vulkan initializing on the GPU, and *then* a clean Wine "unimplemented function … aborting" (a graceful missing-export relay abort → winedbg). These are the failures dw-proton's 4 misc patches fix:
+### Linux Log Characteristics
 
-1. **int3-stub hack** — intercepting `GetProcAddress` for `KiUserApcDispatcher` and `KiUserCallbackDispatcher` and returning a naked `int3` (`0xCC`) stub instead of the real address
-2. **ntoskrnl.exe em-backports** — implementing/stubbing the kernel functions ACE calls (e.g., `PsGetProcessImageFileName`, `PsGetProcessExitStatus`, guarded mutex primitives, etc.)
-3. **NtDelayExecution via QPC** — reimplementing relative waits using `QueryPerformanceCounter` + busy-select for timing-sensitive applications
-4. **Wintrust signature-check bypass** (since removed from the tree, macOS-irrelevant)
+On Linux, the game:
+1. Loads `EndfieldBase.dll` (tpshell) successfully
+2. ACE loads — `ntoskrnl:IoCreateDeviceSecure … L"\\Device\\ACE-BASE"` appears in logs
+3. DXVK/Vulkan initializes on the GPU
+4. **Then** fails with a **clean** `unimplemented function …, aborting` (single thread → winedbg)
 
-### No Public Linux Report Shows Our Signature
+These are the failures dw-proton's commit `b816be489` fixes:
+- The **int3 `KiUser*Dispatcher` spoof** defeats the tpshell Wine-detection stage
+- The **`ntoskrnl` em-backports** provide the missing kernel functions ACE calls
 
-> **Verdict:** No public Linux/Proton report shows the `EndfieldBase.dll` jump to `0x6CD268`, no `collided unwind`, no `stack overflow` loop. It is **CrossOver/macOS-x86_64-specific**.
+## Our macOS Failure Signature
 
----
+On macOS (CrossOver 26/27, Apple Silicon), the failure is **fundamentally different** and occurs **much earlier**:
 
-## macOS Failure Signatures
+### Key Differences
 
-### The macOS Failure Is a *Different, Earlier* Fault
-
-| | Linux (what dw-proton fixes) | **Our macOS (CrossOver 26/27)** |
-|---|---|---|
-| **Where it dies** | **After** the protector runs and **after** ACE loads (`\\Device\\ACE-BASE` created, DXVK up) | **Before** ACE loads at all — inside `EndfieldBase.dll` (tpshell) |
-| **Failure type** | **Clean** `unimplemented function …, aborting` (single thread → winedbg) | **`EXCEPTION_ACCESS_VIOLATION` (c0000005) execute-fault** at constant `0x6CD268` → protector SEH re-enters itself → `detected collided unwind` ×273 → `virtual_setup_exception stack overflow` |
-| **`KiUser*Dispatcher` GetProcAddress** | Reached (that's what the int3 hack intercepts) | **Not observed** — but NOT logged (needs `+relay`; may well happen) |
+| Aspect | Linux (dw-proton fixes) | macOS (our failure) |
+|--------|------------------------|---------------------|
+| **Where it dies** | After protector runs and after ACE loads | **Before ACE loads at all** — inside `EndfieldBase.dll` (tpshell) |
+| **Failure type** | Clean `unimplemented function …, aborting` (single thread → winedbg) | **`EXCEPTION_ACCESS_VIOLATION` (c0000005) execute-fault** at constant `0x6CD268` → protector SEH re-enters itself → `detected collided unwind` ×273 → `virtual_setup_exception stack overflow` |
+| **`KiUser*Dispatcher` GetProcAddress** | Reached (that's what the int3 hack intercepts) | **Not observed** — but NOT logged (needs `+relay`; may well happen — see [12-stage1-protector-fault.md](12-stage1-protector-fault.md)) |
 | **`unimplemented function` abort** | Yes (the whole failure) | **Never emitted** |
 | **Missing ntoskrnl export** | `PsGetProcessImageFileName` / `PsGetProcessExitStatus` | **N/A — we die before any ntoskrnl call** |
 
-### The Two-Stage Model (The Key Mental Model)
+### macOS Failure Trace
 
-```mermaid
-flowchart TD
-    STAGE1["STAGE 1 — protector self-check (tpshell / EndfieldBase.dll)"]
-    STAGE2["STAGE 2 — ACE init (ace-base.sys shim + KiUser* dispatcher detection + timing)"]
-    
-    STAGE1 -->|Linux: PASSES| STAGE2
-    STAGE1 -->|macOS: FAILS HERE| STOP
-    
-    style STAGE1 fill:#ffdddd,stroke:#ff0000
-    style STAGE2 fill:#ddffdd,stroke:#00aa00
-```
+```javascript
+seh:dispatch_exception code=c0000005 (EXCEPTION_ACCESS_VIOLATION) flags=0 addr=00000000006CD268
+dispatch_exception  info[0]=0000000000000008     # execute-access fault
+dispatch_exception  rip=00000000006cd268 rsp=...  # executing at the bad address
+process:NtQueryInformationProcess (0x00000022,...)   # DEP/anti-debug probe
+seh:unwind_exception_handler detected collided unwind
+seh:call_seh_handlers calling handler 00006FFFFC5102D0 ... returned 1   # EndfieldBase.dll handler, re-entered
+err:virtual:virtual_setup_exception stack overflow 1984 bytes addr 0x6ffffff95a3d stack 0x10840 (0x10000-0x11000-0x110000)
+```bash
 
-**So:** The dw-proton set actually **spans both stages** — a distinction that took a second research pass to see:
+## The Two-Stage Model
 
-- The **int3 `KiUser*Dispatcher` spoof** (`misc/0009+0010`) targets **tpshell = `EndfieldBase.dll` = our stage-1 protector**. It is therefore a **stage-1 fix candidate** — possibly *our* fix.
-- The **`ntoskrnl` em-backports** target the **stage-2** ACE kernel shim — unreached until stage 1 clears.
+This comparison revealed a crucial insight — the failure occurs in **two distinct stages**:
 
----
+```bash
+STAGE 1  — protector self-check (tpshell / EndfieldBase.dll, VMProtect/TenProtect)
+           ├─ Linux:  PASSES.  The relocated protector executes its exception-based
+           │          control flow correctly and proceeds to ACE init.
+           └─ macOS:  FAILS HERE.  Execute-fault at 0x6CD268 → collided-unwind loop
+                      → stack overflow.  ← WE ARE STUCK HERE. Not fixed by dw-proton.
+
+STAGE 2  — ACE init (ace-base.sys shim + KiUser* dispatcher detection + timing)
+           ├─ Linux:  fails on stock Wine (missing ntoskrnl export / KiUser detection / timing)
+           │          → THIS is what dw-proton b816be489 fixes.
+           └─ macOS:  UNREACHED — we never get here.
+```bash
 
 ## Why Stage 1 Passes on Linux but Fails on macOS
 
 Both platforms relocate the protector into the `0x6FFFxxxx` region (Linux abort callers are at `0x6FFFFFBFD887` etc.; our `EndfieldBase.dll` lands at `0x6FFFEE950000`). So **"it got relocated" is not the differentiator** — Linux relocates it too and the protector still runs.
 
-### Leading Hypotheses for the macOS-Specific Failure
+The macOS-specific factors that could break the protector's execute-fault/exception-trampoline scheme:
 
-1. **Rosetta 2 translation of the protector's exception-based / self-modifying code.** VMProtect/tpshell deliberately triggers execute-faults and drives control through SEH. Rosetta's x86_64→arm64 translation of self-modifying code, DEP/execute faults, and exception delivery may produce the bad `0x6CD268` target where native x86_64 Linux does not. *[leading hypothesis]*
+1. **Rosetta 2 translation of the protector's exception-based / self-modifying code.** VMProtect/tpshell deliberately triggers execute-faults and drives control through SEH. Rosetta's x86_64→arm64 translation of self-modifying code, DEP/execute faults, and exception delivery may produce the bad `0x6CD268` target where native x86_64 Linux does not. **[leading hypothesis]**
 
-2. **Wine-on-macOS exception delivery (Mach exceptions / BSD signals) vs Linux signals.** The `collided unwind` loop is generic Wine ntdll unwind code (Wine 5.10 changelog); macOS's exception-delivery path through `winemac`/Mach may mishandle the protector's rapid re-fault where Linux's signal path recovers. *[leading hypothesis]*
+2. **Wine-on-macOS exception delivery (Mach exceptions / BSD signals) vs Linux signals.** The `collided unwind` loop is generic Wine ntdll unwind code (Wine 5.10 changelog); macOS's exception-delivery path through `winemac`/Mach may mishandle the protector's rapid re-fault where Linux's signal path recovers. **[leading hypothesis]**
 
-3. **Preferred-base contention specific to CrossOver's macOS address space.** `EndfieldBase.dll` preferred base `0x180000000` is never granted under CrossOver (Wine builtins default to image base `0x180000000` via winegcc); if the constant `0x6CD268` is derived from an assumption that holds only at the preferred base, macOS's particular relocation could break it where Linux's doesn't. *[weaker — Linux relocates too]*
+3. **Preferred-base contention specific to CrossOver's macOS address space.** `EndfieldBase.dll` preferred base `0x180000000` is never granted under CrossOver (Wine builtins default to image base `0x180000000` via winegcc); if the constant `0x6CD268` is derived from an assumption that holds only at the preferred base, macOS's particular relocation could break it where Linux's doesn't. **[weaker — Linux relocates too]**
 
-**Net:** These are deep, macOS-specific Wine/Rosetta issues. The project is **not impossible** (it's a compatibility bug, not a kernel-anti-cheat wall — risk #1 stays downgraded), but it is unsolved and may be difficult.
+## What This Means for the Port
 
----
+### The dw-proton patches span both stages
 
-## Implications for the Project
+The dw-proton set actually **spans both stages** — a distinction that took a second research pass to see:
 
-### The Two-Stage Roadmap
+- The **int3 `KiUser*Dispatcher` spoof** (`misc/0009+0010`) targets **tpshell = `EndfieldBase.dll` = our stage-1 protector**. It is therefore a **stage-1 fix *candidate*** — possibly *our* fix. See [12-stage1-protector-fault.md](12-stage1-protector-fault.md) (updated: the mechanism is now understood, with a near-exact prior-art analog in WineHQ Bug 45083, and the int3 spoof is the #1 experiment).
 
-The project forked into two stages after milestone 1:
+- The **`ntoskrnl.exe` em-backports** target the **stage-2** ACE kernel shim — unreached until stage 1 clears.
 
-- **STAGE 1 — the `EndfieldBase.dll` `0x6CD268` protector fault (CRITICAL PATH, unsolved).** macOS-specific; not fixed by dw-proton. Investigation + experiments: [docs/12](12-stage1-protector-fault.md). Everything below (milestone 4 build platform) exists to enable this.
+### The int3 hack is arch-fragile
 
-- **STAGE 2 — the dw-proton port (deferred).** Milestones 3/6 apply the staged patches ([patches/stage2-dwproton/](../patches/)) — but only *after* stage 1 is cleared, since we never reach the ACE stage today.
+The int3 hack is guarded by `#ifdef __x86_64__`:
 
-### Honest Assessment
+| Build | Compiles? | Notes |
+|-------|-----------|-------|
+| x86_64 CrossOver under Rosetta 2 | ✅ | The hack exists |
+| Native arm64 CrossOver | ❌ | The hack vanishes entirely; would need a `brk #0`-style ARM equivalent |
 
-> **Theoretically possible but not yet proven viable.** Milestones 1–3 are cheap and decisive; do not compile anything until they've said "the blocker is a fixable missing-function abort, and the minimal patch set is X." If milestone 1 shows a categorical ACE force-quit, stop.
+This is compatible with today's DIY x86_64 build but collides with CrossOver's native-arm64 direction.
 
-### Kill Criteria
+## Resolution
 
-- If step 1 shows ACE force-quitting categorically with no fixable abort → **STOP**
-- If step 3 shows the fix depends on the `#ifdef __x86_64__` int3 hack *and* your only viable CrossOver base is native-arm64 → project is likely a dead end
+The stage-1 protector fault was ultimately solved by **two novel Rosetta 2 bug fixes** in `dlls/ntdll/unix/signal_x86_64.c`:
 
----
+1. **Rosetta faults on a plain NOP** — VMProtect emits multi-byte `0F 1F` NOPs pervasively; Rosetta raises an illegal-instruction fault on them and CrossOver's `handle_cet_nop` had no `0F 1F` case. Fixed by decoding the NOP length and skipping it.
+
+2. **Rosetta mis-classifies a privileged instruction** — ACE's driver reads `mov rbx, cr3` as an anti-VM probe. On Linux this is a `#GP` → Wine reports `EXCEPTION_PRIV_INSTRUCTION`; under Rosetta it arrives as an invalid-opcode fault, so Wine reported `EXCEPTION_ILLEGAL_INSTRUCTION`. Fixed by delivering `EXCEPTION_PRIV_INSTRUCTION` on the Rosetta path.
+
+These fixes, combined with the dw-proton stage-2 patches, allowed Endfield to reach the login screen on macOS. See [13-working-solution.md](13-working-solution.md) for the complete solution.
 
 ## Related Documentation
 
-| Doc | What it covers |
-|-----|----------------|
-| [10-milestone-1-results.md](10-milestone-1-results.md) | The real failure signature captured on stock CrossOver (the stage-1 protector loop) — the observation everything else was gated on. |
-| [11-linux-vs-macos-comparison.md](11-linux-vs-macos-comparison.md) | This document — the Linux-vs-macOS comparison. |
-| [12-stage1-protector-fault.md](12-stage1-protector-fault.md) | The stage-1 `EndfieldBase.dll` fault: hypotheses, experiments, root cause (Rosetta rejects a plain NOP). ✅ solved. |
-| [02-dwproton-ace-patches.md](02-dwproton-ace-patches.md) | Patch-level inventory of the dw-proton fix: exact files, functions, code shape. |
-| [07-rosetta-and-windows-spoofing.md](07-rosetta-and-windows-spoofing.md) | Rosetta 2's detection surface and every Wine-hiding / OS-spoofing lever. |
-| [08-risks-unknowns-open-questions.md](08-risks-unknowns-open-questions.md) | The ranked risk register and the contradictions between sources (top risks since resolved). |
-| [09-implementation-roadmap.md](09-implementation-roadmap.md) | The ordered, de-risking milestone plan with concrete commands (milestones 0–1 done; see 10/13 for the rest). |
+- [13-working-solution.md](13-working-solution.md) — The complete working solution
+- [12-stage1-protector-fault.md](12-stage1-protector-fault.md) — Detailed investigation of the stage-1 protector fault
+- [10-milestone-1-results.md](10-milestone-1-results.md) — The actual failure signature captured on stock CrossOver
+- [02-dwproton-ace-patches.md](02-dwproton-ace-patches.md) — Patch-level inventory of the dw-proton fix
+- [01-ace-anticheat-and-endfield.md](01-ace-anticheat-and-endfield.md) — ACE anti-cheat specifics
 
----
+## Sources
 
-## Experiments and Next Steps
-
-### Key Experiments to Run (Cheap First)
-
-| Exp | Description | Decision Point |
-|-----|-------------|----------------|
-| **E1** — `+relay` trace, NO build (cheap, decisive for the fix hypothesis). | Re-run with `+relay,+seh,+virtual` to confirm whether tpshell calls `GetProcAddress("KiUserApcDispatcher"/"KiUserCallbackDispatcher")`, and capture the **first** collided unwind's handler `ControlPc` and the value it branches to (is `0x6CD268` computed from the dispatcher readback?). | Tells us *before building anything* whether the int3 spoof is even applicable. |
-| **E2** — Build + apply the int3 spoof, test. | Build 64-bit CrossOver Wine, apply `misc/0009+0010`, swap, run Endfield. **If it runs past `0x6CD268`** → root cause was the dispatcher-readback branch; proceed to **stage 2**. **If it still loops** → we've isolated the macOS residual to CrossOver's exception-delivery/memory-layout — clean bug report for CodeWeavers. | Discriminates between "int3 spoof fixes it" vs "macOS-specific residual". |
-| **E3** — Memory-layout: make `0x6CD268` valid (if E2 still loops). | Ensure that low page is mapped/executable under CrossOver as it is on Linux. Likely tied to CrossOver/Apple-Silicon lacking the Linux `wine-preloader` low-memory reservation. | Tests whether the target address itself is the issue. |
-| **E4** — DEP / ProcessExecuteFlags (cheap, complementary). | Patch/hook `NtQueryInformationProcess(ProcessExecuteFlags)` so the execute-fault is reported as a read fault, and see if that matches Linux and dodges the fatal path. | Tests whether DEP reporting is
+- WineHQ bug 59411 — <https://bugs.winehq.org/show_bug.cgi?id=59411>
+- dwproton issue #30 — <https://dawn.wine/dawn-winery/dwproton/issues/30>
+- GE-Proton issue #433 — <https://github.com/GloriousEggroll/proton-ge-custom/issues/433>
+- Wine 5.10 "collided unwind" changelog — <https://www.winehq.org/announce/5.10>
+- TenProtect detection notes — <https://github.com/SteamDatabase/FileDetectionRuleSets/blob/main/descriptions/AntiCheat.TenProtect.md>
