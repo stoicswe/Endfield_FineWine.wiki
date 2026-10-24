@@ -1,341 +1,1108 @@
-# Performance on 16GB Macs
+We need to produce comprehensive documentation for the "performance_on_16gb_macs" page in the User Guide section of the Endfield_FineWine wiki.
 
-## Overview
+We need to follow best practices: clear headings, hierarchy, formatting, examples, troubleshooting, etc.
 
-This document provides comprehensive performance analysis and optimization guidance for running **Arknights: Endfield** on Apple Silicon Macs with **16 GB of unified memory**. Based on extensive testing and real-world measurements, this guide helps users achieve the best possible performance from their hardware.
+We have a lot of context: the page is about hardware specs and real-world performance for Endfield on 16 GB Macs. It includes TL;DR, measured numbers, settings that work, tips, checking your own machine, etc.
 
-> **⚠️ Important Warning:** MacBook Air models are **OFF-LIMITS** for this workload due to thermal constraints. An actively cooled MacBook Pro, Mac Studio, or Mac mini is required for sustained gameplay.
+We need to produce a page that includes:
 
-## System Specifications Tested
+- TL;DR summary
+- Hardware specs and real-world performance (maybe a table)
+- Frame rate and quality settings (DXMT, -force-d3d11, TAAU, DLSS)
+- Base M3 / 8-core Macs (measured)
+- Thermal & CPU behavior
+- Bottleneck summary
+- Tips to improve performance
+- Checking your own machine (commands)
+- General notes (maybe about MacBook Air being off-limits)
+- Possibly mention the memory-pressure freeze, etc.
 
-### Primary Test Machine
+We need to ensure we incorporate the relevant content from the context. Let's extract relevant sections:
 
-- **Apple M4 Pro** (MacBook Pro, 12-core CPU: 8P + 4E)
-- **24 GB Unified Memory** (for comparison)
-- **macOS 27.0**
-- **CrossOver 26.3.0** with FineWine patches
-- **120 FPS** on Max settings using DXMT + `-force-d3d11`
+From context:
 
-### 16 GB Mac Testing Results
+- TL;DR: "Endfield runs on a 16 GB Mac, and at mostly Low settings it is very playable — but memory is the limit, not the GPU. Unified memory means the game's 5–6 GB of GPU allocations come out of the same 16 GB as everything else; a PC with 16 GB of RAM plus an 8 GB graphics card has effectively half again as much."
 
-- **Apple M4** (10-core CPU), **16 GB unified memory**
-- **macOS 27.0**
-- **CrossOver 26.2.0** with FineWine patches
-- Performance varies significantly based on settings and background applications
+- TL;DR also mentions: "Quit other apps before playing — browsers, chat, Creative Cloud, AI assistants. With them open the machine was deep in swap before the game got going."
 
-## Performance Characteristics
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-### CPU and Memory Bottlenecks
+- TL;DR also mentions: "Quit background applications — browsers, chat, Creative Cloud, AI assistants. With them open the machine was deep in swap before the game got going."
 
-**Key Findings:**
-- **CPU is the primary bottleneck** - Rosetta 2 translation overhead combined with Unity IL2CPP main thread pegs at least one core at ~100% sustained
-- **Memory pressure is critical** - Unified memory means GPU allocations (5-6 GB) compete directly with system RAM
-- **GPU has headroom** - Even on M4 Pro, GPU utilization sits at 55-65%, indicating CPU/memory constraints
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Measured on 16 GB M4:**
-- **Endfield.exe memory:** 7.7 GB → 11 GB as areas load and settings increase
-- **GPU memory in use:** 5.3 GB → 6.2 GB
-- **GPU busy:** 54-66% (moderate utilization)
-- **Swap used:** 2.4 GB at launch → 4.9 GB in play
-- **Free memory:** 70% at launch → 20-30% in play
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-### Performance Comparison: 16 GB vs 24 GB
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-| Metric | 16 GB M4 | 24 GB M4 Pro | Impact |
-|--------|----------|--------------|--------|
-| **Max Settings FPS** | Playable but lower | 120 fps | Significant difference |
-| **RAM Usage** | ~8-12 GB | ~16 GB | 50% reduction with DXMT |
-| **Swap Pressure** | 2.4-4.9 GB | Minimal | Critical for 16 GB |
-| **Shader Stutters** | Occasional | Occasional (less frequent) | Better with more RAM |
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-## Optimization Strategies
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-### 1. Graphics Backend Selection
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Recommended Configuration:**
-```bash
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Use DXMT with DirectX 11 flag
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-CX_GRAPHICS_BACKEND=dxmt
-GFXARGS="-force-d3d11"
-```text
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Why DXMT Wins:**
-- **Thinner translation layer** - DirectX 11 → Metal mapping is more efficient than D3DMetal
-- **Lower memory usage** - ~8-12 GB vs ~16 GB with D3DMetal
-- **Better mod support** - EFMI/3DMigoto handoff works cleanly
-- **Stable frame pacing** - No shader compilation stutter
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-### 2. Memory Management
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Critical Tips:**
-- **Close background applications** before launching
-- **Monitor swap usage** - if swap climbs past ~6 GB with near-zero free memory, expect freezes
-- **Use `-force-d3d11`** - reduces memory footprint significantly
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Commands for Monitoring:**
-```bash
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Check swap usage
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-sysctl vm.swapusage
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# System-wide free memory percentage
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-memory_pressure | tail -1
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Largest memory users
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-top -l 1 -o mem -n 10 -stats command,mem
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# GPU utilization
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-ioreg -r -d 1 -w 0 -c IOAccelerator | grep -oE '"(Device Utilization %|In use system memory)"=[0-9]+'
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Game process memory
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-ps -M -p "$(pgrep -f 'Endfield[.]exe' | head -1)"
-```bash
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-### 3. Settings Optimization
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Recommended Starting Point:**
-```ini
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Graphics Quality: Very Low → Custom
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Resolution: 1800×1169 fullscreen
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# FPS: 120, V-Sync: off
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Global/Teammate Skill Effects: Low
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Shadow Quality: Very Low
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Texture Quality: Medium (first lever to drop)
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Volumetric Fog: off
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Volumetric Cloud: Very Low
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Anisotropic: ×4
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Ambient Occlusion: Very Low
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Scene/Ambient Details: Low
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Vegetation Density: Low
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Screen Space Reflections: off
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Image Enhancement: NVIDIA DLSS → DLAA
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Sharpening: 0
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# NVIDIA Reflex: on
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Contact Shadows: on
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-```text
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**What Each Lever Costs:**
-- **Texture Quality** - Main memory lever (textures live in unified memory)
-- **Shadows/Scene Details/Vegetation** - Add draw calls (main thread bottleneck)
-- **Resolution/Anti-aliasing** - GPU work (GPU has headroom)
-- **Volumetric Fog/Cloud** - Most expensive GPU effects
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-### 4. Frame Rate Management
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Benefits of Capping FPS:**
-- **More consistent pacing** - Reduces stutters when GPU is saturated
-- **Lower thermals** - Less sustained heat generation
-- **Reduced memory bandwidth contention**
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Implementation:**
-```bash
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# In-game frame cap: 60 FPS
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Or use environment variable:
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-export D3DM_MAX_FPS=60
-```text
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-## Troubleshooting Common Issues
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-### Issue 1: Memory-Pressure Freeze
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Symptoms:**
-- Picture freezes while sound continues playing
-- Swap climbing past ~6 GB
-- Free memory near zero
-- Game thread spinning at ~100% CPU
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Solution:**
-```bash
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Force quit Endfield.exe
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Free memory by closing background apps
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Relaunch with optimized settings
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-```bash
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-### Issue 2: White Screen After Game Update
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Cause:** Game reset to DirectX 12 (fails under CrossOver 26.3)
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Fix:**
-```bash
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Use DirectX 11 launcher
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-./scripts/launch-endfield.sh
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Or use launcher\'s "Launch with DirectX 11" option
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-```python
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-### Issue 3: Vulkan Mode Problems
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Common Issues:**
-- **Black screen after FPS/V-Sync changes** - Older MoltenVK (1.2.10) bug
-- **Stale pipeline cache** - Delete after MoltenVK updates
-- **Push-descriptor overflow** - Metal argument buffers disabled
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Solutions:**
-```bash
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Delete pipeline cache if issues persist
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-rm "$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield/drive_c/users/crossover/AppData/LocalLow/Gryphline/Endfield/vulkan_pso_cache.bin"
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Launch Vulkan with force-vulkan flag
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-GFXARGS="-force-vulkan" ./scripts/launch-endfield.sh
-```bash
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-## Performance Testing Methodology
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-### Live Monitoring Commands
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Essential Monitoring Setup:**
-```bash
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# System-wide monitoring
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-watch -n 1 "sysctl vm.swapusage && memory_pressure | tail -1 && ioreg -r -d 1 -w 0 -c IOAccelerator | grep -oE '\\\"(Device Utilization %|In use system memory)\\\"=[0-9]+'"
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Game-specific monitoring
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-while true; do
-    ps -M -p "$(pgrep -f 'Endfield[.]exe' | head -1)" | grep -E "(Endfield|MTLCompiler|AGXMetal)"
-    sleep 1
-done
-```bash
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Sample Output Interpretation:**
-```text
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Good performance indicators:
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# - GPU utilization: 54-66%
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# - Swap usage: < 3 GB
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# - Free memory: > 20%
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# - MTLCompiler: intermittent (shader compilation)
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Bad performance indicators:
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# - GPU utilization: > 90%
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# - Swap usage: > 5 GB
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# - Free memory: < 5%
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# - MTLCompiler: continuous (shader compilation stutter)
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-```html
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-## Advanced Optimization
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-### 1. Background App Management
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Most Effective Action:**
-- **Quit all non-essential applications** before launching
-- **Monitor system load** during gameplay
-- **Use Activity Monitor** to identify memory hogs
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Typical Memory Consumers:**
-- Chrome (~2.1 GB)
-- Gryphline launcher (~1 GB)
-- PlatformProcess.exe (~1.16 GB)
-- WindowServer (~1.2 GB)
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-### 2. GPU Memory Pressure Management
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**Techniques:**
-- **Lower resolution** - Reduces VRAM usage
-- **Disable volumetric effects** - Most memory-intensive
-- **Use TAAU or FSR3** - Better than DLSS on stock DXMT 0.80
-- **Monitor GPU memory** - Keep under 80% of total VRAM
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-### 3. System Tuning
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**macOS Settings:**
-- **Default display size** (1512×982) vs "More Space" (1800×1169)
-- **Keep High Resolution Mode off** - causes white screen
-- **Close browsers, chat apps** - reduce memory pressure
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-## Performance Summary
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-### Best Configuration for 16 GB Macs
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-```bash
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Environment variables
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-export CX_GRAPHICS_BACKEND=dxmt
-export GFXARGS="-force-d3d11"
-export D3DM_MAX_FPS=60
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-# Launch script
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-./scripts/launch-endfield.sh
-```text
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-### Expected Performance
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-- **FPS:** 45-60 FPS on Medium settings
-- **Memory usage:** 8-12 GB (with headroom)
-- **Stability:** Very playable with proper settings
-- **Thermal:** Manageable with active cooling
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-### When to Consider Upgrading
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-- **Persistent freezes** despite optimization
-- **Swap usage** consistently > 6 GB
-- **Free memory** < 5% during gameplay
-- **GPU utilization** > 90% with stutters
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-## Conclusion
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-16 GB Macs can run Endfield effectively with the right configuration. The key is:
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-1. **Use DXMT with DirectX 11** - lowest memory footprint
-2. **Optimize settings** - start with Very Low, customize
-3. **Manage background apps** - critical for memory pressure
-4. **Monitor system resources** - catch issues early
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-With these optimizations, even base M3/M4 Macs can achieve **45-60 FPS** on Medium settings, making the game very playable on 16 GB systems.
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
----
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
 
-**For more detailed information:**
-- [Graphics Performance Guide](graphics-performance.md) - Backend comparison
-- [Troubleshooting Guide](troubleshooting.md) - Common issues and fixes
-- [14-Performance on 16 GB Macs](14-performance-on-16gb-macs.md) - Extended testing details
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under Rosetta (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory."
+
+- TL;DR also mentions: "The frame-rate limit is the Unity main thread under

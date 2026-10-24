@@ -1,173 +1,125 @@
 # Source References
 
-This page consolidates the primary sources, research documents, and technical references that underpin the Endfield_FineWine project. It serves as a central index for understanding how the compatibility layer was built, what external projects it depends on, and where to find deeper technical details.
+> **Consolidated reference list for the Endfield_FineWine project.** All primary sources, documentation, and external resources consulted during research and development. Sources marked with ⚠️ have access restrictions (Anubis proof-of-work, HTTP 403, or authentication walls).
 
-## Project Overview
+---
 
-Endfield_FineWine enables **Arknights: Endfield** to run on Apple Silicon Macs through a custom-patched CrossOver Wine. The project addresses three core challenges:
+## Table of Contents
 
-1. **VMProtect/TenProtect protector layer** (`EndfieldBase.dll`)
-2. **ACE (Anti-Cheat Expert) anti-cheat system** (`ACE-BASE.sys`, `ACE-Base64.dll`)
-3. **Graphics translation pipeline** (DirectX 11/Vulkan → Metal)
+- [ACE Anti-Cheat & Endfield](#ace-anti-cheat--endfield)
+- [dw-proton / GE-Proton / Wine ntoskrnl Patches](#dw-proton--ge-proton--wine-ntoskrnl-patches)
+- [CrossOver Wine Architecture & Building](#crossover-wine-architecture--building)
+- [Swapping into CrossOver / Code-Signing / SIP](#swapping-into-crossover--code-signing--sip)
+- [Graphics: GPTK / D3DMetal / DXMT / DXVK](#graphics-gptk--d3dmetal--dxmt--dxvk)
+- [Rosetta 2 & Wine Detection](#rosetta-2--wine-detection)
+- [Original Research Notes](#original-research-notes)
 
-For a complete technical breakdown, see [technical.md](technical.md).
+---
 
-## Core Documentation
+## ACE Anti-Cheat & Endfield
 
-### User Guides
+| Source | Description | Access |
+|--------|-------------|--------|
+| [Endfield_FineWine issue #43](https://github.com/stoicswe/Endfield_FineWine/issues/43) | Oct-2026 `ACE-CORE` regression report with controlled CORE-vs-BASE comparison | ✅ Public |
+| [mary-ext/crossover-wine-endfield](https://github.com/mary-ext/crossover-wine-endfield) | Downstream fork with ACE-CORE fix (dwproton/0004 + macos/0007) | ✅ Public |
+| [dwproton `_dw` commit 09a9cb034e](https://dawn.wine/dawn-winery/wine-dwproton/commit/09a9cb034e50048e3ebeef6faf92ada4fe6c21ef.patch) | `DriverInit` return-address kernel bits fix for ACE-CORE bugcheck | ⚠️ Anubis |
+| [GE-Proton issue #433](https://github.com/GloriousEggroll/proton-ge-custom/issues/433) | Fix identification: "4 misc patches imported from upstream wine" | ✅ Public |
+| [dw-proton fix commit b816be489](https://dawn.wine/dawn-winery/dwproton/commit/b816be489049a10453b470c6a12dcf552ea41773.patch) | Original 4-patch commit (int3 hack, gate, NtDelayExecution QPC, wintrust bypass) | ⚠️ Anubis |
+| [PCGamingWiki: Anti-Cheat Expert](https://www.pcgamingwiki.com/wiki/Anti-Cheat_Expert) | ACE overview, user-mode variant on Wine Staging 10.5+ | ✅ Public |
+| [PCGamingWiki: Arknights: Endfield](https://www.pcgamingwiki.com/wiki/Arknights:_Endfield) | Game-specific compatibility notes | ✅ Public |
+| [Wikipedia: Anti-Cheat Expert](https://en.wikipedia.org/wiki/Anti-Cheat_Expert) | General ACE background | ✅ Public |
+| [CVE-2024-22830](https://nvd.nist.gov/vuln/detail/CVE-2024-22830) | ACE-BASE.sys local privilege escalation (CWE-284) | ✅ Public |
+| [CVE-2024-22830 Advisory](https://github.com/advisories/GHSA-q4jw-jxm3-52jh) | GitHub security advisory for ACE-BASE.sys | ✅ Public |
+| [loldrivers.io entry](https://www.loldrivers.io/) | Driver database entry for ACE-BASE.sys | ✅ Public |
+| [AreWeAntiCheatYet #1905](https://github.com/AreWeAntiCheatYet/AreWeAntiCheatYet/issues/1905) | Endfield status tracking | ✅ Public |
+| [rhea.dev: Endfield on Linux](https://rhea.dev/articles/2026-01/windows-games-on-linux-endfield) | Linux installation guide using dw-proton | ✅ Public |
+| [WineHQ bug 59411](https://bugs.winehq.org/show_bug.cgi?id=59411) | "Endfield crashes on unimplemented function ntoskrnl.exe" | ⚠️ Anubis |
 
-| Document | Description |
-|----------|-------------|
-| [installation.md](installation.md) | Full installation guide: requirements, building, deploying, bottle creation, and running the game. |
-| [graphics-performance.md](graphics-performance.md) | Graphics backend selection, GPTK4 integration, and performance optimization. |
-| [troubleshooting.md](troubleshooting.md) | Common issues and their solutions. |
-| [performance.md](performance.md) | Hardware specs and real-world performance measurements. |
+---
 
-### Technical Deep Dives
+## dw-proton / GE-Proton / Wine ntoskrnl Patches
 
-| Document | Description |
-|----------|-------------|
-| [technical.md](technical.md) | Complete technical architecture: Rosetta 2 fixes, anti-cheat port, module swap, and graphics pipeline. |
-| [13-working-solution.md](project-information/13-working-solution.md) | The complete working solution with patch set and deployment details. |
-| [14-ace-core-regression.md](project-information/14-ace-core-regression.md) | Analysis of the ACE-CORE driver regression and its fix. |
-| [15-launcher-qtwebengine-crash.md](project-information/15-launcher-qtwebengine-crash.md) | Investigation of the Gryphline launcher's Chromium renderer crash. |
+| Source | Description | Access |
+|--------|-------------|--------|
+| [dw-proton repo (Gitea)](https://dawn.wine/dawn-winery/dwproton) | Main dw-proton repository | ⚠️ Anubis |
+| [dw-proton Wine fork](https://dawn.wine/dawn-winery/wine-dwproton) | Wine submodule fork (branch `base`) where patches live | ⚠️ Anubis |
+| [dw-proton GitHub mirror](https://github.com/dawn-winery/dwproton-mirror) | GitHub mirror for easier access | ✅ Public |
+| [Wine-fork proxy mirror](https://github.com/NelloKudo/wine-dwproton) | Proxy mirror used to read current sources | ✅ Public |
+| [Historical patches/wine tree](https://github.com/TomerGamerTV/dwproton) | Mirror of the old `patches/wine/` layout (pre-11.0-2) | ✅ Public |
+| [Etaash-mathamsetty/wine-ntoskrnl](https://github.com/Etaash-mathamsetty/wine-ntoskrnl) | Scratch fork implementing extra ntoskrnl exports for anti-cheat | ✅ Public |
+| [Valve Proton issue #9331](https://github.com/ValveSoftware/Proton/issues/9331) | ACE `KeTryToAcquireGuardedMutex` family — cherry-picks "not enough" | ✅ Public |
+| [Wine MR 2044](https://gitlab.winehq.org/wine/wine/-/merge_requests/2044) | Upstream guarded-mutex implementations | ⚠️ GitLab |
+| [Wine bug 49224](https://bugs.winehq.org/show_bug.cgi?id=49224) | Denuvo `KeGenericCallDpc`/`KeSignalCallDpc*` family | ⚠️ Anubis |
+| [dw-proton issue #30](https://dawn.wine/dawn-winery/dwproton/issues/30) | Endfield `PsGetProcessExitStatus` stub | ⚠️ Anubis |
+| [xia0ji233: "某FPS游戏反作弊分析"](https://xia0ji233.github.io/2026/03/05/Game7/index.html) | RE of "Neac"-generation ACE kernel driver (DriverEntry order, API list, signature checks) | ✅ Public |
+| [LaggyTMD/nte-driver-analysis](https://github.com/LaggyTMD/nte-driver-analysis) | Tencent ACE driver roles documentation | ✅ Public |
+| [crystalidea/qt6windows7](https://github.com/crystalidea/qt6windows7) | Documents Chromium `0xE0000008` = shared-memory OOM | ✅ Public |
+| [wine-staging ntdll-Hide_Wine_Exports](https://github.com/wine-staging/wine-staging/blob/master/patches/ntdll-Hide_Wine_Exports/0001-ntdll-Add-support-for-hiding-wine-version-informatio.patch) | Wine export hiding patch | ✅ Public |
+| [wine-staging ntoskrnl stubs](https://github.com/wine-compholio/wine-staging/tree/master/patches/ntoskrnl-Stubs) | ntoskrnl stub implementations | ✅ Public |
+| [Wine dlls/ntdll/version.c](https://github.com/wine-mirror/wine/blob/master/dlls/ntdll/version.c) | OS version spoofing implementation | ✅ Public |
+| [Proton version-spoof commit](https://github.com/ValveSoftware/wine/commit/e9264df6e63b5df87d81e950675df7290ad43615) | Death Stranding build spoof reference | ✅ Public |
 
-### Research Phase Documents
+---
 
-| Document | Description |
-|----------|-------------|
-| [00-EXECUTIVE-SUMMARY.md](project-information/00-EXECUTIVE-SUMMARY.md) | Pre-work summary of the problem and go/no-go framework. |
-| [01-ace-anticheat-and-endfield.md](project-information/01-ace-anticheat-and-endfield.md) | ACE anti-cheat internals and Endfield's implementation. |
-| [02-dwproton-ace-patches.md](project-information/02-dwproton-ace-patches.md) | Detailed inventory of dw-proton's ACE patches. |
-| [03-crossover-wine-architecture.md](project-information/03-crossover-wine-architecture.md) | CrossOver's Wine architecture on macOS. |
-| [04-building-crossover-wine.md](project-information/04-building-crossover-wine.md) | Building CrossOver's Wine from source. |
-| [05-swapping-into-crossover.md](project-information/05-swapping-into-crossover.md) | Deploying custom Wine into CrossOver.app. |
-| [06-graphics-and-gptk.md](project-information/06-graphics-and-gptk.md) | Graphics backends and GPTK integration. |
-| [07-rosetta-and-windows-spoofing.md](project-information/07-rosetta-and-windows-spoofing.md) | Rosetta 2 detection and OS spoofing techniques. |
-| [08-risks-unknowns-open-questions.md](project-information/08-risks-unknowns-open-questions.md) | Risk assessment and open questions. |
-| [09-implementation-roadmap.md](project-information/09-implementation-roadmap.md) | Implementation roadmap and milestones. |
-| [10-milestone-1-results.md](project-information/10-milestone-1-results.md) | Results from the initial failure capture. |
-| [11-linux-vs-macos-comparison.md](project-information/11-linux-vs-macos-comparison.md) | Comparison of Linux and macOS failure modes. |
-| [12-stage1-protector-fault.md](project-information/12-stage1-protector-fault.md) | Investigation of the stage-1 protector fault. |
+## CrossOver Wine Architecture & Building
 
-## External Dependencies
+| Source | Description | Access |
+|--------|-------------|--------|
+| [CrossOver source page](https://www.codeweavers.com/crossover/source) | Official source code downloads | ⚠️ 403 to bots |
+| [CrossOver source tarball directory](https://media.codeweavers.com/pub/crossover/source/) | Tarball listing (403 to automated fetchers) | ⚠️ 403 |
+| [tbodt/crossover-wine](https://github.com/tbodt/crossover-wine) | Git mirror (LGPL-2.1) | ✅ Public |
+| [Gcenx/winecx](https://github.com/Gcenx/winecx) | Active community build fork (`crossover-wine` branch) | ✅ Public |
+| [Gcenx/wine-on-mac](https://github.com/Gcenx/wine-on-mac) | macOS Wine build documentation | ✅ Public |
+| [Gcenx/macOS_Wine_builds](https://github.com/Gcenx/macOS_Wine_builds) | Prebuilt Wine binaries for macOS | ✅ Public |
+| [sarimarton compile gist](https://gist.github.com/sarimarton/471e9ff8046cc746f6ecb8340f942647) | CrossOver Wine build recipe (+ comments) | ✅ Public |
+| [Alex4386 compile gist](https://gist.github.com/Alex4386/4cce275760367e9f5e90e2553d655309) | Alternative build notes | ✅ Public |
+| [GabLeRoux/macos-crossover-wine-cloud-builder](https://github.com/GabLeRoux/macos-crossover-wine-cloud-builder) | GitHub Actions cloud builder (issue #51: cx-llvm unavailable) | ✅ Public |
+| [MacPorts wine-crossover](https://ports.macports.org/port/wine-crossover/) | MacPorts formula | ✅ Public |
+| [carette.xyz CrossOver deep-dive](https://carette.xyz/posts/deep_dive_into_crossover/) | Technical architecture analysis | ✅ Public |
+| [CrossOver 27 "what's in/out"](https://www.codeweavers.com/blog/mjohnson/2026/6/11/whats-in-and-whats-out-for-crossover-27) | CrossOver 27 changes (drops 32-bit, Intel Macs) | ✅ Public |
+| [CrossOver 25 / Wine 10 (Phoronix)](https://www.phoronix.com/news/CrossOver-25.0-Released) | Release announcement | ✅ Public |
+| [Wikipedia: CrossOver](https://en.wikipedia.org/wiki/CrossOver_(software)) | General CrossOver information | ✅ Public |
+| [AppleGamingWiki: CrossOver](https://www.applegamingwiki.com/wiki/CrossOver) | macOS gaming compatibility notes | ✅ Public |
+| [CodeWeavers ARM64 preview](https://www.codeweavers.com/blog/mjohnson/2025/11/6/twist-our-arm64-heres-the-latest-crossover-preview) | Native ARM64 CrossOver preview | ⚠️ 403 |
 
-### dw-proton (Dawn Winery)
+---
 
-The Linux ACE/Endfield patches that form the basis for stage 2 of this project.
+## Swapping into CrossOver / Code-Signing / SIP
 
-- **Repository**: [dawn.wine/dawn-winery/dwproton](https://dawn.wine/dawn-winery/dwproton) (Anubis-walled)
-- **GitHub Mirror**: [dawn-winery/dwproton-mirror](https://github.com/dawn-winery/dwproton-mirror)
-- **Wine Fork**: [dawn-winery/wine-dwproton](https://dawn.wine/dawn-winery/wine-dwproton) (branch: `base`)
-- **Wine Fork Proxy**: [NelloKudo/wine-dwproton](https://github.com/NelloKudo/wine-dwproton)
-- **Fix Commit**: `b816be489049a10453b470c6a12dcf552ea41773`
+| Source | Description | Access |
+|--------|-------------|--------|
+| [italomandara/CXPatcher](https://github.com/italomandara/CXPatcher) | Drag-and-drop CrossOver patcher (README, Utils.swift, Config.swift) | ✅ Public |
+| [CXPatcher Discussion #239](https://github.com/italomandara/CXPatcher/discussions/239) | "Can't inject ntsync" — low-level component limitations | ✅ Public |
+| [Gcenx/CrossOver-fixes](https://github.com/Gcenx/CrossOver-fixes) | Community fixes (wine64-preloader swap for Sonoma 14) | ✅ Public |
+| [CodeWeavers: change bottle directory](https://support.codeweavers.com/change-the-bottle-directory-in-crossover-mac) | Bottle path configuration | ✅ Public |
+| [CodeWeavers: advanced config](https://support.codeweavers.com/advanced-crossover-mac-configuration) | Advanced CrossOver configuration | ✅ Public |
+| [Wikipedia: System Integrity Protection](https://en.wikipedia.org/wiki/System_Integrity_Protection) | SIP overview | ✅ Public |
+| [Apple: About SIP](https://support.apple.com/en-us/102149) | Official SIP documentation | ✅ Public |
+| [HackTricks: dangerous entitlements](https://book.hacktricks.wiki/en/macos-hardening/macos-security-and-privilege-escalation/macos-security-protections/macos-dangerous-entitlements.html) | macOS entitlements reference | ✅ Public |
 
-Key patches ported:
-- `dlls/kernel32/module.c` — int3 stub for `KiUserApcDispatcher`/`KiUserCallbackDispatcher`
-- `dlls/ntdll/unix/sync.c` — `NtDelayExecution` via QPC timing
-- `dlls/ntoskrnl.exe/` — 17 backported kernel functions
+---
 
-### CrossOver (CodeWeavers)
+## Graphics: GPTK / D3DMetal / DXMT / DXVK
 
-- **Website**: [codeweavers.com/crossover](https://www.codeweavers.com/crossover)
-- **Source**: [codeweavers.com/crossover/source](https://www.codeweavers.com/crossover/source)
-- **Git Mirror**: [tbodt/crossover-wine](https://github.com/tbodt/crossover-wine)
-- **Build Fork**: [Gcenx/winecx](https://github.com/Gcenx/winecx) (branch: `crossover-wine`)
+| Source | Description | Access |
+|--------|-------------|--------|
+| [Apple Game Porting Toolkit](https://developer.apple.com/games/game-porting-toolkit/) | Official GPTK page | ✅ Public |
+| [AppleGamingWiki: Game Porting Toolkit](https://www.applegamingwiki.com/wiki/Game_Porting_Toolkit) | Community GPTK documentation | ✅ Public |
+| [GPTK4 coverage (AppleInsider)](https://appleinsider.com/articles/26/06/17/apples-game-porting-toolkit-4-is-a-big-improvement-for-modern-game-coders) | GPTK4 feature overview | ✅ Public |
+| [GPTK4 coverage (Korben)](https://korben.info/en/game-porting-toolkit-4-windows-games-smooth-mac.html) | French coverage with details | ✅ Public |
+| [CrossOver 26 Advanced Settings](https://support.codeweavers.com/en_US/advanced-settings-in-crossover-mac-26) | Backend selection UI documentation | ✅ Public |
+| [CrossOver changelog](https://www.codeweavers.com/crossover/changelog) | Version history | ✅ Public |
+| [3Shain/dxmt](https://github.com/3Shain/dxmt) | DXMT repository (README, wiki, releases) | ✅ Public |
+| [Endfield: force DX11](https://nerdschalk.com/arknights-endfield-disable-vulcan-force-directx-11/) | Community guide for forcing DX11 | ✅ Public |
+| [CrossOver compatibility: Endfield](https://www.codeweavers.com/compatibility/crossover/arknights-endfield) | Official compatibility entry | ✅ Public |
+| [Whisky](https://frankea.github.io/Whisky/) | Alternative Wine wrapper for macOS | ✅ Public |
 
-### Wine
+---
 
-- **Main Repository**: [winehq.org](https://www.winehq.org/)
-- **GitHub Mirror**: [wine-mirror/wine](https://github.com/wine-mirror/wine)
-- **WineHQ Bug 45083**: [VMProtect/TenProtect on macOS](https://bugs.winehq.org/show_bug.cgi?id=45083)
-- **WineHQ Bug 59411**: [Endfield ntoskrnl issues](https://bugs.winehq.org/show_bug.cgi?id=59411)
+## Rosetta 2 & Wine Detection
 
-### Apple Game Porting Toolkit (GPTK)
-
-- **Developer Page**: [developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit/)
-- **D3DMetal**: DirectX 11/12 → Metal translation layer
-- **GPTK4**: Latest version with Metal 4 support
-
-### MoltenVK
-
-- **Repository**: [KhronosGroup/MoltenVK](https://github.com/KhronosGroup/MoltenVK)
-- **License**: Apache-2.0
-- **Vulkan → Metal translation layer**
-
-### DXMT
-
-- **Repository**: [3Shain/dxmt](https://github.com/3Shain/dxmt)
-- **Description**: DirectX 11 → Metal translation layer
-- **NGX Fix**: [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235)
-
-## Mod Injection Research
-
-For information about XXMI Launcher / EFMI mod loading compatibility:
-
-- [mod-injection/README.md](mod-injection/README.md)
-- [mod-injection/01-xxmi-efmi-mod-loading.md](mod-injection/01-xxmi-efmi-mod-loading.md)
-- [mod-injection/02-wine-dll-loading-and-mod-dlls.md](mod-injection/02-wine-dll-loading-and-mod-dlls.md)
-- [mod-injection/03-crossover-backend-landscape.md](mod-injection/03-crossover-backend-landscape.md)
-- [mod-injection/04-dwproton-and-related-patches.md](mod-injection/04-dwproton-and-related-patches.md)
-- [mod-injection/05-known-issues-and-references.md](mod-injection/05-known-issues-and-references.md)
-- [mod-injection/06-experiment-plan.md](mod-injection/06-experiment-plan.md)
-- [mod-injection/07-load-ordering-and-chaining.md](mod-injection/07-load-ordering-and-chaining.md)
-- [mod-injection/08-patcher-integration-plan.md](mod-injection/08-patcher-integration-plan.md)
-
-## Key Technical References
-
-### Rosetta 2 Bug Fixes
-
-Two novel fixes in `dlls/ntdll/unix/signal_x86_64.c`:
-
-1. **Multi-byte NOP fault**: Rosetta 2 raises illegal-instruction faults on `0F 1F` NOPs. Fixed by decoding and skipping the instruction.
-2. **Privileged instruction misclassification**: `mov rbx, cr3` generates an invalid-opcode fault instead of `#GP` under Rosetta. Fixed by checking `is_privileged_instr()` and delivering `EXCEPTION_PRIV_INSTRUCTION`.
-
-### Anti-Cheat Port
-
-The dw-proton anti-cheat patches were ported to CrossOver's Wine 11.0:
-
-- **17 `ntoskrnl.exe` backports**: Kernel functions ACE's driver requires
-- **`KiUser*Dispatcher` int3 spoof**: Defeats tpshell's dispatcher hook detection
-- **`NtDelayExecution` QPC timing**: High-resolution timing for ACE's checks
-
-### Module Swap Architecture
-
-Only 3 Wine modules are swapped into CrossOver:
-
-| Module | Location | Responsibility |
-|--------|----------|----------------|
-| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta 2 signal fixes, QPC timing |
-| `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | `KiUser*Dispatcher` int3 spoof |
-| `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | 17 backported NT kernel functions |
-
-### Graphics Translation
-
-- **DXMT** (`-force-d3d11`): DirectX 11 → Metal, recommended for best performance
-- **D3DMetal**: DirectX 11/12 → Metal via GPTK
-- **DXVK**: DirectX 10/11 → Vulkan → MoltenVK → Metal
-
-## License and Credits
-
-- **Scripts and documentation**: [MIT](LICENSE)
-- **Patches**: LGPL-2.1-or-later (Wine's license)
-- **dw-proton patches**: Retain upstream authors' rights
-
-### Credits
-
-- **[dw-proton / Dawn Winery](https://dawn.wine/)**: Linux ACE/Endfield patches
-- **[CodeWeavers CrossOver](https://www.codeweavers.com/crossover)**: Wine foundation
-- **[Apple Game Porting Toolkit](https://developer.apple.com/games/game-porting-toolkit/)**: D3DMetal
-- **[Khronos Group MoltenVK](https://github.com/KhronosGroup/MoltenVK)**: Vulkan-on-Metal layer
-
-## Getting Help
-
-- **Issues**: [GitHub Issues](https://github.com/stoicswe/Endfield_FineWine/issues)
-- **Releases**: [GitHub Releases](https://github.com/stoicswe/Endfield_FineWine/releases)
-- **Contributing**: [CONTRIBUTING.md](CONTRIBUTING.md)
-
-## Related Documentation
-
-- [README](../README.md) — Project overview and quick start
-- [patches/README.md](../patches/README.md) — Patch inventory and licensing
-- [scripts/README.md](../scripts/README.md) — Build and deployment scripts
-- [patcher-app/README.md](../patcher-app/README.md) — FineWine Patcher.app GUI
+| Source | Description | Access |
+|--------|-------------|--------|
+| [Apple: Rosetta translation environment](https://developer.apple.com/documentation/apple-silicon/about-the-rosetta-translation-environment) | Official Rosetta 2 documentation | ✅ Public |
+| [hexacorn: detecting Wine via internal/legacy APIs](https://www.hexacorn.com/blog/2016/03/27/detecting-wine-via-internal-and-legacy-apis/) | Wine fingerprinting techniques | ✅ Public |
+| [Rosetta AVX SIGILL (Medium)](https://medium.com/macoclock/m1-rosetta-2-limitation-illegal-hardware

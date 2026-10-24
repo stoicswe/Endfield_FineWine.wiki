@@ -1,277 +1,153 @@
-# dw-proton ACE Patches
+# dwproton ACE Patches
+
+> **Status:** Research & inventory — patch-level reference for the dw-proton anti-cheat port.
+> This page documents the **exact Wine patches** that make Arknights: Endfield launch under Linux dw-proton, and what this project ports from them. For the macOS-specific stage-1 protector fix, see [12-stage1-protector-fault.md](12-stage1-protector-fault.md).
 
 ## Overview
 
-**Arknights: Endfield** uses **ACE (Anti-Cheat Expert)** — Tencent's rebrand of TenProtect ("TP") — to secure the game. ACE consists of:
+The dw-proton project (Dawn Winery) solved Arknights: Endfield's ACE anti-cheat execution under Proton. This project ports those patches to CrossOver's Wine 11.0. The fix was identified by GE-Proton's maintainer as dw-proton commit `b816be489049a10453b470c6a12dcf552ea41773` — described as "4 misc patches imported from upstream wine."
 
-- A **Windows kernel driver** (`ACE-BASE.sys` / `ACE-CORE*.sys`)
-- **User-mode components** (`ACE-Base64.dll`, `ACE-Service64.exe`, `ACE-Setup64.exe`)
-- A **protector/anti-tamper layer** (`EndfieldBase.dll` — VMProtect/TenProtect "tpshell")
+## Patch Inventory
 
-Under Wine/CrossOver, a real Windows kernel driver cannot load. The **dw-proton (Dawn Winery)** project solved this on Linux by porting a set of Wine patches that satisfy ACE's init path. This page explains how those patches work, what each one does, and how they're integrated into Endfield_FineWine.
+The dw-proton fix consists of three patch families:
 
-> **Bottom line:** These patches do **not** bypass or disable anti-cheat. They make Wine look enough like Windows for ACE's *own* init path to proceed — the same compatibility-work category as Valve's Proton on Linux.
+### 1. ntoskrnl.exe em-backports (17 kernel routines)
 
----
+ACE communicates with its Windows kernel driver (`ACE-BASE.sys`) which expects standard NT kernel exports. These backports implement/stub the missing functions:
 
-## The Problem: Why ACE Blocks Wine
-
-ACE's init sequence has three chokepoints that stock Wine fails:
-
-| # | Chokepoint | What ACE does | Why Wine fails |
+| # | Function | Status | Purpose |
 |---|---|---|---|
-| 1 | **Dispatcher probing** (tpshell) | Resolves `KiUserApcDispatcher` and `KiUserCallbackDispatcher` via `GetProcAddress` to hook them and probe the environment | Wine's dispatchers differ from Windows in address *and prologue bytes*; tpshell computes a bad branch target → crash |
-| 2 | **Kernel API calls** (`ntoskrnl.exe`) | ACE's driver calls ~25 NT kernel functions (`KeAcquireGuardedMutex`, `PsGetProcessSessionId`, etc.) | Stock Wine leaves these unimplemented → `unimplemented function ... aborting` |
-| 3 | **Timing checks** | ACE is timing-sensitive; relative sleep waits must be precise | Wine's default `NtDelayExecution` uses coarse timing → ACE times out |
+| 0001 | `KeAcquireGuardedMutex` | implement | Guarded mutex primitives |
+| 0002 | `KeReleaseGuardedMutex` | implement | Guarded mutex primitives |
+| 0003 | `PsGetProcessSessionId` | implement | Process metadata |
+| 0004 | `PsGetProcessCreateTimeQuadPart` | implement | Process metadata |
+| 0005 | `PsGetThreadProcess` | implement | Thread/process tracking |
+| 0006 | `KeRegisterBugCheckCallback` | stub | Bug check callbacks |
+| 0007 | `KeRegisterBugCheckReasonCallback` | stub | Bug check callbacks |
+| 0008 | `KeDeregisterBugCheckReasonCallback` | stub | Bug check callbacks |
+| 0009 | `MmGetVirtualForPhysical` | semi-stub | Memory management |
+| 0010 | `PsGetProcessImageFileName` | implement | Process identification |
+| 0011 | `SeLocateProcessImageName` | implement | Process identification |
+| 0012 | `PsReferencePrimaryToken` | implement | Token & security |
+| 0013 | `PsGetContextThread` | implement | Thread context |
+| 0014 | `create_process_object` fix | fix | Process creation |
+| 0015 | `SeLocateProcessImageName` follow-up | fix | Process identification |
+| 0016 | `KeCapturePersistentThreadState` | stub | Thread state |
+| 0017 | `MmGetPhysicalMemoryRanges` | implement | Memory ranges |
+| 0018 | `PsGetProcessPeb` | implement | Process environment block |
 
-The dw-proton patches address all three. This repo ports them from dw-proton's Wine fork onto CrossOver's Wine 11.0 base.
+### 2. KiUser*Dispatcher int3 spoof (kernel32.dll)
 
----
-
-## Patch Set 1: The int3 Dispatcher Spoof (`kernel32.dll`)
-
-**File:** `dlls/kernel32/module.c`  
-**Origin:** dw-proton (Ziia Shi / NelloKudo)  
-**Arch guard:** `#ifdef __x86_64__` — only compiles into an x86_64 Wine build
-
-### What it does
-
-When `Endfield.exe` (or `EM-Win64-Shipping.exe`) calls `GetProcAddress` for either `KiUserApcDispatcher` or `KiUserCallbackDispatcher`, the patch returns a naked **`int3` stub** (four `0xCC` breakpoint bytes) instead of Wine's real dispatcher address.
+**tpshell** (VMProtect/TenProtect in `EndfieldBase.dll`) hooks `KiUserApcDispatcher` and `KiUserCallbackDispatcher` to detect debugger presence and intercept dispatchers. The patch spoofs `GetProcAddress` for these symbols to return an `int3` stub, satisfying the hook without exposing real dispatcher addresses.
 
 ```c
 
 # ifdef __x86_64__
 
-static void __attribute__((naked)) int3_stub(void)
+static BOOL needs_int3_hack(void)
 {
-    asm("int3\t\n" "int3\t\n" "int3\t\n" "int3\t\n");
+    static volatile int cache = -1;
+    if (cache == -1)
+    {
+        const WCHAR *p, *name = NtCurrentTeb()->Peb->ProcessParameters->ImagePathName.Buffer;
+        WCHAR env[8];
+        BOOL ret;
+        if ((p = wcsrchr(name, '/')))  name = p + 1;
+        if ((p = wcsrchr(name, '\\'))) name = p + 1;
+        ret = ((!wcsicmp(name, L"Endfield.exe")) ||
+               (!wcsicmp(name, L"EM-Win64-Shipping.exe")));
+        if (GetEnvironmentVariableW(L"PROTON_ENABLE_INT3_HACK", env, ARRAY_SIZE(env)))
+            if (_wtoi(env) == 1) ret = TRUE;
+        cache = ret;
+    }
+    return cache;
 }
 
-// In get_proc_address():
-if (needs_int3_hack() &&
-    (strcmp(function, "KiUserApcDispatcher") == 0 ||
-     strcmp(function, "KiUserCallbackDispatcher") == 0))
-{
-    FIXME("HACK: returning int3 stub instead of %s\n", function);
-    return (FARPROC)&int3_stub;
-}
+static void __attribute__((naked)) int3_stub( void )
+{ asm("int3\t\n" "int3\t\n" "int3\t\n" "int3\t\n"); }
 
 # endif
 
-```bash
+```python
 
-### Why this works
+**Key details:**
+- Guarded by `#ifdef __x86_64__` — only compiles into x86_64 Wine builds
+- Gated to processes named `Endfield.exe` or `EM-Win64-Shipping.exe`
+- Can be force-enabled with `PROTON_ENABLE_INT3_HACK=1`
 
-The tpshell protector reads these dispatcher addresses and computes a branch target from their contents. Under Wine, the dispatchers have different prologue bytes than on real Windows, so tpshell derives a **wrong constant target** — on macOS, this is `0x6CD268`, which is unmapped, causing an execute-fault → collided-unwind loop → stack overflow.
+### 3. NtDelayExecution via QPC timing (ntdll.so)
 
-Returning an `int3` stub short-circuits that computation. The protector's own SEH handler catches the `int3` (it expects to catch breakpoints) and proceeds normally.
-
-### Gate conditions
-
-The hack is gated to only fire for the Endfield process, with an env-var override:
-
-```c
-static BOOL needs_int3_hack(void)
-{
-    // Matches: Endfield.exe, EM-Win64-Shipping.exe
-    // Or: PROTON_ENABLE_INT3_HACK=1
-}
-```text
-
-On macOS/CrossOver, the process name gate should match `Endfield.exe` directly. The env override is available as a safety net.
-
----
-
-## Patch Set 2: `ntoskrnl.exe` Em-Backports (`ntoskrnl.exe`)
-
-**File:** `dlls/ntoskrnl.exe/` (`.c`, `.spec`, `_private.h`, `sync.c`)  
-**Origin:** Etaash Mathamsetty (dw-proton)  
-**Arch:** Portable C — works on both x86_64 and arm64
-
-ACE's kernel driver (`ACE-BASE.sys` / `ACE-CORE*.sys`) calls NT kernel functions that stock Wine leaves unimplemented. When Wine's loader can't find an export, it returns a stub pointer at `0xF600xx` — if ACE inspects or calls that pointer, it crashes.
-
-The em-backports implement (or semi-stub) each missing function so ACE gets valid return values.
-
-### The 17 core backports
-
-| # | Function | Implementation | Purpose |
-|---|---|---|---|
-| 1 | `KeAcquireGuardedMutex` | implement | ACE's driver synchronizes via guarded mutexes |
-| 2 | `KeReleaseGuardedMutex` | implement | Matching release |
-| 3 | `PsGetProcessSessionId` | implement | Session/process metadata ACE reads |
-| 4 | `PsGetProcessCreateTimeQuadPart` | implement | Process creation timing |
-| 5 | `PsGetThreadProcess` | implement | Thread→process lookup |
-| 6 | `KeRegisterBugCheckCallback` | stub | Bug-check callback registration |
-| 7 | `KeRegisterBugCheckReasonCallback` | stub | Reason-specific bug-check callback |
-| 8 | `KeDeregisterBugCheckReasonCallback` | stub | Cleanup |
-| 9 | `MmGetVirtualForPhysical` | semi-stub | Physical→virtual address translation |
-| 10 | `PsGetProcessImageFileName` | implement | Process image name (the WineHQ 59411 blocker) |
-| 11 | `SeLocateProcessImageName` | implement | Process image location |
-| 12 | `PsReferencePrimaryToken` | implement | Process token reference |
-| 13 | `PsGetContextThread` | implement | Thread context retrieval |
-| 14 | `create_process_object` fix | fix | Process creation path (most likely to conflict with CrossOver's tree) |
-| 15 | `SeLocateProcessImageName` follow-up | fix | Correction to #11 |
-| 16 | `KeCapturePersistentThreadState` | stub | Persistent thread state capture |
-| 17 | `MmGetPhysicalMemoryRanges` | implement | Physical memory layout enumeration |
-
-### The ACE-CORE additions (7 new imports)
-
-When Endfield updated from `ACE-BASE.sys` to `ACE-CORE*.sys` (late 2026), seven new `ntoskrnl.exe` imports appeared. These are implemented in `patches/stage2-dwproton/ace-core/`:
-
-| Export | Implementation |
-|---|---|
-| `PsGetCurrentThreadTeb` | `return NtCurrentTeb();` |
-| `KeIpiGenericCall` | Synchronous fallback `fn(ctx)` (real cross-CPU IPI is `#if 0`) |
-| `KeTryToAcquireGuardedMutex` | Non-blocking acquire via `InterlockedCompareExchange` |
-| `KeSetSystemGroupAffinityThread` | Query/set via `NtQuery/SetInformationThread` |
-| `KeRevertToUserGroupAffinityThread` | Save/restore previous affinity |
-| `KeGetProcessorNumberFromIndex` | Validates against `KeQueryActiveProcessorCountEx` |
-| `ObDereferenceObjectDeferDelete` | `ObDereferenceObject(obj)` (defer-to-worker is an optimization) |
-
-> ⚠️ **Important caveat:** Implementing the seven exports alone is **not sufficient** to pass ACE-CORE. The new driver performs kernel-image integrity checks (signature-scan `MmGetVirtualForPhysical`, parse `ntoskrnl.exe`, read `KeServiceDescriptorTableShadow`, read IDT `KiPageFault`) and deliberately bugchecks (`0x65636157` = "Wace") when they fail. Additional patches from the downstream `mary-ext/crossover-wine-endfield` fork are required — see the [ACE-CORE regression](project-information/14-ace-core-regression.md) page.
-
----
-
-## Patch Set 3: `NtDelayExecution` QPC Timing (`ntdll.so`)
-
-**File:** `dlls/ntdll/unix/sync.c`  
-**Origin:** Etaash Mathamsetty (dw-proton)  
-**Arch:** Portable C
-
-### What it does
-
-Replaces relative (negative-timeout) waits in `NtDelayExecution` with high-resolution **QueryPerformanceCounter (QPC)** spin loops:
+ACE performs timing checks sensitive to sleep granularity. Replacing relative waits with high-resolution QueryPerformanceCounter (QPC) spin loops avoids anti-cheat timeouts.
 
 ```c
 else if (timeout->QuadPart < 0) {
     timeout_t when = -timeout->QuadPart, diff;
     LARGE_INTEGER now;
-    NtQueryPerformanceCounter(&now, NULL);
+    NtQueryPerformanceCounter( &now, NULL );
     when += now.QuadPart;
     for (;;) {
         struct timeval tv;
-        NtQueryPerformanceCounter(&now, NULL);
-        diff = (when - now.QuadPart + 9) / 10;  /* QPC 100ns ticks → µs */
+        NtQueryPerformanceCounter( &now, NULL );
+        diff = (when - now.QuadPart + 9) / 10;   /* QPC 100ns ticks → µs */
         if (diff <= 0) break;
-        tv.tv_sec = diff / 1000000;
-        tv.tv_usec = diff % 1000000;
-        if (select(0, NULL, NULL, NULL, &tv) != -1) break;
+        tv.tv_sec = diff / 1000000; tv.tv_usec = diff % 1000000;
+        if (select( 0, NULL, NULL, NULL, &tv ) != -1) break;
     }
 }
-```sql
-
-### Why ACE needs this
-
-ACE performs timing checks sensitive to sleep granularity. The default Wine implementation uses `clock_nanosleep` or equivalent, which under Rosetta 2 + CrossOver MSync may have enough jitter to trip ACE's timeouts. The QPC-based busy-wait provides microsecond-precise timing that matches what ACE expects on native Windows.
-
-### macOS caveat
-
-This was validated on Linux x86_64. Under Rosetta 2 (x86_64 → arm64 translation), QPC resolution and `select()` behavior may differ. If ACE intermittently fails on timing, this is the first patch to investigate.
-
----
-
-## How the Patches Are Applied
-
-### Patch inventory
-
-The patches live in `patches/` and are applied during the build:
-
-```python
-patches/
-├── stage1-macos/              # Our Rosetta 2 fixes (0F 1F NOP-skip, privileged instr)
-├── stage2-dwproton/
-│   ├── em-backports/          # 17 ntoskrnl.exe implementations
-│   ├── misc/                  # int3 spoof, NtDelayExecution QPC, wdfldr stubs
-│   └── ace-core/              # ACE-CORE driver support (7 new imports + DriverInit fix)
-└── moltenvk/                  # Patched MoltenVK for Vulkan renderer
 ```python
 
-### Build order
+## Architecture Portability
 
-```bash
-./scripts/build-wine.sh all
-
-# Internally:
-
-# 1. deps       → Homebrew packages (bison, mingw-w64, meson, ...)
-
-# 2. fetch      → Download CrossOver 26.3 Wine source (~142 MB)
-
-# 3. apply      → git apply all patches in order:
-
-# stage2-dwproton/em-backports/
-
-# stage2-dwproton/misc/
-
-# stage2-dwproton/ace-core/
-
-# stage1-macos/
-
-# 4. configure  → 64-bit-only, under arch -x86_64 (Rosetta host)
-
-# 5. build      → make -j
-
-```yaml
-
-### Module swap into CrossOver
-
-Only **three core modules** are swapped into the stock CrossOver app — everything else (graphics, fonts, TLS) stays CodeWeavers' original:
-
-| Module | CrossOver path | Contains |
+| Patch | x86_64-under-Rosetta CrossOver | native arm64 CrossOver |
 |---|---|---|
-| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta fixes + `NtDelayExecution` QPC |
-| `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | int3 dispatcher spoof |
-| `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | 17 em-backports + 7 ACE-CORE imports |
+| int3 hack | ✅ compiles (`#ifdef __x86_64__` satisfied) | ❌ compiles out entirely |
+| `NtDelayExecution` QPC | ✅ portable | ✅ portable |
+| em-backports (all 18) | ✅ portable C | ✅ portable C |
+| wdfldr / KeGetCurrentIrql / misc | ✅ portable | ✅ portable |
 
-Plus, for ACE-CORE support, two additional modules:
+**Bottom line:** Target an **x86_64 CrossOver base under Rosetta 2** — the only configuration where the load-bearing int3 dispatcher spoof exists.
 
-| Module | Contains |
-|---|---|
-| `lsass.exe` | Stub required by ACE-CORE's process-list scan |
-| `wineserver` | Token/directory kernel object support |
+## Patch Locations
 
-The swap is automated by `scripts/swap-into-crossover.sh`, which also handles:
-- `@loader_path/../../../lib64` rpath injection into `ntdll.so` (so `cxcompatdb.so` can load D3DMetal)
-- Bundle identifier change (`com.codeweavers.CrossOvEF`) and launcher seed patching
-- Ad-hoc code-signing and quarantine removal
+The patches are staged in this project at:
 
----
+- **Stage 1 (macOS-specific):** [`patches/stage1-macos/`](../patches/stage1-macos/) — the two Rosetta 2 signal handling fixes
+- **Stage 2 (dw-proton port):** [`patches/stage2-dwproton/`](../patches/stage2-dwproton/) — the em-backports and misc patches
 
-## The `LC_RPATH` / `cxcompatdb.so` Dependency
+## Key Identifiers
 
-A critical detail that's easy to miss: CrossOver's `ntdll.so` dynamically loads `cxcompatdb.so` at process startup to configure graphics backends. `cxcompatdb.so` depends on `@rpath/libgnutls.30.dylib` in `lib64/`.
-
-dyld resolves `@rpath` dependencies through the **calling image's** `LC_RPATH`. Our minimal build's `ntdll.so` only carried `@loader_path/`, so `cxcompatdb.so` silently failed to load → no graphics backend applied → d3d11 fell through to wined3d → `80004005` device creation failure.
-
-**Fix** (automated in `swap-into-crossover.sh`):
-
-```bash
-install_name_tool -add_rpath "@loader_path/../../../lib64" \
-    "$CXR/lib/wine/x86_64-unix/ntdll.so"
-codesign --force --sign - "$CXR/lib/wine/x86_64-unix/ntdll.so"
-```bash
-
----
-
-## What These Patches Do NOT Do
-
-| Not covered | Why |
-|---|---|
-| **Bypass anti-cheat** | ACE still runs; the patches only satisfy its init path |
-| **Hide Wine exports** (`HideWineExports`) | dw-proton doesn't carry this; on Linux, ACE tolerates Wine's telltale exports. Whether macOS needs it is empirical — try it free via `wine reg add` before rebuilding. |
-| **Graphics translation** | D3DMetal/DXMT/DXVK are separate from the ACE patches |
-| **The `ACE-CORE` "Tace" bugcheck (`0x65636154`)** | A residual watchdog that fires ~1s after init; harmless for gameplay (user-mode ACE path stays connected) but the kernel component isn't actually running |
-
----
+```text
+Fix commit:      dwproton b816be489049a10453b470c6a12dcf552ea41773
+Wine fork:        dawn.wine/dawn-winery/wine-dwproton.git (branch: base)
+Release pin:      11.0-7 → wine submodule e75e5bd2bc5a0eb70852d0081485c4faa99bc3f6
+Env override:     PROTON_ENABLE_INT3_HACK=1
+Files:            dlls/kernel32/module.c        (int3 hack)
+                  dlls/ntdll/unix/sync.c        (NtDelayExecution QPC)
+                  dlls/ntoskrnl.exe/ntoskrnl.c  (em-backports)
+                  dlls/ntoskrnl.exe/ntoskrnl.exe.spec  (exports)
+Contributors:     Etaash Mathamsetty (em-backports, NtDelayExecution QPC);
+                  Ziia Shi / mkrsym1 (int3 spoof); NelloKudo (gating, wintrust, reorg)
+```text
 
 ## Related Documentation
 
-| Page | What it covers |
-|---|---|
-| [How It Works — Overview](how-it-works.md) | The full architecture: Rosetta fixes, ACE port, graphics pipeline |
-| [Rosetta 2 Bug Fixes](how-it-works-rosetta-fixes.md) | The two novel `signal_x86_64.c` discoveries |
-| [Graphics & Performance](graphics-performance.md) | D3DMetal, DXMT, DXVK, GPTK4, MoltenVK |
-| [ACE-CORE Regression](project-information/14-ace-core-regression.md) | The late-2026 driver change and the additional patches |
-| [dw-proton Patch Inventory](project-information/02-dwproton-ace-patches.md) | Full patch-level detail (files, functions, code shape) |
-| [Installation](installation.md) | Building, swapping, bottle setup, launching |
-| [Troubleshooting](troubleshooting.md)
+- [01-ace-anticheat-and-endfield.md](01-ace-anticheat-and-endfield.md) — What ACE is and how Endfield ships it
+- [13-working-solution.md](13-working-solution.md) — The complete working solution with all patches applied
+- [14-ace-core-regression.md](14-ace-core-regression.md) — The Oct 2026 ACE-CORE regression and its fix
+- [12-stage1-protector-fault.md](12-stage1-protector-fault.md) — The macOS-specific stage-1 protector fault
+- [patches/README.md](../patches/README.md) — Full patch inventory and licensing information
+
+## Sources
+
+- dw-proton fix commit: <https://dawn.wine/dawn-winery/dwproton/commit/b816be489049a10453b470c6a12dcf552ea41773.patch>
+- dw-proton Wine fork: <https://dawn.wine/dawn-winery/wine-dwproton>
+- dw-proton GitHub mirror: <https://github.com/dawn-winery/dwproton-mirror>
+- Wine-fork proxy mirror: <https://github.com/NelloKudo/wine-dwproton>
+- GE-Proton issue #433: <https://github.com/GloriousEggroll/proton-ge-custom/issues/433>
+- Etaash-mathamsetty/wine-ntoskrnl: <https://github.com/Etaash-mathamsetty/wine-ntoskrnl>
+- Valve Proton issue #9331: <https://github.com/ValveSoftware/Proton/issues/9331>
+- Wine MR 2044: <https://gitlab.winehq.org/wine/wine/-/merge_requests/2044>
+- Wine bug 49224: <https://bugs.winehq.org/show_bug.cgi?id=49224>
+- dw-proton issue #30: <https://dawn.wine/dawn-winery/dwproton/issues/30>
+- xia0ji233 ACE RE: <https://xia0ji233.github.io/2026/03/05/Game7/index.html>
+- LaggyTMD/nte-driver-analysis: <https://github.com/LaggyTMD/nte-driver-analysis>
