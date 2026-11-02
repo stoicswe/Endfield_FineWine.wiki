@@ -1,123 +1,279 @@
-# 14 — Performance on 16 GB Macs (Measured & Optimized)
+# Performance on 16 GB Macs — User Guide
 
-> **Measured on:** MacBook Pro 14", Apple **M4** (10-core CPU), **16 GB** unified memory, macOS 27.0, CrossOver 26.2.0 with this repo's modules, Endfield 1.5.3 in DirectX 11 mode, display at "More Space" (1800×1169). Two sessions, 2026-09-23: one on CrossOver's bundled **D3DMetal 3.0**, one on **GPTK 4.0b2**. The repo's original test machine was an M4 Pro with 24 GB. Tools: `top`, `vm_stat`, `sysctl vm.swapusage`, `memory_pressure`, `ps -M`, and the AGX GPU statistics in `ioreg`.
+> **📄 Page:** `performance_on_16gb_macs`  
+> **📁 Section:** User Guide  
+> **🎮 Project:** Endfield_FineWine — Arknights: Endfield on Apple Silicon  
+> **🔗 Related:** [installation.md](installation.md), [graphics-performance.md](graphics-performance.md), [troubleshooting.md](troubleshooting.md), [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md)
 
-## TL;DR
+## 📖 Overview
 
-- **Endfield runs on a 16 GB Mac, and at mostly Low settings it is very playable — but memory is the limit, not the GPU.** Unified memory means the game's 5–6 GB of GPU allocations come out of the same 16 GB as everything else; a PC with 16 GB of RAM *plus* an 8 GB graphics card has effectively half again as much.
-- **Quit other apps before playing** — browsers, chat, Creative Cloud, AI assistants. With them open the machine was deep in swap before the game got going.
-- The **frame-rate limit is the Unity main thread under Rosetta** (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory.
+This guide provides practical, user-focused guidance for running **Arknights: Endfield** on Apple Silicon Macs with **16 GB of unified memory**. While the game is playable on 16 GB machines, memory is the primary bottleneck—not the GPU. This guide helps you optimize settings, recognize memory-pressure freezes, and get the best possible performance from your hardware.
+
+> **⚠️ Key Takeaway:** On 16 GB Macs, **memory management** matters more than graphical fidelity. Quit background apps, use appropriate settings, and monitor swap usage for the smoothest experience.
 
 ---
 
-## What was measured
+## 🖥️ Hardware Reality Check
 
-| | Session 1: D3DMetal 3.0, other apps open | Session 2: GPTK 4.0b2, browsers/chat closed |
-|---|---|---|
-| Endfield.exe memory (`top` MEM) | 8.9 GB | 7.7 GB → 11 GB as areas loaded and settings were raised |
-| GPU memory in use (AGX "In use system memory") | 5.4 GB | 5.3 → 6.2 GB |
-| GPU busy (AGX "Device Utilization %") | 56% | 54–66% |
-| Swap used | 6.8 GB of 8 GB (1.1 M swap-outs); compressor holding 8.9 GB in 4.8 GB | 2.4 GB at launch → 4.9 GB |
-| Free memory (`memory_pressure`) | ~23% reported, ~80 MB of truly free pages | 70% at launch → 20–30% in play |
-| Busiest game threads (`ps -M`) | one at ~100% | ~100%, 27–36%, 20–26% |
-| `kernel_task` (includes the memory compressor) | 47% CPU | not measured |
-| Outcome | stutter; **froze** after teleporting into a large area (below) | "seriously very playable", no freeze |
+| Metric | What It Means for You |
+|--------|----------------------|
+| **Unified memory** | The game's 5–6 GB GPU allocations share the same 16 GB pool as macOS, your browser, Discord, etc. A PC with 16 GB RAM + 8 GB VRAM has ~50% more effective memory. |
+| **Rosetta 2 overhead** | x86_64 Wine under Rosetta 2 consumes additional memory for translation tables. |
+| **GPU utilization** | Expect 55–65% GPU busy on M4, even at "Low" settings. The CPU single-threaded render thread is the real bottleneck. |
+| **Thermal behaviour** | Chip temperatures of ~90 °C are normal under sustained play on actively cooled machines (MacBook Pro, Mac Studio, Mac mini). MacBook Air is **not recommended**—no active cooling means severe thermal throttling. |
 
-Other large memory users in session 1: Chrome ~2.1 GB, the game's own `PlatformProcess.exe` ~1.4 GB, WindowServer ~1.2 GB, the Gryphline launcher ~1 GB, Discord and Creative Cloud ~0.4 GB each.
+> **💡 Golden Rule:** Quit all unnecessary background applications before launching. Browsers, Discord, Creative Cloud, and AI assistants each consume 0.4–2 GB that the compressor must juggle.
 
-> **Note:** Several things changed between the sessions — the D3DMetal version, how much else was running, and later the in-game settings — so the improvement can't be pinned on GPTK 4 alone. More free memory at launch was certainly a large part of it.
+---
 
-## The memory-pressure freeze
+## ⚙️ Recommended Settings for 16 GB Macs
 
-In session 1, teleporting into a large area froze the picture while **the sound kept playing**. What the machine looked like during the freeze:
+### Starting Configuration (Very Playable)
 
-- One game thread (the Unity main/render thread) at ~99–100% CPU for 5+ minutes, ~20% of it in the kernel, with very high context-switch and Mach-call counts — spinning on something that never arrived.
-- **GPU memory in use collapsed from 5.4 GB to 0.4 GB**, GPU mostly idle, and no GPU hang/restart in the system log.
-- No `Player.log` output after the new area's assets finished loading.
-- Disk paging had calmed down to a few MB/s — the stall persisted after the swapping did.
+| Setting | Recommended Value |
+|---------|-------------------|
+| **Graphics Quality** | **Very Low** → customize from there |
+| **Resolution** | 1800×1169 fullscreen (or "More Space") |
+| **FPS** | 120 ( uncapped) or 60 (capped for steadier pacing) |
+| **V-Sync** | **Off** |
+| **Global Effects** | Low |
+| **Teammate Skill Effects** | Low |
+| **Shadow Quality** | Very Low |
+| **Texture Quality** | **Medium** (main memory lever) |
+| **Volumetric Fog** | Off |
+| **Volumetric Cloud** | Very Low |
+| **Anisotropic Filtering** | ×4 |
+| **Ambient Occlusion** | Very Low |
+| **Scene/Ambient Details** | Low |
+| **Vegetation Density** | Low |
+| **Screen Space Reflections** | Off |
+| **Image Enhancement** | DLAA (or FSR3 Native AA) |
+| **Sharpening** | 0–0.3 |
+| **Contact Shadows** | On |
+| **Frame Cap** | 120 (if stable) or 60 (for consistency) |
 
-It never recovered. Force-quit `Endfield.exe` (progress is saved server-side), free memory, and relaunch. A useful early warning while playing: swap climbing past ~6 GB with free memory near zero.
+### Memory-Specific Tips
 
-## Settings that work on 16 GB
+| Lever | Cost | Recommendation |
+|-------|------|----------------|
+| **Texture Quality** | Memory | **Medium on 16 GB**; drop to Low if large areas hitch or freeze |
+| **Shadows / Scene Details / Vegetation** | CPU draw calls | Lower these if the main thread is pegged at 100% |
+| **Resolution / AA** | GPU | GPU has headroom—use DLSS/FSR for image quality, not resolution increases |
+| **Volumetric Fog/Cloud** | GPU + memory | **Most expensive GPU effects**—set low/off if you experience hitches |
+| **Render Scale** | GPU | 100% = native resolution. Lower to 70–80% if VRAM pressure builds |
 
-A starting point that was very playable in session 2: Graphics Quality *Very Low*, then customised; Resolution 1800×1169 fullscreen; FPS 120, V-Sync off; Global and Teammate Skill Effects *Low*; Shadow Quality *Very Low*; **Texture Quality *Medium***; Volumetric Fog off, Volumetric Cloud *Very Low*; Anisotropic ×4; Ambient Occlusion *Very Low*; Scene / Ambient Details and Vegetation Density *Low*; Screen Space Reflections off; Image Enhancement **NVIDIA DLSS → DLAA**, Sharpening 0; NVIDIA Reflex on; Contact Shadows on.
+> **🎯 Priority order:** Lower Texture Quality first → Lower Shadows/Details → Adjust Resolution/AA last.
 
-What each lever costs on a Mac:
+---
 
-- **Texture Quality** is the main *memory* lever — textures live in unified memory. Low or Medium on 16 GB; drop it first if large areas hitch or freeze.
-- **Shadows, Scene Details, Vegetation Density** add draw calls, i.e. work for the main thread that is already the bottleneck.
-- **Resolution / anti-aliasing** is GPU work, and the GPU has headroom. **DLSS works**: D3DMetal presents the GPU as an NVIDIA adapter and CrossOver serves DLSS with MetalFX (the log shows `redirect_nvngx_to_d3dmetal`). **DLAA** (native-resolution AA) looked sharpest; switch to Quality if you need frames.
-- **Chromatic Aberration** is a deliberate colour-fringe blur — turning it off sharpens the image for free; a little **Sharpening** (0.3–0.5) helps with DLSS.
-- **Frame cap:** 120 is fine if it holds; a 60 cap gives steadier pacing when it doesn't.
-- The in-game **"Device Load: Hardware overloaded"** warning can be ignored: the game is judging the spoofed NVIDIA adapter and a Rosetta-bound main thread.
+## 🚨 Recognizing the Memory-Pressure Freeze
 
-Not measured, but worth trying for sharpness: macOS **Displays → Default** size (1512×982 on a 14"). With High Resolution Mode off, CrossOver renders at the "looks like" resolution; Default maps 2:1 onto the Retina panel, while "More Space" (1800×1169) is stretched 1.68×, which looks soft — and Default is ~30% fewer pixels. Keep **High Resolution Mode off** (white screen, [#2](https://github.com/stoicswe/Endfield_FineWine/issues/2); it would also quadruple the pixel count).
+### What It Looks Like
 
-## Vulkan renderer
+During gameplay, you may encounter a freeze where:
 
-Same Mac, 2026-09-24, CrossOver 26.2, launched with `GFXARGS=-force-vulkan scripts/launch-endfield.sh` ([what it needs](graphics-performance.md#the-vulkan-renderer)). Each column is a few minutes of sampling in the open world, and the settings differed between sessions, so treat it as a rough comparison. The patched MoltenVK from `patches/x64/moltenvk` wasn't measured.
+- **Picture freezes** but **sound continues playing**
+- One game thread (Unity main/render) hits **~99–100% CPU** for 5+ minutes
+- **GPU memory collapses** from ~5.4 GB to ~0.4 GB; GPU becomes mostly idle
+- No `Player.log` output after area teleport
+- Disk paging calms to a few MB/s—but the stall **persists** after swapping stops
 
-| | Vulkan, CrossOver's MoltenVK 1.2.10 | Vulkan, stock MoltenVK 1.4.2 | DX11, GPTK 4.0b2 (session 2) |
-|---|---|---|---|
-| Endfield.exe memory (`top` MEM) | 7.9 → 8.4 GB | 8.7–9.0 GB | 7.7 → 11 GB |
-| GPU memory in use | 1.1–3.1 GB | 2.8–3.6 GB | 5.3 → 6.2 GB |
-| GPU busy | 26–94% | 39–98% | 54–66% |
-| Swap used | 5.6–5.8 GB, flat | 5.6 GB, flat | 2.4 → 4.9 GB |
-| Outcome | smooth until an FPS change turned it black | smooth; FPS, V-Sync and frame-generation changes were fine | "seriously very playable" |
+### Early Warning Signs
 
-It felt smoother than DX11, with better frame pacing. The main thread is still at ~100% under Rosetta, but the GPU is busier and uses about half the memory.
-
-Settings that played best (stock 1.4.2): Graphics Quality *Custom*; Fullscreen 1800×1169; **FPS 60, V-Sync off**; Global and Teammate Skill Effects *Low*; Shadow Quality *Very Low*; **Texture Quality *High***; Volumetric Fog off, Volumetric Cloud *Very Low*; Anisotropic ×1; Ambient Occlusion *Very Low*; Scene / Ambient Details and Vegetation Density *Low*; Chromatic Aberration off; Screen Space Reflections off; Image Enhancement **AMD FSR3 → Native AA**, Sharpening 0; Frame Generation off; Contact Shadows on. There's no DLSS under Vulkan, and FSR Frame Generation made it slower.
-
-## Checking your own machine
+While playing, watch for:
 
 ```bash
-sysctl vm.swapusage                                   # swap used
-memory_pressure | tail -1                             # system-wide free percentage
-top -l 1 -o mem -n 10 -stats command,mem              # biggest memory users
-ioreg -r -d 1 -w 0 -c IOAccelerator | grep -oE \'"(Device Utilization %|In use system memory)"=[0-9]+\'
-ps -M -p "$(pgrep -f \'Endfield[.]exe\' | head -1)"     # per-thread CPU of the game
-```
 
-## Thermal & CPU Behaviour
+# Check swap usage
 
-- **CPU Utilization:** Expect CPU to be **completely maxed out**. Rosetta 2 x86_64 JIT translation overhead combined with the Unity IL2CPP main render thread pegs at least one core at ~100% sustained.
-- **Temperatures:** Expect the chip to reach **~90 °C** under sustained play on actively cooled machines. This is normal for this workload; Apple Silicon chips are designed to operate up to 100–105 °C before hard throttling.
-- **Swap Pressure:** Gameplay performance is almost entirely dictated by **CPU single-core strength and RAM capacity / bandwidth**, not the GPU. Unified memory means GPU VRAM allocations (5–6 GB) and system RAM share the same pool. Even an M4 Pro experiences significant swap pressure under sustained play. **Quit background applications** (browsers, Discord, heavy apps) before launching.
+sysctl vm.swapusage
 
-## ⚠️ MacBook Air — OFF LIMITS
+# Check system-wide free memory percentage
 
-MacBook Airs have **no active cooling fans**. Sustained CPU translation under Rosetta generates intense, continuous heat, causing the device to severely thermal-throttle into heavy stuttering, freezes, and stalls very quickly. **An actively cooled Mac (MacBook Pro, Mac Studio, Mac mini) is required** for this workload.
+memory_pressure | tail -1
 
-## Bottleneck Summary
+# Check GPU status
 
-Gameplay performance is overwhelmingly **CPU and RAM bound**, not GPU:
+ioreg -r -d 1 -w 0 -c IOAccelerator \
+  | grep -oE '"(Device Utilization %|In use system memory)"=[0-9]+'
 
-1. **Rosetta 2 JIT overhead** — every x86_64 instruction block is translated to ARM64 at runtime; tpshell's VMProtect obfuscation dramatically increases the number of unique instruction blocks that must be JIT-compiled.
-2. **Unity IL2CPP single-threaded render dispatch** — the game's main thread is extremely hot.
-3. **Unified memory pressure** — 5–6 GB GPU VRAM competes directly with the OS and game for the same physical RAM pool.
+# Check per-game CPU
 
-## Tips to Improve Performance
+ps -M -p "$(pgrep -f 'Endfield\.exe' | head -1)"
+```javascript
 
-- Close browsers, Discord, and other heavy background apps before launching.
-- Use `-force-d3d11` launch flag (or select "Launch with DirectX 11" in the Gryphline launcher). Vulkan is also supported.
-- Set in-game resolution to **1080p** or use the **70–80% render scale** slider to reduce GPU memory pressure if you experience VRAM-induced stutters.
-- Enable **MSync** in the CrossOver bottle settings (already configured by `create-bottle.sh`).
-- If experiencing the memory-pressure freeze: swap climbing past ~6 GB with free memory near zero, force-quit and relaunch after freeing memory.
-- For DLSS: on stock CrossOver 26.3 DXMT 0.80, use **TAAU** or **AMD FSR3**. DLSS requires the NGX resource-parameter fix (see [technical.md](technical.md#dlss-under-dxmt-stock-and-patched-builds)).
-- GPTK4 is optional for DXMT; it upgrades the separate D3DMetal backend and is not loaded by DXMT.
+**🛑 If swap climbs past ~6 GB with free memory near zero:** Force-quit `Endfield.exe` (progress saves server-side), free memory, and relaunch.
 
-## Performance by Mac Tier
+### How to Recover
 
-| Mac Tier | Configuration | Expected FPS |
-|---|---|---|
-| M4 Pro / M3 Pro / M4 Max (24 GB+) | **Max Settings**, DXMT + `-force-d3d11` + TAAU | **~120 FPS** (occasional minor stutters) |
-| M4 Pro / M3 Pro (D3DMetal fallback) | Medium, 100% render scale, D3DMetal | ~60 FPS |
-| **M3 (base, 8-core)** — 14" MBP, 24 GB | Custom; D3DMetal or DXMT — **cap 60 FPS**, 1080p-class | ~45–60 FPS (GPU-bound above ~1440p) |
-| Base M1 / M2 / M3 / M4 (16 GB) | Medium / Low, DXMT + `-force-d3d11` + TAAU | ~45–60 FPS |
-| MacBook Air (any chip) | ❌ **Not recommended** — see below | — |
+1. Force-quit `Endfield.exe` (Command+Option+Esc, or `kill` from Terminal)
+2. Wait a few seconds for memory compressor to release pages
+3. Relaunch the game from the Gryphline launcher
+4. **Do not** immediately teleport to the same large area—let the game settle first
 
-## GPTK4 Performance Notes
+---
 
-- On the reference M4 Pro the game runs well at default D3DMetal 3.0 with DX11; see [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md) for what changes on 16 GB Macs (memory is the limit, not the GPU), which settings to lower first, and how to recognise the memory-pressure freeze.
-- Endfield's engine is **Unity IL2CPP** with a heavily customised renderer — see [0
+## 🛠️ Step-by-Step Performance Optimization
+
+### Step 1: Baseline Assessment
+
+Before making changes, capture your machine's baseline:
+
+```bash
+
+# Swap usage (GB)
+
+sysctl vm.swapusage
+
+# System free memory %
+
+memory_pressure | tail -1
+
+# Biggest memory users
+
+top -l 1 -o mem -n 10 -stats command,mem
+
+# GPU status
+
+ioreg -r -d 1 -w 0 -c IOAccelerator \
+  | grep -oE '"(Device Utilization %|In use system memory)"=[0-9]+'
+
+# Game per-thread CPU
+
+ps -M -p "$(pgrep -f 'Endfield\.exe' | head -1)"
+```bash
+
+### Step 2: Quit Background Apps
+
+Close everything you're not using:
+
+- Chrome/Firefox tabs (especially with many open)
+- Discord
+- Creative Cloud
+- AI/ML tools (LM Studio, Ollama, etc.)
+- Apple Music, Podcasts
+- System Monitor widgets
+
+> **📉 Impact:** Each gigabyte quit frees up ~1 GB for the game's memory pool.
+
+### Step 3: Launch with Optimal Settings
+
+Use the Gryphline launcher with these settings:
+
+1. Open the launcher from the patched CrossOver bottle
+2. Click the **dropdown next to Start**
+3. Select **"Launch with DirectX 11"** (passes `-force-d3d11`)
+4. If the launcher doesn't stay open, use the direct `wine` path:
+
+```bash
+CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
+"$CXR/bin/wine" --bottle "Arknights Endfield" --wait-children \
+  --cx-app "C:/Program Files/GRYPHLINK/Launcher.exe"
+```bash
+
+### Step 4: In-Game Settings Tuning
+
+After the game launches:
+
+1. Open the in-game settings menu
+2. Apply the **Very Low** quality preset
+3. Adjust **Texture Quality** to **Medium** (or Low if hitching occurs)
+4. Set **Resolution** to 1800×1169 or use the "More Space" fullscreen option
+5. Enable **DLAA** under Image Enhancement (sharpest AA at native res)
+6. Set **Sharpening** to 0.3–0.5 if using DLSS/FSR
+7. Disable **Volumetric Fog** and set **Volumetric Cloud** to Very Low
+8. Set **Shadow Quality** to Very Low
+9. Set **Scene/Ambient Details** and **Vegetation Density** to Low
+10. Disable **Screen Space Reflections**
+
+### Step 5: Monitor During Play
+
+Keep these commands handy during gameplay:
+
+```bash
+
+# If you feel stuttering, check:
+
+sysctl vm.swapusage
+
+# If game feels sluggish:
+
+memory_pressure | tail -1
+
+# If you see the freeze warning:
+
+ioreg -r -d 1 -w 0 -c IOAccelerator \
+  | grep -oE '"(Device Utilization %|In use system memory)"=[0-9]+'
+
+# Per-game CPU (look for ~100% on one core)
+
+ps -M -p "$(pgrep -f 'Endfield\.exe' | head -1)"
+```bash
+
+### Step 6: Freeze Recovery (if it happens)
+
+If the picture freezes while sound keeps playing:
+
+1. **Force-quit** `Endfield.exe` immediately
+2. Wait 5–10 seconds
+3. **Relaunch** from the Gryphline launcher
+4. **Do not** immediately re-teleport to the same area
+5. If freezes persist, lower Texture Quality and reduce other memory-heavy settings
+
+---
+
+## 🔍 Diagnosing Your Specific Machine
+
+Run these diagnostics to understand your machine's behavior:
+
+```bash
+
+# 1. Swap usage
+
+sysctl vm.swapusage
+
+# 2. System-wide free memory percentage
+
+memory_pressure | tail -1
+
+# 3. Biggest memory consumers
+
+top -l 1 -o mem -n 10 -stats command,mem
+
+# 4. GPU utilization and VRAM in use
+
+ioreg -r -d 1 -w 0 -c IOAccelerator \
+  | grep -oE '"(Device Utilization %|In use system memory)"=[0-9]+'
+
+# 5. Per-game CPU threads
+
+ps -M -p "$(pgrep -f 'Endfield\.exe' | head -1)"
+
+# 6. Real-time Metal performance (if available)
+
+# Enable Metal Performance HUD via:
+
+# - Tools → Metal HUD… in the patcher app, OR
+
+# - METAL_HUD=1 when running scripts/create-bottle.sh
+
+```html
+
+### Interpreting Results
+
+| Observation | Likely Cause | Action |
+|-------------|--------------|--------|
+| **Swap > 6 GB, free memory < 10%** | Memory pressure | Quit background apps immediately |
+| **GPU ~60% busy, CPU one core ~100%** | CPU-bound (Rosetta + Unity main thread) | Cap FPS at 60, lower shadows/details |
+| **GPU memory drops to <1 GB during teleport** | Memory-pressure freeze | Force-quit, relaunch, avoid that area initially |
+| **GPU ~95% busy at "Max" settings** | GPU-bound, but OK on 16 GB | Keep settings, cap FPS if needed |
+| **Free memory ~200 MB, swap ~2 GB** | Marginal—monitor closely | Be ready to quit if stuttering starts |
+
+---
+
+## 📦 Related Documentation & Resources
+
+| Document | What It Covers |
+|----------|----------------|
+| **[installation.md](installation.md)** | Full build/deploy instructions, requirements, bottle creation |
+| **[graphics-performance.md](graphics-performance.md)** | Backend selection (D3DMetal/DXMT/DXVK), GPTK4 upgrade, DLSS/FSR details

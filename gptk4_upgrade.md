@@ -1,241 +1,263 @@
-# GPTK4 Upgrade
+# GPTK4 Upgrade Guide
 
-> **Status:** ✅ Working (2026‑09‑23)  
-> **Scope:** Optional upgrade to Apple’s **Game Porting Toolkit 4 (GPTK4)** that replaces the bundled D3DMetal 3.0 with D3DMetal 4, enabling Metal 4, MetalFX, and native DLSS via MetalFX.  
-> **Not required** for the game to launch – the game works fine with the stock D3DMetal 3.0 and DXMT.  
+> **Optional Advanced Upgrade** — Game Porting Toolkit 4 (GPTK4) upgrades CrossOver's bundled D3DMetal from **3.0 → 4.0**, enabling DirectX 12 → **Metal 4** translation, MetalFX frame generation, and HDR support. This is **not required** for Endfield to run — the game works well on the stock D3DMetal 3.0 that CrossOver 26.3 already bundles. Treat GPTK4 as an **optional, advanced** upgrade for users on **macOS 27 (beta)** who want the newest graphics pipeline.
 
 ---
 
-## Table of Contents
+## Quick Summary
 
-1. [What is GPTK4?](#what-is-gptk4)  
-2. [When to use it](#when-to-use-it)  
-3. [Prerequisites](#prerequisites)  
-4. [Installation steps](#installation-steps)  
-  - 4.1. Download & mount the GPTK4 DMG  
-  - 4.2. Install the D3DMetal payload into the patched CrossOver app  
-  - 4.3. Re‑sign the app (ad‑hoc)  
-  - 4.4. Verify the signature  
-5. [Configure the bottle for GPTK4](#configure-the-bottle)  
-6. [Performance expectations](#performance-expectations)  
-7. [Known issues & troubleshooting](#known-issues--troubleshooting)  
-8. [Related documentation](#related-documentation)  
+| Aspect | Details |
+|--------|---------|
+| **What it upgrades** | CrossOver's `D3DMetal.framework` and `libd3dshared.dylib` (the DirectX→Metal translation layer) |
+| **From → To** | D3DMetal **3.0** (GPTK 3.0) → **4.0** (GPTK 4) |
+| **Key features** | DirectX 12 → Metal 4, MetalFX frame generation, HDR, improved shader compilation |
+| **Required macOS** | **macOS 27 (beta)** + Metal 4 |
+| **CrossOver version** | 26.3 (bundles D3DMetal 3.0) |
+| **Architecture** | Apple Silicon only; Rosetta 2 required |
+| **Redistribution** | **Never bundled** — you must download from Apple Developer yourself |
+| **Impact on DXMT** | **None** — DXMT has its own D3D11→Metal implementation and does not load D3DMetal |
 
----
-
-## What is GPTK4?
-
-Apple’s **Game Porting Toolkit** (GPTK) is a set of low‑level frameworks that translate DirectX 11/12 calls to Apple’s **Metal** graphics API.  
-
-| Version | What it provides | When it was released |
-|---------|------------------|----------------------|
-| **GPTK 3** (bundled with CrossOver 26) | D3DMetal 3.0 → Metal 3, basic MetalFX support | February 2026 |
-| **GPTK 4** (optional) | D3DMetal 4 → Metal 4, **MetalFX**, **DLSS via MetalFX**, improved shader compilation, better resource management | June 2026 |
-
-GPTK4 is **not bundled** with CrossOver. It must be installed manually from Apple’s **Game Porting Toolkit 4** download page.
+> [!IMPORTANT]
+> **GPTK4 is not a DXMT dependency.** If you use `CX_GRAPHICS_BACKEND=dxmt` (the recommended backend for Endfield), GPTK4 will not affect rendering at all. GPTK4 only upgrades the separate **D3DMetal** backend path.
 
 ---
 
-## When to use it
+## When Should You Install GPTK4?
 
-| Situation | Recommendation |
-|-----------|----------------|
-| You want **native DLSS** (MetalFX) or **MetalFX frame‑generation** | ✅ Use GPTK4 |
-| You need the **best possible frame‑time** on an M4‑Pro / M3‑Pro (120 FPS, ~50 % RAM reduction) | ✅ Use GPTK4 |
-| You are on **macOS 26** (Sequoia/Tahoe) and cannot upgrade to macOS 27 | ❌ Stay on stock D3DMetal 3.0 (GPTK3) |
-| You are using the **DXMT** backend (`CX_GRAPHICS_BACKEND=dxmt`) | ✅ GPTK4 is optional – DXMT already uses its own Metal path; GPTK4 only affects the **D3DMetal** backend. |
-| You are on **macOS 27** (beta) and want the newest MetalFX features | ✅ GPTK4 is the only way to get MetalFX 4. |
+### ✅ Install GPTK4 if:
 
-> **Bottom line:** GPTK4 is an **optional performance‑enhancement**. If you are happy with the stock D3DMetal 3.0 and DXMT, you can skip this upgrade entirely.
+- You are running **macOS 27 (beta)** on Apple Silicon
+- You want to test the latest Metal 4 / DirectX 12 translation improvements
+- You use the **D3DMetal backend** (`CX_GRAPHICS_BACKEND=d3dmetal`) and want MetalFX frame generation
+- You're an advanced user comfortable with manual DMG mounting and bundle modification
 
----
+### ❌ Skip GPTK4 if:
 
-## Prerequisites
-
-| Requirement | Details |
-|-------------|---------|
-| **macOS** | 27 (Sequoia) or newer. GPTK4 is macOS 27‑era software. |
-| **CrossOver** | 26.3 or newer (the patched app you already have). |
-| **Patched CrossOver app** | `CrossOver_Endfield_Patch.app` (the app created by `scripts/swap-into-crossover.sh`). |
-| **Apple ID** | Needed to download the GPTK4 DMG from the Apple Developer site. |
-| **Disk space** | ~150 MB for the DMG + ~200 MB for the app payload. |
-| **Code‑signing** | You must re‑sign the patched app with an ad‑hoc signature after copying the GPTK payload (see §4.3). |
-| **Backup** | Keep a copy of the original `CrossOver_Endfield_Patch.app` before you start. |
+- You are on **macOS 26 (Sequoia)** or earlier — stay on the bundled **D3DMetal 3.0**
+- You use **DXMT** (`CX_GRAPHICS_BACKEND=dxmt`) — GPTK4 doesn't affect this path
+- You want a stable, tested configuration — the stock D3DMetal 3.0 is well-validated
+- You don't need DirectX 12 translation (Endfield runs on DirectX 11 via `-force-d3d11`)
 
 ---
 
-## Installation steps
+## Installation Methods
 
-### 4.1. Download & mount the GPTK4 DMG
+### Method 1: FineWine Patcher.app (Recommended — Easiest)
 
-1. Open <https://developer.apple.com/games/game-porting-toolkit/> and sign in with an Apple ID.  
-2. Locate **“Game Porting Toolkit 4.x”** in the **Downloads** list and click **Download**.  
-3. The file is named something like `Game_Porting_Toolkit_4.x.dmg`.  
-4. Double‑click the DMG to mount it; you will see a volume named **Game Porting Toolkit 4** containing:  
+The [FineWine Patcher.app](../patcher-app/README.md) can install GPTK4 automatically during the **Automated Setup…** workflow or as a standalone step.
 
-```html
-   Game_Porting_Toolkit_4.x.pkg
-   Game_Porting_Toolkit_4.x.dmg
-   Game_Porting_Toolkit_4.x.app
-   Game_Porting_Toolkit_4.x.pkg
-```text
+1. **Download the GPTK4 DMG** from Apple Developer:
+  - Visit [developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit/)
+  - Sign in with an Apple ID (free Apple Developer account works)
+  - Search for **"Game Porting Toolkit"** in Downloads
+  - Download **"Evaluation environment for Windows games 4.x"** (listed next to "Game Porting Toolkit 4.x")
+  - **Mount the `.dmg`** (appears under `/Volumes/…`)
 
-### 4.2. Install the D3DMetal payload into the patched CrossOver app
+2. **Run the Patcher**:
+  - Open `FineWine Patcher.app`
+  - Select your CrossOver 26.3 install on the main page
+  - Click **Automated Setup…** (for fresh installs) or use the **GPTK4 / D3DMetal** optional step
+  - The patcher detects the mounted DMG automatically (or you can point it at the `redist/lib/external` folder)
+  - It replaces **only** `lib64/apple_gptk/external/` in the patched copy, preserves Apple's signatures, and re-seals the bundle
 
-The payload lives in `Game_Porting_Toolkit_4.x.app/Contents/SharedSupport/.../apple_gptk/`.  
-You need two items:
+3. **Verify**:
+  - The patched app is created at `/Applications/CrossOver_Endfield_Patch.app`
+  - Launch it and verify the bottle uses `d3dmetal` backend
 
-| File | Purpose |
-|------|---------|
-| `D3DMetal.framework` | The Metal 4 framework that GPTK4 uses. |
-| `libd3dshared.dylib` | The shared library that lets the game talk to MetalFX. |
+> The Patcher **never bundles or redistributes** GPTK4 — it only reads from the DMG you supply.
 
-#### Manual copy (recommended for full control)
+---
+
+### Method 2: Automated Script (`swap-into-crossover.sh`)
+
+If you prefer the command line or are building manually:
 
 ```bash
 
-# 1️⃣ Mount the DMG (if not already)
+# 1. Mount the GPTK4 DMG first, then find its volume name:
 
-hdiutil attach /path/to/Game_Porting_Toolkit_4.x.dmg
+ls /Volumes/
 
-# 2️⃣ Locate the payload folder (the exact path may vary by version)
+# Example output: "Evaluation environment for Windows games 4.0 beta 2"
 
-PAYLOAD="/Volumes/Game_Porting_Toolkit_4.x.app/Contents/SharedSupport/.../apple_gptk"
+# 2. Run the swap script pointing at the DMG's redist folder:
 
-# 2️⃣ Copy the two required items to your patched CrossOver app
+GPTK_DIR="/Volumes/Evaluation environment for Windows games 4.0 beta 2/redist/lib/external" \
+  ./scripts/swap-into-crossover.sh
+```bash
 
+**Tip**: Copy the DMG's `redist/lib/external` folder to `~/Downloads/GPTK_4/redist/lib/external` — the script uses this as its default `GPTK_DIR`, so future rebuilds work without the DMG mounted.
+
+```bash
+
+# After copying, you can just run:
+
+./scripts/swap-into-crossover.sh
+
+# (It will pick up ~/Downloads/GPTK_4/redist/lib/external automatically)
+
+```bash
+
+To **skip GPTK4** and revert to stock D3DMetal 3.0:
+```bash
+SKIP_GPTK=1 ./scripts/swap-into-crossover.sh
+```bash
+
+---
+
+### Method 3: Manual Installation (Advanced / Audit)
+
+If you want to understand every step or audit the changes:
+
+```bash
+
+# 1. Define paths
+
+GPTK_VOL="/Volumes/<mounted GPTK volume — check with: ls /Volumes/>"
 APP="/Applications/CrossOver_Endfield_Patch.app"
 
-# D3DMetal.framework
+# 2. Navigate to the D3DMetal payload location in the patched app
 
-cp -R "$PAYLOAD/D3DMetal.framework" "$APP/Contents/SharedSupport/.../apple_gptk/"
+cd "$APP/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external"
 
-# libd3dshared.dylib (usually in the same folder)
+# 3. Back up the stock D3DMetal 3.0 files
 
-cp "$PAYLOAD/libd3dshared.dylib" "$APP/Contents/SharedSupport/.../apple_gptk/"
+mv D3DMetal.framework D3DMetal.framework-old
+mv libd3dshared.dylib  libd3dshared.dylib-old
 
-# 3️⃣ Unmount the DMG when done
+# 4. Copy GPTK4's D3DMetal 4.0 files (preserves Apple's signatures)
 
-hdiutil detach /Volumes/Game_Porting_Toolkit_4.x
-```bash
+ditto --noextattr --noqtn "$GPTK_VOL/redist/lib/external/" .
 
-> **Tip:** If you are not comfortable with the exact path, open the patched app in Finder, right‑click → **Show Package Contents**, then navigate to `Contents/SharedSupport/.../apple_gptk/`. The folder name may contain a version suffix (e.g., `apple_gptk_4.0`).
+# 5. Return and re-seal the bundle (editing the app broke its seal)
 
-#### Using the Patcher.app (automated)
+cd - >/dev/null
+xattr -rd com.apple.FinderInfo "$APP"
+codesign --force --sign - --preserve-metadata=entitlements "$APP"
 
-The **FineWine Patcher.app** can do the same thing for you:
+# 6. Verify the signature
 
-1. Open **Patcher.app** → **Automated Setup…**.  
-2. When prompted for “GPTK4 / D3DMetal”, point the app at the mounted DMG (the app will detect the mounted volume automatically).  
-3. The app will copy the required files, re‑sign the bundle, and verify the signature.  
+codesign --verify --deep --strict "$APP" && echo "patched app verifies"
+```python
 
-> **Note:** The Patcher app is the easiest way to avoid manual path hunting, but it still requires you to have the DMG mounted.
-
-### 4.3. Re‑sign the app (ad‑hoc)
-
-After copying the payload, the bundle’s signature is broken. macOS will refuse to launch the app unless you give it a fresh ad‑hoc signature.
-
-```bash
-
-# Replace <APP_PATH> with the full path to the patched app
-
-APP_PATH="/Applications/CrossOver_Endfield_Patch.app"
-
-# Remove any existing quarantine attribute (required for ad‑hoc signing)
-
-xattr -drs com.apple.quarantine "$APP_PATH"
-
-# Apply an ad‑hoc signature (no certificate needed)
-
-codesign --force --deep --sign - --preserve-metadata=entitlements "$APP_PATH"
-
-# Verify
-
-codesign --verify --deep --strict "$APP_PATH"
-```bash
-
-If you see `codesign: error: unable to execute command` make sure you are running the command from a terminal with **admin** rights (or use `sudo`).
-
-### 4.4. Verify the signature
-
-```bash
-codesign -dv --entitlements :- "$APP_PATH"
-spctl -a -vv "$APP_PATH"
-```bash
-
-You should see:
-
-```bash
-Authority=Developer ID Application: CodeWeavers Ltd.
-Authority=Apple Development: Developer ID Application: CodeWeavers Ltd.
-```bash
-
-If the verification fails, repeat step 4.3 (the `codesign` command may need `sudo`).
+> **Important**: The folder is `apple_gptk` (with a trailing **k**). Only the `redist/lib/external/` libraries are needed — **ignore** the DMG's Homebrew/Wine path (for standalone GPTK) and **don't copy** `redist/lib/wine/` DLLs. CrossOver has its own D3DMetal glue in `apple_gptk/wine/` with native `.so` halves; Apple's standalone-Wine DLLs are not interchangeable.
 
 ---
 
-## Configure the bottle for GPTK4
+### Method 4: CXPatcher / Procyon (Alternative GUI Tools)
 
-GPTK4 only changes the **D3DMetal** backend. The rest of the bottle (DXMT, DXVK, etc.) stays the same.
+- **[CXPatcher](https://github.com/italomandara/CXPatcher)**: Drag CrossOver in, keep "Integrate D3DMetal (GPTK)" on, point at your GPTK DMG
+- **[Procyon](https://github.com/italomandara/Procyon)**: Successor to CXPatcher with GPTK4 support in pre-release
 
-1. Open **CrossOver** → **Arknights Endfield** bottle → **Advanced Settings → Graphics**.  
-2. Set **Graphics** → **D3DMetal** (or keep **DXMT** if you prefer the DXMT backend).  
-3. Enable **MSync** (already on by default).  
-4. If you want DLSS, enable **DLSS (MetalFX)** in the same pane – GPTK4 will expose the MetalFX toggle automatically.  
-
-> **Tip:** The `cxbottle.conf` keys are automatically updated when you change the GUI setting, so you don’t need to edit the file manually.
+> **Note**: These tools patch **graphics only**. You still need this project's Wine-module swap for the anti-cheat fixes. Apply **both** to the same CrossOver copy (e.g., run `swap-into-crossover.sh` on the CXPatcher/Procyon output).
 
 ---
 
-## Performance expectations
+## Verification
 
-| Metric | Stock D3DMetal 3.0 | GPTK4 (D3DMetal 4) |
-|--------|-------------------|-------------------|
-| **Max FPS (Max settings, DXMT + `-force-d3d11`)** | ~120 FPS (M4 Pro, 24 GB) | ~120 FPS (same hardware) |
-| **Average RAM usage** | ~11 GB | ~6–7 GB (≈ 50 % reduction) |
-| **Shader compile time** | Slightly longer on first launch | Faster compile thanks to Metal 4 optimisations |
-| **DLSS** | Requires DXMT + NGX fix (not present in stock DXMT) | Works out‑of‑the‑box via MetalFX (no extra patch) |
-| **Stability** | Very stable; occasional shader‑warm‑up stutter | Same stability, but the extra MetalFX path can expose rare Metal 4 bugs (rare). |
+After installation, verify GPTK4 is active:
 
-> **Real‑world note:** On an M4 Pro (12‑core) with 24 GB RAM, GPTK4 + MetalFX 4 consistently delivers **120 FPS** on Max settings with **~6 GB RAM** usage, compared to ~11 GB with the stock backend.
+1. **Check the bundle contents**:
+   ```bash
+   ls -la "/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external/"
 
----
+# Should show D3DMetal.framework and libd3dshared.dylib from GPTK4 (newer timestamps)
 
-## Known issues & troubleshooting
+```bash
 
-| Symptom | Likely cause | Fix |
-|---------|--------------|-----|
-| **App refuses to launch (signature error)** | The ad‑hoc signature expired or was stripped. | Re‑run the `codesign` command (step 4.3). Ensure the quarantine attribute is removed (`xattr -drs com.apple.quarantine`). |
-| **Black screen after launch** | The game is still using the **DXMT** backend while GPTK4 only affects D3DMetal. | Set **Graphics → D3DMetal** in the bottle, or add `-force-d3d11` to the launch arguments. |
-| **“Missing D3DMetal 4” error** | You installed an older GPTK4 version (e.g., 3.x) that only provides D3DMetal 3.0. | Download the **latest** GPTK4 DMG (June 2026) from Apple’s site. |
-| **Performance drop (FPS < 60)** | The bottle is still set to **DXMT** while GPTK4 only improves D3DMetal. | Switch the bottle’s **Graphics** setting to **D3DMetal** (or keep DXMT and accept the memory‑saving trade‑off). |
-| **App is “damaged” after signing** | The app still carries a `com.apple.provenance` xattr from a previous launch. | Delete the app bundle, re‑download the patched app, or run `xattr -drs com.apple.quarantine "$APP_PATH"` before signing. |
-| **Performance regresses after upgrade** | The game is still using the **DXMT** backend (which uses less RAM but also less GPU utilisation). | Verify the bottle’s **Graphics** setting; switch to **D3DMetal** if you want the full MetalFX benefit. |
+2. **Launch the game with D3DMetal backend** and check logs:
+  - Set bottle backend to `d3dmetal` (`CX_GRAPHICS_BACKEND=d3dmetal`)
+  - Enable `D3DM_ENABLE_METALFX=1` for MetalFX upscaling
+  - Run with debug logging: `DEBUG=light ./scripts/launch-endfield.sh`
+  - Look for: `using d3dmetal as the graphics backend` and MetalFX initialization messages
 
-### Quick checklist before you launch
-
-1. **macOS 27** (or newer) – GPTK4 won’t run on older releases.  
-2. **Patched CrossOver app** (`CrossOver_Endfield_Patch.app`) – not the stock app.  
-3. **GPTK4 payload** copied into the app’s `apple_gptk` folder.  
-4. **Ad‑hoc signature** applied (`codesign --force --deep --sign -`).  
-5. **Bottle graphics** set to **D3DMetal** (or keep DXMT if you prefer).  
-6. **Launch** via the **Gryphline launcher** → **Launch with DirectX 11** (or via `scripts/launch-endfield.sh` with `-force-d3d11`).  
-
-If any of the above is missing, the game will either crash on launch or fall back to a black screen.
+3. **In-game**: The graphics settings should show **DLSS (MetalFX)** as an upscaling option when using D3DMetal backend.
 
 ---
 
-## Related documentation
+## Caveats & Known Issues
 
-- **[installation.md](installation.md)** – full step‑by‑step guide for building the patched Wine, creating the bottle, and installing the game.  
-- **[graphics-performance.md](graphics-performance.md)** – deep dive into the different graphics back‑ends (D3DMetal, DXMT, DXVK, Vulkan) and how GPTK4 interacts with them.  
-- **[troubleshooting.md](troubleshooting.md)** – common failure modes (signature errors, white screens, black windows) and how to resolve them.  
-- **[14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md)** – measured numbers for 16 GB Macs, including the memory‑pressure freeze that GPTK4 helps avoid.  
+| Issue | Details |
+|-------|---------|
+| **macOS 27 required** | GPTK4 is built for macOS 27 (beta) + Metal 4. On macOS 26, **stay on bundled D3DMetal 3.0**. |
+| **CrossOver 26.3 + GPTK4 4.0b2** | Verified working on M4 / macOS 27.0 (2026-09-23). GPTK 4.0b1 was the original tested config. |
+| **Keep backups** | The `-old` / `external.cxorig` backups let you revert instantly. `SKIP_GPTK=1 ./scripts/swap-into-crossover.sh` rebuilds with stock 3.0. |
+| **App Management protection** | If macOS refuses to modify the app ("Operation not permitted"), use the **scripted path** (Method 2), which builds a fresh copy in a staging directory. |
+| **Not for DXMT** | If you use `CX_GRAPHICS_BACKEND=dxmt` (recommended for Endfield), GPTK4 has **no effect** — DXMT uses its own D3D11→Metal translator. |
+| **DLSS on D3DMetal** | With GPTK4, DLSS upscaling via MetalFX should work on the D3DMetal backend. Enable `D3DM_ENABLE_METALFX=1` in the bottle. |
 
 ---
 
-## Summary
+## Reverting to Stock D3DMetal 3.0
 
-- **GPTK4 is optional** but gives you native DLSS, MetalFX, and a ~50 % RAM reduction.  
-- It **requires macOS 27**, a **patched CrossOver app**, and manual installation of the D3DMetal 4 payload.  
-- After copying the payload and re‑signing the app, set the bottle’s graphics backend to **D3D
+If you encounter issues or want to go back:
+
+### Via Script (Easiest)
+
+```bash
+SKIP_GPTK=1 ./scripts/swap-into-crossover.sh
+
+# Rebuilds the patched app with CrossOver's original D3DMetal 3.0
+
+```bash
+
+### Manual Revert
+
+```bash
+APP="/Applications/CrossOver_Endfield_Patch.app"
+cd "$APP/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external"
+rm -rf D3DMetal.framework libd3dshared.dylib
+mv D3DMetal.framework-old D3DMetal.framework
+mv libd3dshared.dylib-old libd3dshared.dylib
+cd - >/dev/null
+codesign --force --sign - --preserve-metadata=entitlements "$APP"
+codesign --verify --deep --strict "$APP" && echo "reverted to stock D3DMetal 3.0"
+```bash
+
+---
+
+## Performance Expectations
+
+| Configuration | Expected Behavior |
+|---------------|-------------------|
+| **D3DMetal 3.0 (stock) + DX11** | Baseline — works well on M4 Pro (120 FPS max settings) |
+| **D3DMetal 4.0 (GPTK4) + DX11** | Similar FPS; potential improvements in frame pacing, shader compilation, memory management |
+| **D3DMetal 4.0 (GPTK4) + DX12** | **Not recommended for Endfield** — game's DX12 path fails under CrossOver (`vkd3d` can't compile DXIL shaders → white screen) |
+| **DXMT (any GPTK version)** | **Unaffected** — DXMT doesn't load D3DMetal |
+
+> [!NOTE]
+> The performance gains documented in this project (120 FPS, 50% RAM reduction) were achieved with **DXMT + `-force-d3d11`** on stock D3DMetal 3.0. GPTK4 is not required for those results.
+
+---
+
+## Troubleshooting
+
+| Problem | Solution |
+|---------|----------|
+| **"CrossOver_Endfield_Patch is damaged"** | Re-run `./scripts/swap-into-crossover.sh` — it re-seals the bundle. If you edited manually, re-seal: `codesign --force --sign - --preserve-metadata=entitlements /Applications/CrossOver_Endfield_Patch.app` |
+| **GPTK4 not detected** | Ensure you mounted the correct DMG ("Evaluation environment for Windows games 4.x", not the main GPTK DMG). Check `ls /Volumes/` for the exact volume name. |
+| **Game crashes on launch** | Revert to stock D3DMetal 3.0 (`SKIP_GPTK=1 ./scripts/swap-into-crossover.sh`) and verify the game works. GPTK4 on macOS 26 is unsupported. |
+| **DLSS still not working on D3DMetal** | Ensure `D3DM_ENABLE_METALFX=1` is set in the bottle (`cxbottle.conf` or via `create-bottle.sh`). GPTK4 enables the capability but the toggle must be on. |
+| **MetalFX frame generation causes issues** | Disable frame generation in-game; use DLSS upscaling only. Frame generation support varies by title. |
+
+---
+
+## Related Documentation
+
+| Document | Description |
+|----------|-------------|
+| [Installation Guide](installation.md) | Full setup including bottle creation and game installation |
+| [Graphics & Performance](graphics-performance.md) | Backend comparison, DXMT vs D3DMetal, upscaling options |
+| [Technical Architecture](technical.md) | Deep dive on graphics translation pipeline |
+| [Performance on 16 GB Macs](14-performance-on-16gb-macs.md) | Memory-constrained optimization |
+| [Troubleshooting](troubleshooting.md) | Common issues and fixes |
+| [Patcher App README](../patcher-app/README.md) | GUI patcher usage and licensing |
+
+---
+
+## Summary Checklist
+
+- [ ] Running **macOS 27 (beta)** on Apple Silicon
+- [ ] Have **CrossOver 26.3** licensed and installed
+- [ ] Downloaded **"Evaluation environment for Windows games 4.x"** DMG from Apple Developer
+- [ ] Mounted the DMG (verify with `ls /Volumes/
