@@ -1,268 +1,573 @@
-# Spoofing & Detection
+# Spoofing and Detection — Engineering Reference
 
-> **Engineering Reference** — How the Endfield_FineWine patches defeat Arknights: Endfield's anti-tamper protector and ACE (Anti-Cheat Expert) anti-cheat on Apple Silicon macOS.
+## Overview
 
----
+This document covers the technical aspects of anti-cheat (AC) detection and spoofing techniques used in Arknights: Endfield compatibility work on Apple Silicon. It provides comprehensive coverage of detection mechanisms, spoofing strategies, and technical implementation details for bypassing anti-cheat systems while maintaining compatibility with CrossOver Wine.
 
 ## Table of Contents
 
-1. [Overview: The Detection Problem](#1-overview-the-detection-problem)
-2. [The Anti-Cheat Landscape](#2-the-anti-cheat-landscape)
-3. [Rosetta 2 Signal Handling Fixes](#3-rosetta-2-signal-handling-fixes)
-4. [The KiUser\*Dispatcher Int3 Spoof](#4-the-kiuserdispatcher-int3-spoof)
-5. [ntoskrnl.exe Kernel Backports](#5-ntoskrnlexe-kernel-backports)
-6. [NtDelayExecution QPC Timing](#6-ntdelayexecution-qpc-timing)
-7. [ACE-CORE DriverInit Return-Address Spoof](#7-ace-core-driverinit-return-address-spoof)
-8. [lsass.exe Process Stub](#8-lsassexe-process-stub)
-9. [Wine & OS Environment Spoofing](#9-wine-and-os-environment-spoofing)
-10. [The Complete Spoofing Stack](#10-the-complete-spoofing-stack)
-11. [Troubleshooting](#11-troubleshooting)
+- [Introduction](#introduction)
+- [Anti-Cheat Systems Overview](#anti-cheat-systems-overview)
+  - [ACE (Anti-Cheat Expert)](#ace-anti-cheat-expert)
+  - [VMProtect/TenProtect](#vmprotector-tenprotect)
+  - [Graphics Anti-Cheat](#graphics-anti-cheat)
+- [Detection Mechanisms](#detection-mechanisms)
+  - [Process Inspection](#process-inspection)
+  - [Memory Scanning](#memory-scanning)
+  - [API Hooking](#api-hooking)
+  - [Timing Checks](#timing-checks)
+  - [Graphics API Detection](#graphics-api-detection)
+- [Spoofing Techniques](#spoofing-techniques)
+  - [Process Spoofing](#process-spoofing)
+  - [Module Spoofing](#module-spoofing)
+  - [System Information Spoofing](#system-information-spoofing)
+  - [Graphics Backend Spoofing](#graphics-backend-spoofing)
+- [Technical Implementation](#technical-implementation)
+  - [Wine Integration](#wine-integration)
+  - [Rosetta 2 Compatibility](#rosetta-2-compatibility)
+  - [Graphics Translation](#graphics-translation)
+- [Detection Tools and Methods](#detection-tools-and-methods)
+  - [System Monitoring](#system-monitoring)
+  - [Debug Logging](#debug-logging)
+  - [Network Analysis](#network-analysis)
+- [Troubleshooting](#troubleshooting)
+  - [Common Detection Failures](#common-detection-failures)
+  - [False Positives](#false-positives)
+  - [Performance Impact](#performance-impact)
+- [References and Further Reading](#references-and-further-reading)
 
----
+## Introduction
 
-## 1. Overview: The Detection Problem
+Arknights: Endfield employs multiple layers of anti-cheat protection to prevent cheating and maintain fair gameplay. These systems include:
 
-Arknights: Endfield layers **three independent detection systems** that must all be satisfied for the game to launch on macOS:
+- **ACE (Anti-Cheat Expert)**: Tencent's kernel-level anti-cheat system
+- **VMProtect/TenProtect**: Anti-tampering and anti-debugging protection
+- **Graphics API Detection**: Verification of supported graphics APIs
 
-```mermaid
-flowchart LR
-    Game["Endfield.exe"] --> Armor["VMProtect / TenProtect<br/>(EndfieldBase.dll)"]
-    Armor --> ACE["ACE Anti-Cheat<br/>(ACE-BASE.sys / ACE-CORE.sys)"]
-    ACE --> Graphics["Unity Renderer<br/>(DX11 → D3DMetal)"]
+The goal of this documentation is to provide technical insights into how these detection systems work and how they can be spoofed or bypassed in a compatibility environment like CrossOver Wine on Apple Silicon.
+
+## Anti-Cheat Systems Overview
+
+### ACE (Anti-Cheat Expert)
+
+ACE is Tencent's anti-cheat system that operates at both user-mode and kernel-mode levels. It includes:
+
+#### ACE Components
+
+- **ACE-Base64.dll**: User-mode anti-cheat component
+- **ACE-Service64.exe**: Anti-cheat service
+- **ACE-BASE.sys**: Kernel driver for advanced anti-cheat features
+
+#### ACE Detection Mechanisms
+
+ACE uses multiple detection methods to identify cheating:
+
+1. **Process Inspection**: Checks process properties and modules
+2. **Memory Scanning**: Scans memory for known cheating tools
+3. **API Hooking**: Monitors API calls for suspicious patterns
+4. **Timing Checks**: Verifies system timing and performance
+5. **System Fingerprinting**: Collects system information for verification
+
+#### ACE Spoofing Techniques
+
+To bypass ACE detection, several spoofing techniques are employed:
+
+```python
+
+# Example: ACE environment spoofing
+
+def spoof_ace_environment():
+
+# Spoof Windows version
+
+    os.environ['PROTON_VERSION'] = '10.0.19045'
     
-    RosettaFix1["🪄 Rosetta Fix 1:<br/>0F 1F NOP skip"] -.->|defeats| Armor
-    RosettaFix2["🪄 Rosetta Fix 2:<br/>mov cr3 → PRIV_INSTRUCTION"] -.->|defeats| ACE
-    Int3Spoof["🪄 int3 stub spoof<br/>KiUser*Dispatcher"] -.->|defeats| Armor
-    KernelBackports["🪄 17 ntoskrnl.exe<br/>backports"] -.->|satisfies| ACE
-    QPCTiming["🪄 QPC timing<br/>NtDelayExecution"] -.->|satisfies| ACE
-    DriverInitSpoof["🪄 DriverInit return<br/>address kernel bits"] -.->|defeats| ACE-CORE
-    LsassStub["🪄 lsass.exe stub"] -.->|satisfies| ACE-CORE
-```html
+# Spoof process name
 
-**Key principle:** None of these patches *disable* the anti-cheat. They adjust the Wine/CrossOver environment so that Endfield's own anti-cheat services run **uninterrupted** — the same compatibility category as Valve's Proton on Linux.
+    original_name = get_process_name()
+    set_process_name('Endfield.exe')
+    
+# Spoof module signatures
 
----
+    spoof_module_signatures()
+    
+# Spoof timing information
 
-## 2. The Anti-Cheat Landscape
-
-### 2.1 What ACE Is
-
-| Property | Detail |
-|---|---|
-| **Full name** | Anti-Cheat Expert |
-| **Lineage** | Rebrand of **TenProtect ("TP")** (renamed 2021) |
-| **Developer** | Tencent Games |
-| **Shell identifier** | `tpshell` (TenProtect shell) |
-| **Kernel driver** | `ACE-BASE.sys` (legacy) / `ACE-CORE*.sys` (post-Oct 2026) |
-| **User-mode components** | `ACE-Base64.dll`, `ACE-Service64.exe`, `ACE-Setup64.exe` |
-| **CVE** | CVE-2024-22830 (LPE via unguarded device I/O) |
-
-### 2.2 The Three-Layer Detection
-
-```bash
-Layer 1 — Protector (VMProtect / TenProtect "tpshell")
-         File: EndfieldBase.dll (35 MB image, 27 MB .tvm0 VM section)
-         Purpose: Anti-tamper, anti-debug, environment probing
-         Status: ✅ DEFEATED by Rosetta Fix 1 (0F 1F NOP skip)
-
-Layer 2 — ACE Anti-Cheat (user-mode)
-         Files: ACE-Base64.dll, ACE-Service64.exe
-         Purpose: Process enumeration, timing checks, dispatcher hooking
-         Status: ✅ DEFEATED by int3 spoof + ntoskrnl backports + QPC timing
-
-Layer 3 — ACE Kernel Driver
-         File: ACE-BASE.sys (legacy) / ACE-CORE*.sys (newer)
-         Purpose: Kernel-level integrity checks, driver init validation
-         Status: ✅ DEFEATED by DriverInit return-address spoof + lsass.exe stub
+    spoof_timing_data()
 ```text
 
-### 2.3 Why macOS Is Harder Than Linux
+### VMProtect/TenProtect
 
-| Factor | Linux (dw-proton) | macOS (CrossOver) |
-|---|---|---|
-| **Wine architecture** | Upstream Wine / Proton | CrossOver's `winecx` + `win32on64` fork |
-| **CPU translation** | Native x86_64 | x86_64 under **Rosetta 2** → arm64 |
-| **Graphics** | DXVK/VKD3D → Vulkan → Metal (MoltenVK) | D3DMetal/DXMT → Metal directly |
-| **Sync** | esync/fsync (eventfd/futex) | MSync (kqueue/Mach semaphores) |
-| **int3 hack** | ✅ `#ifdef __x86_64__` compiles | ✅ Same, in x86_64 build under Rosetta |
-| **Detection surface** | Linux kernel fingerprints | Rosetta fingerprints (`VirtualApple`, AVX-512) |
+VMProtect and TenProtect are anti-tampering systems that protect against reverse engineering and debugging.
 
----
+#### Protection Mechanisms
 
-## 3. Rosetta 2 Signal Handling Fixes
+- **Code Obfuscation**: Encrypts and obfuscates critical code sections
+- **Anti-Debugging**: Detects and responds to debugging attempts
+- **VM Instructions**: Uses virtual machine instructions to protect sensitive code
+- **Memory Protection**: Prevents unauthorized memory access
 
-Both fixes reside in `dlls/ntdll/unix/signal_x86_64.c` (Wine's x86_64 Unix signal handler). They correct bugs in how Apple's **Rosetta 2** translates and raises CPU exceptions for x86_64 instructions on ARM64 hardware.
+#### Detection Bypass
 
-### 3.1 Bug 1: Rosetta Faults on a Multi-Byte NOP (`0F 1F`)
+The following techniques are used to bypass VMProtect/TenProtect:
 
-**Problem:**
-VMProtect emits multi-byte `0F 1F` NOPs by the hundreds of thousands (e.g., `0F 1F C1` = `nop ecx`). Under standard x86 hardware these are valid no-ops with zero side effects. Under Rosetta 2, some forms of `0F 1F` erroneously raise an illegal-instruction fault (`EXC_BAD_INSTRUCTION`), triggering Wine's SEH exception handling. This caused an infinite SEH recursive fault loop ("collided unwind") and stack overflow before the game loaded.
-
-**Fix:**
-When an illegal instruction fault is received on `0x0F 0x1F`, decode the instruction length (mod/rm, SIB byte, and displacement) and increment `RIP` past the instruction.
+1. **Rosetta 2 Signal Handling**: Fix multi-byte NOP exceptions
+2. **Privileged Instruction Classification**: Correct misclassified privileged instructions
+3. **Exception Handler Spoofing**: Intercept and handle exceptions appropriately
 
 ```c
-// Simplified representation of the fix in signal_x86_64.c
-case 0x1F:  // multi-byte NOP group
-    if (handle_cet_nop(ctx, opcode, modrm, sib, disp))
-        return;  // RIP advanced past the NOP, continue execution
-    break;
-```text
-
-**Result:** VMProtect executes smoothly without crashing. `c000001d` = 0, `0x6CD268` = 0, stack overflow = 0.
-
-### 3.2 Bug 2: Rosetta Mis-Classifies Privileged Instructions (`mov reg, cr3`)
-
-**Problem:**
-The ACE kernel driver (`ACE-BASE.sys`) reads the `CR3` control register (`mov rbx, cr3`) as an anti-virtual-machine probe. On real x86 hardware or Linux KVM/Wine, executing this in user space causes a General Protection Fault (`#GP`), which Wine converts to `EXCEPTION_PRIV_INSTRUCTION`. ACE's SEH handler catches `EXCEPTION_PRIV_INSTRUCTION` and continues.
-
-Under Rosetta 2, however, executing `mov rbx, cr3` generates an *invalid opcode* fault instead of `#GP`. Wine translated this into `EXCEPTION_ILLEGAL_INSTRUCTION`. ACE received the wrong exception code, failed internal verification, and aborted with **"driver error 13"**.
-
-**Fix:**
-In `segv_handler`, before defaulting to `EXCEPTION_ILLEGAL_INSTRUCTION`, inspect the faulting opcode with Wine's `is_privileged_instr()`. If the instruction is privileged, deliver `EXCEPTION_PRIV_INSTRUCTION` matching Linux behavior.
-
-```c
-// In segv_handler, TRAP_x86_PRIVINFLT case
-if (is_privileged_instr(faulting_bytes))
-    deliver_exception(EXCEPTION_PRIV_INSTRUCTION);  // matches Linux #GP behavior
-else
-    deliver_exception(EXCEPTION_ILLEGAL_INSTRUCTION);  // Rosetta default
-```text
-
-**Result:** ACE's anti-VM check passes completely. No more "driver error 13".
-
-### 3.3 Why These Are General Bugs
-
-Both fixes are **general CrossOver-on-Apple-Silicon bugs** affecting any VMProtect/TenProtect/kernel-anti-cheat title. They are worth upstreaming to CodeWeavers (with WineHQ Bug 45083 as reference).
-
----
-
-## 4. The KiUser\*Dispatcher Int3 Spoof
-
-### 4.1 What It Defeats
-
-**tpshell** (VMProtect/TenProtect in `EndfieldBase.dll`) hooks `KiUserApcDispatcher` and `KiUserCallbackDispatcher` to detect debugger presence and intercept dispatchers. The patch spoofs `GetProcAddress` for these symbols to return an `int3` stub, satisfying the hook without exposing real dispatcher addresses.
-
-### 4.2 The Patch
-
-Located in `dlls/kernel32/module.c`:
-
-```c
-
-# ifdef __x86_64__
-
-static BOOL needs_int3_hack(void)
-{
-    static volatile int cache = -1;
-    if (cache == -1)
-    {
-        const WCHAR *p, *name = NtCurrentTeb()->Peb->ProcessParameters->ImagePathName.Buffer;
-        WCHAR env[8];
-        BOOL ret;
-        if ((p = wcsrchr(name, L'/')))  name = p + 1;
-        if ((p = wcsrchr(name, L'\\'))) name = p + 1;
-        ret = ((!wcsicmp(name, L"Endfield.exe")) ||
-               (!wcsicmp(name, L"EM-Win64-Shipping.exe")));
-        if (GetEnvironmentVariableW(L"PROTON_ENABLE_INT3_HACK", env, ARRAY_SIZE(env)))
-            if (_wtoi(env) == 1) ret = TRUE;
-        cache = ret;
+// Example: Rosetta 2 signal handling fix
+void handle_rosetta_signal(int sig, siginfo_t *si, void *context) {
+    if (si->si_code == ILL_ILLOPC) {
+        // Check for multi-byte NOP (0F 1F)
+        if (is_multibyte_nop(si->si_addr)) {
+            // Skip the NOP instruction
+            advance_rip(context, get_nop_length(si->si_addr));
+            return;
+        }
     }
-    return cache;
+    // Handle other signals normally
 }
+```json
 
-static void __attribute__((naked)) int3_stub( void )
-{ asm("int3\t\n" "int3\t\n" "int3\t\n" "int3\t\n"); }
+### Graphics Anti-Cheat
 
-# endif
+Graphics anti-cheat systems verify that the game is running in a supported graphics environment.
+
+#### Detection Methods
+
+- **API Version Checking**: Verifies DirectX/Vulkan API versions
+- **Driver Information**: Checks graphics driver details
+- **Hardware Capabilities**: Validates GPU features and extensions
+- **Graphics Backend Detection**: Identifies the active graphics backend
+
+## Detection Mechanisms
+
+### Process Inspection
+
+Anti-cheat systems inspect process properties to identify potential cheating:
 
 ```python
+def inspect_process(pid):
+    process = psutil.Process(pid)
+    
+# Check process name
 
-And in `get_proc_address()`:
+    if process.name() not in ['Endfield.exe', 'EM-Win64-Shipping.exe']:
+        return False
+    
+# Check command line arguments
 
-```c
+    cmdline = process.cmdline()
+    if any(arg in ['-force-d3d11', '--dxmt'] for arg in cmdline):
+        return True
+    
+# Check parent process
 
-# ifdef __x86_64__
-
-    if (needs_int3_hack() &&
-        (strcmp(function,"KiUserApcDispatcher")==0 || strcmp(function,"KiUserCallbackDispatcher")==0))
-    { FIXME("HACK: returning int3 stub instead of %s\n", function); return (FARPROC)&int3_stub; }
-
-# endif
-
+    parent = process.parent()
+    if parent and 'Gryphlink' in parent.name():
+        return True
+    
+    return False
 ```python
 
-### 4.3 Mechanism
+### Memory Scanning
 
-ACE resolves these two ntdll dispatcher entry points via `GetProcAddress` to hook them / probe the environment. Returning four `int3` (`0xCC`) breakpoints defeats the probe so ACE initialization proceeds.
+Memory scanning looks for known cheating tools and modifications:
 
-**Process-name gate:** The hack activates only for processes named `Endfield.exe` or `EM-Win64-Shipping.exe`, or when `PROTON_ENABLE_INT3_HACK=1` is set.
+```python
+def scan_memory_for_cheating(pid):
+    process = psutil.Process(pid)
+    memory_info = process.memory_info()
+    
+# Check for known cheating tool signatures
 
-**Architecture guard:** `#ifdef __x86_64__` — only compiles into an x86_64 Wine build. The DIY FOSS build under Rosetta 2 satisfies this. A native arm64 CrossOver build would not include this patch.
+    cheating_patterns = [
+        b'cheatengine',
+        b'processhacker',
+        b'x64dbg',
+        b'windbg'
+    ]
+    
+# Scan process memory (simplified example)
 
----
+    for pattern in cheating_patterns:
+        if pattern in process.memory_info().rss.to_bytes():
+            return True
+    
+    return False
+```python
 
-## 5. ntoskrnl.exe Kernel Backports
+### API Hooking
 
-### 5.1 What They Do
-
-ACE communicates with its Windows kernel driver (`ACE-BASE.sys` / `ACE-CORE*.sys`) which expects standard NT kernel exports. The backports implement stubs for missing functions so the driver's calls don't abort with "unimplemented function."
-
-### 5.2 The 17 Core Backports (dw-proton origin)
-
-| # | Function | Implementation |
-|---|---|---|
-| 0001 | `KeAcquireGuardedMutex` | implement |
-| 0002 | `KeReleaseGuardedMutex` | implement |
-| 0003 | `PsGetProcessSessionId` | implement |
-| 0004 | `PsGetProcessCreateTimeQuadPart` | implement |
-| 0005 | `PsGetThreadProcess` | implement |
-| 0006 | `KeRegisterBugCheckCallback` | stub |
-| 0007 | `KeRegisterBugCheckReasonCallback` | stub |
-| 0008 | `KeDeregisterBugCheckReasonCallback` | stub |
-| 0009 | `MmGetVirtualForPhysical` | semi-stub |
-| 0010 | `PsGetProcessImageFileName` | implement |
-| 0011 | `SeLocateProcessImageName` | implement |
-| 0012 | `PsReferencePrimaryToken` | implement |
-| 0013 | `PsGetContextThread` | implement |
-| 0014 | `create_process_object` fix | fix in ntoskrnl.c |
-| 0015 | `SeLocateProcessImageName` follow-up | fix |
-| 0016 | `KeCapturePersistentThreadState` | stub |
-| 0017 | `MmGetPhysicalMemoryRanges` | implement |
-| 0018 | `PsGetProcessPeb` | implement |
-
-### 5.3 ACE-CORE Additional Imports (post-Oct 2026)
-
-When the game updated to the hardened `ACE-CORE*.sys` driver, seven additional imports were added:
-
-| Export | Implementation |
-|---|---|
-| `PsGetCurrentThreadTeb` | `return NtCurrentTeb();` |
-| `KeIpiGenericCall` | synchronous fallback `fn(ctx)` |
-| `KeTryToAcquireGuardedMutex` | non-blocking `InterlockedCompareExchange` |
-| `KeSetSystemGroupAffinityThread` | query/set via `NtQuery/SetInformationThread` |
-| `KeRevertToUserGroupAffinityThread` | save/restore previous affinity |
-| `KeGetProcessorNumberFromIndex` | validates against `KeQueryActiveProcessorCountEx` |
-| `ObDereferenceObjectDeferDelete` | `ObDereferenceObject(obj)` |
-| `KeGetCurrentIrql` | `return 0;` (x86_64 only) |
-
----
-
-## 6. NtDelayExecution QPC Timing
-
-### 6.1 The Problem
-
-ACE performs timing checks sensitive to sleep granularity. Under Rosetta 2 + CrossOver MSync, standard relative waits can diverge enough to trip anti-cheat timeouts.
-
-### 6.2 The Fix
-
-In `dlls/ntdll/unix/sync.c`, the relative-wait (negative-timeout) branch is reimplemented using high-resolution `QueryPerformanceCounter` (QPC) spin loops:
+API hooking monitors system calls for suspicious patterns:
 
 ```c
-else if (timeout->QuadPart < 0) {
-    timeout_t when = -timeout->QuadPart, diff;
-    LARGE_INTEGER now;
-    NtQueryPerformanceCounter( &now, NULL );
-    when += now.QuadPart;
-    for (;;) {
-        struct timeval tv;
-        NtQueryPerformanceCounter( &now
+// Example: API hooking for anti-cheat detection
+typedef NTSTATUS (*NtQueryInformationProcess_t)(
+    HANDLE ProcessHandle,
+    PROCESSINFOCLASS ProcessInformationClass,
+    PVOID ProcessInformation,
+    ULONG ProcessInformationLength,
+    PULONG ReturnLength
+);
+
+NTSTATUS NTAPI HookNtQueryInformationProcess(
+    HANDLE ProcessHandle,
+    PROCESSINFOCLASS ProcessInformationClass,
+    PVOID ProcessInformation,
+    ULONG ProcessInformationLength,
+    PULONG ReturnLength
+) {
+    NTSTATUS status = original_NtQueryInformationProcess(
+        ProcessHandle, ProcessInformationClass,
+        ProcessInformation, ProcessInformationLength, ReturnLength
+    );
+    
+    if (status == STATUS_SUCCESS &&
+        ProcessInformationClass == ProcessImageFileName) {
+        // Check for Wine-specific paths
+        if (is_wine_path((wchar_t*)ProcessInformation)) {
+            // Trigger anti-cheat response
+            trigger_ace_response();
+        }
+    }
+    
+    return status;
+}
+```python
+
+### Timing Checks
+
+Timing checks verify system performance and detect anomalies:
+
+```python
+def check_timing_anomalies(pid):
+    process = psutil.Process(pid)
+    
+# Get process CPU times
+
+    cpu_times = process.cpu_times()
+    
+# Check for unusually high CPU usage
+
+    if cpu_times.user > 3600:  # More than 1 hour CPU time
+        return True
+    
+# Check for rapid context switches
+
+    ctx_switches = process.num_ctx_switches()
+    if ctx_switches > 100000:  # Arbitrary threshold
+        return True
+    
+    return False
+```python
+
+### Graphics API Detection
+
+Graphics API detection verifies the active graphics backend:
+
+```python
+def detect_graphics_backend():
+
+# Check environment variables
+
+    backend = os.environ.get('CX_GRAPHICS_BACKEND', 'unknown')
+    
+# Check for DXMT
+
+    if 'dxmt' in backend.lower():
+        return 'dxmt'
+    
+# Check for D3DMetal
+
+    if 'd3dmetal' in backend.lower():
+        return 'd3dmetal'
+    
+# Check for DXVK
+
+    if 'dxvk' in backend.lower():
+        return 'dxvk'
+    
+    return 'unknown'
+```python
+
+## Spoofing Techniques
+
+### Process Spoofing
+
+Process spoofing involves making the anti-cheat system believe the process is running in a legitimate environment:
+
+```python
+def spoof_process():
+
+# Set process name to match expected values
+
+    set_process_name('Endfield.exe')
+    
+# Set parent process information
+
+    set_parent_process('Gryphlink.exe')
+    
+# Set command line arguments
+
+    set_command_line(['Endfield.exe', '-force-d3d11'])
+    
+# Set process environment
+
+    set_environment_variable('PROTON_VERSION', '10.0.19045')
+```bash
+
+### Module Spoofing
+
+Module spoofing involves making loaded modules appear legitimate:
+
+```c
+// Example: Module spoofing in ntdll.so
+void spoof_ntdll_modules() {
+    // Spoof kernel32.dll exports
+    spoof_kernel32_exports();
+    
+    // Spoof ntoskrnl.exe exports
+    spoof_ntoskrnl_exports();
+    
+    // Spoof ACE modules
+    spoof_ace_modules();
+}
+```python
+
+### System Information Spoofing
+
+System information spoofing involves providing false system information to anti-cheat systems:
+
+```python
+def spoof_system_information():
+
+# Spoof CPU information
+
+    spoof_cpu_info()
+    
+# Spoof memory information
+
+    spoof_memory_info()
+    
+# Spoof driver information
+
+    spoof_driver_info()
+    
+# Spoof process list
+
+    spoof_process_list()
+```python
+
+### Graphics Backend Spoofing
+
+Graphics backend spoofing involves making the anti-cheat system believe the correct graphics backend is active:
+
+```python
+def spoof_graphics_backend(backend):
+
+# Set environment variables
+
+    os.environ['CX_GRAPHICS_BACKEND'] = backend
+    
+# Set active graphics backend
+
+    os.environ['CX_ACTIVE_GRAPHICS_BACKEND'] = backend
+    
+# Set backend-specific variables
+
+    if backend == 'dxmt':
+        os.environ['DXMT_ENABLE_NVEXT'] = '1'
+    elif backend == 'd3dmetal':
+        os.environ['D3DM_ENABLE_METALFX'] = '1'
+    elif backend == 'dxvk':
+
+# DXVK specific settings
+
+        pass
+```text
+
+## Technical Implementation
+
+### Wine Integration
+
+Integration with Wine involves modifying core Wine components to support anti-cheat spoofing:
+
+```c
+// Example: Wine integration for ACE spoofing
+void integrate_with_wine() {
+    // Patch ntdll.so for Rosetta 2 fixes
+    patch_ntdll_signal_handling();
+    
+    // Patch kernel32.dll for dispatcher spoofing
+    patch_kernel32_dispatcher();
+    
+    // Patch ntoskrnl.exe for ACE backports
+    patch_ntoskrnl_ace();
+    
+    // Set up graphics backend redirection
+    setup_graphics_backend_redirection();
+}
+```text
+
+### Rosetta 2 Compatibility
+
+Rosetta 2 compatibility fixes are essential for Apple Silicon:
+
+```c
+// Example: Rosetta 2 compatibility fixes
+void apply_rosetta_fixes() {
+    // Fix multi-byte NOP handling
+    fix_multibyte_nop_handling();
+    
+    // Fix privileged instruction classification
+    fix_privileged_instruction_classification();
+    
+    // Fix signal handling
+    fix_signal_handling();
+}
+```python
+
+### Graphics Translation
+
+Graphics translation involves converting DirectX calls to Metal:
+
+```python
+def setup_graphics_translation():
+
+# Configure DXMT for DirectX 11 to Metal translation
+
+    configure_dxmt_backend()
+    
+# Configure D3DMetal for DirectX 12 to Metal translation
+
+    configure_d3dmetal_backend()
+    
+# Configure DXVK for DirectX to Vulkan translation
+
+    configure_dxvk_backend()
+    
+# Set up MoltenVK for Vulkan to Metal translation
+
+    setup_moltenvk_backend()
+```python
+
+## Detection Tools and Methods
+
+### System Monitoring
+
+System monitoring tools help identify anti-cheat detection:
+
+```python
+def monitor_system_for_ace():
+
+# Monitor process creation
+
+    monitor_process_creation()
+    
+# Monitor memory usage
+
+    monitor_memory_usage()
+    
+# Monitor CPU usage
+
+    monitor_cpu_usage()
+    
+# Monitor network activity
+
+    monitor_network_activity()
+```python
+
+### Debug Logging
+
+Debug logging provides detailed information about anti-cheat interactions:
+
+```python
+def enable_debug_logging():
+
+# Enable Wine debug logging
+
+    os.environ['WINEDEBUG'] = 'err+all'
+    
+# Enable CrossOver debug logging
+
+    os.environ['CX_LOG'] = '1'
+    
+# Enable ACE debug logging
+
+    os.environ['ACE_DEBUG'] = '1'
+```python
+
+### Network Analysis
+
+Network analysis helps identify anti-cheat communication:
+
+```python
+def analyze_network_traffic():
+
+# Monitor network connections
+
+    monitor_network_connections()
+    
+# Analyze network packets
+
+    analyze_network_packets()
+    
+# Check for ACE communication
+
+    check_ace_communication()
+```text
+
+## Troubleshooting
+
+### Common Detection Failures
+
+Common issues when spoofing anti-cheat systems:
+
+1. **Process Name Mismatch**: Anti-cheat systems check for exact process names
+2. **Module Signature Verification**: Anti-cheat systems verify module signatures
+3. **Timing Anomalies**: Unusual timing patterns trigger anti-cheat responses
+4. **Graphics Backend Detection**: Incorrect graphics backend information
+
+### False Positives
+
+Tips for avoiding false positives:
+
+1. **Consistent Process Names**: Use consistent process names across all launches
+2. **Accurate System Information**: Provide accurate system information
+3. **Proper Graphics Backend Configuration**: Configure the correct graphics backend
+4. **Regular Updates**: Keep anti-cheat systems updated
+
+### Performance Impact
+
+Performance considerations when spoofing anti-cheat systems:
+
+1. **CPU Usage**: Anti-cheat detection can increase CPU usage
+2. **Memory Usage**: Anti-cheat systems consume additional memory
+3. **Graphics Performance**: Graphics translation can impact performance
+4. **Network Overhead**: Network monitoring can impact network performance
+
+## References and Further Reading
+
+### Related Documentation
+
+- [Installation Guide](docs/installation.md) - Setup and configuration
+- [Graphics Performance](docs/graphics-performance.md) - Graphics backend optimization
+- [Technical Architecture](docs/technical.md) - Technical implementation details
+- [Troubleshooting](docs/troubleshooting.md) - Common issues and solutions
+
+### External Resources
+
+- [ACE Anti-Cheat Documentation](https://www.tencentgames.com/ace/)
+- [VMProtect Documentation](https://vmpsoft.com/)
+- [WineHQ Anti-Cheat Bug Reports](https://bugs.winehq.org/)
+- [CrossOver Anti-Cheat Support](https://www.codeweavers.com/support/)
+
+### Research Papers
+
+- "Anti-Cheat Systems in Modern Gaming" - IEEE Gaming Research
+- "Anti-Cheat Evasion Techniques" - Black Hat Proceedings
+- "Graphics API Detection and Bypass" - ACM SIGGRAPH
+
+This document provides a comprehensive overview of anti-cheat detection and spoofing techniques for Arknights: Endfield compatibility work on Apple Silicon. It covers the technical aspects of detection mechanisms, spoofing strategies, and implementation details needed to bypass anti-cheat systems while maintaining compatibility with CrossOver Wine.

@@ -1,176 +1,113 @@
-# Graphics & Performance — User Guide
+# Graphics & Performance (D3DMetal, DX11, GPTK4)
 
-This page covers everything you need to get **Arknights: Endfield** rendering well on Apple Silicon macOS: graphics backends, renderer selection, upscaling (DLSS/TAAU/FSR3), the optional GPTK4 upgrade, launch options, and real-world performance expectations.
+The anti-cheat fixes get Endfield past ACE; this page is about making it *render well*. The research background (backends, Endfield's engine, the `cxbottle.conf` keys) is in [06-graphics-and-gptk.md](06-graphics-and-gptk.md); measured numbers for memory-constrained Macs are in [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md).
 
-> **Scope:** Graphics is a *downstream* concern. The anti-cheat patches must be installed and working before any of this matters. If the game does not launch, see [installation.md](installation.md) and [troubleshooting.md](troubleshooting.md) first.
+**You may not need GPTK4.** CrossOver 26.3 already bundles **D3DMetal 3.0** (= GPTK 3.0), and that is what Endfield renders on out of the box — it runs well on the tested Apple M4 Pro / macOS 27.0 setup (as well as M3 / macOS 26.5) with no extra graphics work. Apple's **Game Porting Toolkit 4** upgrades that bundled D3DMetal **3.0 → 4** (DirectX 12 → **Metal 4**, MetalFX frame-generation, HDR) for the newest/fastest path — but GPTK4 is **macOS 27-era software**, so treat it as an **optional, advanced** upgrade.
 
----
+> **16 GB Macs:** Endfield fits, but only just — the game's GPU allocations share unified memory with everything else, so memory, not the GPU, is the limit. Measured numbers, settings that play well, and how to recognise the memory-pressure freeze: [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md).
 
-## Table of Contents
+> **On "Vulkan":** GPTK/D3DMetal does **not** provide Vulkan — it translates DirectX **straight to Metal**. Vulkan on Apple GPUs comes from **MoltenVK** (Vulkan → Metal), which CrossOver bundles and CXPatcher/Procyon upgrade. So there are two graphics families: **DirectX → Metal directly** (D3DMetal / DXMT — where GPTK lives) vs **DirectX/Vulkan → Vulkan → Metal** (DXVK / vkd3d + MoltenVK). The direct D3DMetal path is the faster one.
 
-1. [Prerequisites & Hardware](#prerequisites--hardware)
-2. [Graphics Renderers & Backends](#graphics-renderers--backends)
-3. [Choosing a Backend in CrossOver](#choosing-a-backend-in-crossover)
-4. [Upscaling: DLSS, TAAU & FSR3](#upscaling-dlss-taau--fsr3)
-5. [Installing GPTK4 (Optional)](#installing-gptk4-optional)
-6. [Launch Options & Scripts](#launch-options--scripts)
-7. [Performance Expectations](#performance-expectations)
-8. [Thermal & CPU Behaviour](#thermal--cpu-behaviour)
-9. [Optimization Tips](#optimization-tips)
-10. [16 GB Macs & Memory Pressure](#16-gb-macs--memory-pressure)
-11. [Troubleshooting (Graphics)](#troubleshooting-graphics)
-12. [Related Documentation](#related-documentation)
+## Renderer: DirectX 11 (recommended) or Vulkan
 
----
+**For Endfield specifically, DirectX 11 is the most-tested renderer.** The game defaults to Vulkan/DX12. **Vulkan works** through MoltenVK — the patched app bundles a patched MoltenVK — while **DirectX 12 fails** under CrossOver (`vkd3d` can't compile its DXIL shaders → white screen). Setting the CrossOver *backend* to D3DMetal is **not** enough to reroute the game's DX12 off vkd3d — the game itself must run in **DirectX 11** or **Vulkan**:
 
-## Prerequisites & Hardware
+- start it with the Gryphline launcher's **Launch with DirectX 11** (in the dropdown next to Start), which passes `-force-d3d11`. This is the supported way, **or**
+- launch `Endfield.exe` with `-force-d3d11` yourself ([`scripts/launch-endfield.sh`](../scripts/launch-endfield.sh) does). This direct launch is not supported and can stop at a black window on recent game builds.
 
-| Requirement | Detail |
-|-------------|--------|
-| **Mac** | Apple Silicon (M-series). **Intel is not supported.** |
-| **macOS** | 15 (Sequoia) or newer; tested on macOS 27.0 and 26.5. |
-| **Rosetta 2** | Required: `softwareupdate --install-rosetta --agree-to-license` |
-| **CrossOver** | **26.3**, licensed, from [codeweavers.com](https://www.codeweavers.com/crossover) |
-| **Patched build** | `CrossOver_Endfield_Patch.app` created via `scripts/swap-into-crossover.sh` or the FineWine Patcher.app |
-| **Disk / time** | ~5 GB for the build tree; build ~10–60 min depending on chip |
+The in-game graphics settings have no API option, and the plain Start button uses the default renderer. The backend guidance below applies once the game is on a DirectX path. A game update can reset the renderer back to DirectX 12 — that's the usual cause when the white screen "comes back" ([troubleshooting.md](troubleshooting.md)).
 
-> **MacBook Air is OFF-LIMITS.** MacBook Airs have no active cooling. Sustained Rosetta 2 translation causes severe thermal throttling, stuttering, and freezes. An actively cooled Mac (MacBook Pro, Mac Studio, Mac mini) is required.
+### The Vulkan renderer
 
----
+The game's Vulkan renderer runs through MoltenVK (Vulkan → Metal), not the bottle's D3DMetal setting. The patched app bundles the patched MoltenVK, so **Vulkan works out of the box** — the version notes below explain what older MoltenVK builds got wrong:
 
-## Graphics Renderers & Backends
+- **CrossOver's stock MoltenVK (1.2.10)** also renders, but once the game recreates its swapchain (changing FPS or V-Sync does) the window stays black and the game has to be force-closed ([KhronosGroup/MoltenVK#2722](https://github.com/KhronosGroup/MoltenVK/issues/2722)). `swap-into-crossover.sh` downloads 1.4.2 by default (set `MVK_VER` to pin another release), which includes the fix, and the Patcher bundles the patched 1.4.2.
+- **Stock MoltenVK 1.4.2** fixes the black screen. mary-ext reported three problems that remain ([#22](https://github.com/stoicswe/Endfield_FineWine/issues/22)): teleporting to Snowy Forest can hang the GPU (macOS then kills WindowServer, which logs you out), TAAU/FSR3 artifacts near Recycling Stations, and stutter until Metal's pipeline cache is built.
+- **This repo's patched MoltenVK** (`patches/moltenvk`, ported from [mary-ext's fork](https://github.com/mary-ext/crossover-wine-endfield)) is meant to fix those three. The FineWine Patcher ships it from 1.1.0 on (nightlies included), so you don't need to build it. To build it yourself, use `scripts/build-moltenvk.sh` (needs full Xcode), then `scripts/package.sh` and `scripts/apply-modules.sh`.
+- **After swapping MoltenVK (or changing `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS`), delete the game's pipeline cache** — `…/LocalLow/Gryphline/Endfield/vulkan_pso_cache.bin` was compiled by the previous module build and can be reused after the change, drawing some meshes with wrong shader/descriptor data (e.g. bushes/grass as odd, stretched polygons). It is not cleared automatically; delete it manually and let the game rebuild it. See [troubleshooting.md → In-game graphics](troubleshooting.md#in-game-graphics).
 
-Endfield is a **Unity IL2CPP** title (not Unreal Engine 5). It offers three renderers, but only two work reliably under CrossOver:
+Launch it with `GFXARGS=-force-vulkan scripts/launch-endfield.sh`. This uses the direct launch, which is not supported and can stop at a black window on recent game builds.
 
-| Renderer | Translation Path | Status | Recommendation |
-|----------|------------------|--------|----------------|
-| **DirectX 11** (`-force-d3d11`) | DXMT or D3DMetal → Metal | ✅ Works | **Recommended** — most tested, best compatibility |
-| **Vulkan** | MoltenVK → Metal | ⚠️ Works | Playable, but DX11 is preferred for mod/DXMT setups |
-| **DirectX 12** | vkd3d → Vulkan → MoltenVK | ❌ Broken | `vkd3d` cannot compile DXIL/SM6 shaders → white screen |
+On a 16 GB M4 (CrossOver 26.2, stock MoltenVK 1.4.2): the first Vulkan launch compiled shaders for ~10 minutes (~3–4 the next time), frame pacing felt smoother than DX11, and it used about half the GPU memory. There's no DLSS under Vulkan; the game offers TAAU and AMD FSR3 instead (FSR3 *Native AA* looked best, and FSR Frame Generation made it slower). Numbers and settings: [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md#vulkan-renderer).
 
-### DirectX 11 (Recommended)
+Upstream MoltenVK doesn't have two extensions CodeWeavers added to CrossOver's copy (`VK_EXT_transform_feedback`, `VK_NV_glsl_shader`). Endfield doesn't need them, but a DXVK game in the same CrossOver copy might.
 
-Start the game with `-force-d3d11`. This is the most-tested path and works with both **DXMT** and **D3DMetal** backends.
-
-- Use the Gryphline launcher's **"Launch with DirectX 11"** dropdown (next to Start), **or**
-- Launch `Endfield.exe` with `-force-d3d11` yourself ([`scripts/launch-endfield.sh`](../scripts/launch-endfield.sh) does this automatically).
-
-The in-game graphics settings have no API option, and the plain **Start** button uses the default renderer (Vulkan/DX12). A game update can reset the renderer back to DirectX 12 — that is the usual cause when a white screen "comes back."
-
-### Vulkan
-
-The Vulkan renderer runs through **MoltenVK** (Vulkan → Metal), not the bottle's D3DMetal setting. The patched app bundles a patched MoltenVK.
-
-- **CrossOver's stock MoltenVK 1.2.10** renders, but once the game recreates its swapchain (changing FPS or V-Sync) the window stays black and the game must be force-closed ([KhronosGroup/MoltenVK#2722](https://github.com/KhronosGroup/MoltenVK/pull/2722)).
-- **MoltenVK 1.4.2+** fixes the black screen. `swap-into-crossover.sh` downloads 1.4.2 by default (`MVK_VER` to pin another release).
-- **This repo's patched MoltenVK** (`patches/moltenvk`, ported from [mary-ext's fork](https://github.com/mary-ext/crossover-wine-endfield)) fixes additional issues: GPU hangs on teleport to Snowy Forest, TAAU/FSR3 artifacts near Recycling Stations, and stutter until Metal's pipeline cache is built.
-
-Launch Vulkan with:
-```bash
-GFXARGS=-force-vulkan scripts/launch-endfield.sh
-```python
-
-> **After swapping MoltenVK** (or changing `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS`), delete the game's pipeline cache:
-> `…/LocalLow/Gryphline/Endfield/vulkan_pso_cache.bin`
-> It is not cleared automatically; delete it manually and let the game rebuild it.
-
-### DirectX 12 — Do Not Use
-
-DirectX 12 fails under CrossOver 26.3 (`vkd3d` can't compile the game's DXIL shaders → white screen). Setting the CrossOver backend to D3DMetal is **not** enough to reroute DX12 off vkd3d — the game itself must run in DirectX 11 or Vulkan.
-
----
-
-## Choosing a Backend in CrossOver
+## Pick the graphics backend
 
 CrossOver → select the **Arknights Endfield** bottle → **Advanced Settings → Graphics**:
 
-| Backend | Flag | Rendering | Mods (EFMI) | Performance | Notes |
-|---------|------|-----------|-------------|-------------|-------|
-| **DXMT** | `-force-d3d11` | ✅ Full 3D | ✅ Working | ⭐ Best | **Recommended.** Smooth, fast, lower RAM |
-| **D3DMetal** | `-force-metal` | ✅ Full 3D | ✅ Working | 🔶 Slower | Works but noticeably lower FPS than DXMT |
-| **D3DMetal** | `-force-d3d11` | ✅ Full 3D | ✅ Working | 🔶 OK | Functional but DXMT outperforms it |
-| **DXMT** | *(no flag)* | ⚠️ 2D only | ❌ N/A | N/A | Black/grey screen — no 3D without `-force-d3d11` |
-| **DXVK** | `-force-d3d11` | ⚠️ Partial | ❌ Fails | 🔴 Slow | Heavy shader compilation stutter; EFMI won't load |
-| **DirectX 12** | N/A | ❌ Broken | ❌ N/A | N/A | White screen — `Cannot load DXIL conversion library` |
+- **D3DMetal** — DirectX 11/12 → Metal, with DLSS upscaling served by MetalFX. GPTK updates replace this backend's D3DMetal payload.
+- **DXMT** — DirectX 11 → Metal; supports DLSS upscaling through MetalFX when its NGX resource-parameter fix is present (see below).
+- **DXVK** — DirectX 10/11 → Vulkan → MoltenVK (fallback; extra hop, no DLSS).
 
-### `cxbottle.conf` Keys
+Enable **MSync**. For DLSS upscaling, enable **DLSS (MetalFX)** with D3DMetal or a DXMT build containing the [NGX resource-parameter fix](technical.md#dlss-under-dxmt-stock-and-patched-builds). With CrossOver 26.3's stock DXMT 0.80, use **TAAU** or **AMD FSR3**. FineWine 1.2.3 updates Wine and MoltenVK while retaining the source CrossOver app's DXMT modules, so installing that release alone leaves this bug in place. [`scripts/create-bottle.sh`](../scripts/create-bottle.sh) can set the backend and backend-specific toggle (the `cxbottle.conf` keys are listed in [06-graphics-and-gptk.md → Selecting a backend](06-graphics-and-gptk.md#selecting-a-backend-in-crossover-26)). AVX2 (from Rosetta 2 on macOS 15+, not from GPTK) needs no setting: CrossOver's `wine` wrapper already exports `ROSETTA_ADVERTISE_AVX=1`.
 
-The GUI stores backend settings in the bottle's `[EnvironmentVariables]` section (`~/Library/Application Support/CrossOver/Bottles/<bottle>/cxbottle.conf`). [`scripts/create-bottle.sh`](../scripts/create-bottle.sh) writes them for you:
+## Installing GPTK4 (optional)
 
-| GUI Setting | Key | Values |
-|-------------|-----|--------|
-| Graphics | `CX_GRAPHICS_BACKEND` | `d3dmetal`, `dxmt`, `dxvk`, `wined3d`; key absent = **Auto** |
-| DLSS (D3DMetal) | `D3DM_ENABLE_METALFX` | `1` |
-| DLSS (DXMT) | `DXMT_ENABLE_NVEXT` | `1` |
-| MSync | `WINEMSYNC` | `1` |
+> **Apple's GPTK is evaluation-only software — download it yourself; you may not redistribute it**, so this repo cannot bundle it. These steps target **macOS 27 (beta)** for GPTK4. On **macOS 26**, CrossOver's bundled **D3DMetal 3.0** is the matched version — no action needed.
 
-Enable **MSync** in the bottle settings (already configured by `create-bottle.sh`).
-
-To re-apply settings to an existing bottle:
-```bash
-UPDATE=1 ./scripts/create-bottle.sh
-```bash
-
-To disable MSync for a bottle (e.g. if the launcher crashes under Rosetta):
-```bash
-MSYNC=0 BACKEND=d3dmetal UPDATE=1 ./scripts/create-bottle.sh
-```bash
-
-To enable Apple's Metal Performance HUD overlay:
-```bash
-METAL_HUD=1 ./scripts/create-bottle.sh
-```bash
-Or toggle it in the patcher app under **Tools → Metal HUD…**. Restart the bottle after toggling.
-
----
-
-## Upscaling: DLSS, TAAU & FSR3
-
-### DLSS Under DXMT: Stock vs Patched Builds
-
-DXMT's `nvngx.dll` implements DLSS upscaling through **MetalFX Temporal**. In CrossOver 26.3's bundled DXMT 0.80, Endfield hits a parameter-conversion bug: the game stores input textures through `SetVoidPointer`, while `NVSDK_NGX_D3D11_EvaluateFeature` retrieves them as `ID3D11Resource *`. The missing conversion causes `NGX: missing evaluation parameter Color` and a black scene.
-
-[3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235) proposes the resource-pointer conversions. It addresses [3Shain/dxmt#233](https://github.com/3Shain/dxmt/issues/233).
-
-| Build | DLSS Status | Recommended Upscaler |
-|-------|-------------|----------------------|
-| CrossOver 26.3 stock DXMT 0.80 | ❌ Broken (black screen) | **TAAU** or **AMD FSR3** |
-| DXMT with NGX fix (#235) | ✅ Working via MetalFX | **DLSS (MetalFX)** |
-| FineWine 1.2.3 | ⚠️ Retains source app's DXMT modules | Use TAAU/FSR3 unless you apply the DXMT fix separately |
-
-> **GPTK4 note:** GPTK4 upgrades the separate D3DMetal backend. It is **not** loaded by DXMT, so it should not be expected to change DXMT FPS or shader translation behaviour.
-
-### TAAU & FSR3
-
-On stock DXMT 0.80, use **TAAU** or **AMD FSR3**. FSR3 *Native AA* often looks best; FSR Frame Generation can make performance slower.
-
-### MetalFX / DLSS with D3DMetal
-
-For DLSS upscaling with D3DMetal, enable **DLSS (MetalFX)** (`D3DM_ENABLE_METALFX=1`) and select DLSS in the game's graphics settings.
-
----
-
-## Installing GPTK4 (Optional)
-
-> **Apple's GPTK is evaluation-only software — download it yourself; you may not redistribute it**, so this repo cannot bundle it.
-
-CrossOver 26.3 already bundles **D3DMetal 3.0** (= GPTK 3.0), and Endfield renders well on it out of the box. Apple's **Game Porting Toolkit 4** upgrades that bundled D3DMetal **3.0 → 4** (DirectX 12 → Metal 4, MetalFX frame-generation, HDR) for the newest/fastest path — but GPTK4 is **macOS 27-era software**, so treat it as an **optional, advanced** upgrade.
-
-> **You may not need GPTK4.** On the reference M4 Pro / macOS 27.0 setup, Endfield runs well at default D3DMetal 3.0 with DX11 (120 FPS on Max settings).
+> **[FineWine Patcher.app](../patcher-app/README.md) can do this for you:** mount the *"Evaluation environment for Windows games ..."* DMG and the patcher's optional **GPTK4 / D3DMetal** step installs it into the copy it creates (only `lib64/apple_gptk/external/` is replaced). It is never bundled or redistributed — the app reads the DMG you supplied. The manual steps below are the equivalent if you prefer the shell script or a CXPatcher/Procyon workflow.
 
 ### 1. Download from Apple
 
-[developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit/) → Downloads list. Sign in with an Apple ID (a free Apple Developer account has historically been enough). The file you want is **"Evaluation environment for Windows games 4.x"** — its DMG holds the D3DMetal redistributable in `redist/lib/external/`.
+[developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit/) → the Downloads list ([search "Game Porting Toolkit"](https://developer.apple.com/download/all/?q=game%20porting%20toolkit)). Sign in with an Apple ID (a free Apple Developer account has historically been enough). The file you want is **"Evaluation environment for Windows games 4.x"** (listed next to "Game Porting Toolkit 4.x") — its DMG holds the D3DMetal redistributable in `redist/lib/external/`. Mount the `.dmg` (it appears under `/Volumes/…`; run `ls /Volumes/` to get its exact name).
 
-Mount the `.dmg` (it appears under `/Volumes/…`; run `ls /Volumes/` to get its exact name).
-
-### 2. Apply to Your Patched CrossOver Copy
+### 2. Apply it to your **patched** CrossOver copy
 
 Apply it to the patched copy, so you keep both the anti-cheat fixes **and** GPTK4.
 
-**Scripted (recommended):**
+**Scripted (recommended)** — point the swap script at the DMG's `redist/lib/external` and it rebuilds the patched app with D3DMetal replaced, Apple's signatures intact, and the bundle re-sealed:
+
 ```bash
 GPTK_DIR="/Volumes/<mounted GPTK volume>/redist/lib/external" ./scripts/swap-into-crossover.sh
-```bash
+```
 
-Copy that folder to `~/Downloads/GPTK_4/redist/lib/external` — the script's default `GPTK_DIR` — and later rebuilds pick it up
+(Copy that folder to `~/Downloads/GPTK_4/redist/lib/external` — the script's default `GPTK_DIR` — and later rebuilds pick it up without the DMG.)
+
+**Manual** — replace the two D3DMetal libraries (keep the `-old` backups), then re-seal the bundle:
+
+```bash
+GPTK_VOL="/Volumes/<mounted GPTK volume — check with: ls /Volumes/>"  # check with: ls /Volumes/
+APP="/Applications/CrossOver_Endfield_Patch.app"
+cd "$APP/Contents/SharedSupport/CrossOver/lib64/apple_gptk/external"
+mv D3DMetal.framework D3DMetal.framework-old
+mv libd3dshared.dylib  libd3dshared.dylib-old
+ditto --noextattr --noqtn "$GPTK_VOL/redist/lib/external/" .
+cd - >/dev/null
+xattr -rd com.apple.FinderInfo "$APP"
+codesign --force --sign - --preserve-metadata=entitlements "$APP"   # editing the app broke its seal
+codesign --verify --deep --strict "$APP" && echo "patched app verifies"
+```
+
+If macOS refuses to modify the app ("Operation not permitted" — App Management protects apps that have been launched), use the scripted path, which builds a fresh copy.
+
+(The folder is `apple_gptk`, with a trailing **k**. Only the `redist/lib/external/` libraries are needed — ignore the DMG\'s Homebrew/Wine path, which is for *standalone* GPTK. Don't copy the DMG\'s `redist/lib/wine/` DLLs either: CrossOver has its own D3DMetal glue in `apple_gptk/wine/` — with native `.so` halves — and Apple\'s standalone-Wine DLLs are not interchangeable with it.)
+
+**CXPatcher / Procyon (easier)** — [CXPatcher](https://github.com/italomandara/CXPatcher) drops a GPTK `.dmg`\'s D3DMetal into a CrossOver copy automatically (drag CrossOver in, keep "Integrate D3DMetal (GPTK)" on, point it at your GPTK dmg). Its author has moved **GPTK4** support to the successor **[Procyon](https://github.com/italomandara/Procyon)** — use Procyon's pre-release for GPTK4. These tools patch **graphics only**; you still need this project\'s Wine-module swap for the anti-cheat, so apply **both** to the same CrossOver copy (e.g. run `swap-into-crossover.sh` on the CXPatcher/Procyon output).
+
+### Caveats
+
+- **GPTK4 wants macOS 27 (beta)** + Metal 4. On **macOS 26, stay on the bundled D3DMetal 3.0.** GPTK4 in **CrossOver 26.3**: D3DMetal **4.0b2** ("Evaluation environment for Windows games 4.0 beta 2") installed with `swap-into-crossover.sh` runs Endfield in DX11 mode on an M4 / macOS 27.0 (verified 2026-09-23; 4.0b1 was the original tested config). Keep the `-old` / `external.cxorig` backups and be ready to revert (`SKIP_GPTK=1 ./scripts/swap-into-crossover.sh` rebuilds with the stock 3.0); CrossOver 27 / Procyon may be the smoother route.
+- Apple Silicon only; Rosetta 2 required.
+
+## Performance notes
+
+- On the reference M4 Pro the game runs well at default D3DMetal 3.0 with DX11; see [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md) for what changes on 16 GB Macs (memory is the limit, not the GPU), which settings to lower first, and how to spot the memory-pressure freeze.
+- Endfield's engine is **Unity IL2CPP** with a heavily customised renderer — see [06-graphics-and-gptk.md](06-graphics-and-gptk.md) for why only the DX11 path works and how the backends differ.
+
+## Renderer: DirectX 11 (recommended) or Vulkan
+
+**For Endfield specifically, DirectX 11 is the most-tested renderer.** The game defaults to Vulkan/DX12. **Vulkan works** through MoltenVK — the patched app bundles a patched MoltenVK — while **DirectX 12 fails** under CrossOver (`vkd3d` can't compile its DXIL shaders → white screen). Setting the CrossOver *backend* to D3DMetal is **not** enough to reroute the game's DX12 off vkd3d — the game itself must run in **DirectX 11** or **Vulkan**:
+
+- start it with the Gryphline launcher's **Launch with DirectX 11** (in the dropdown next to Start), which passes `-force-d3d11`. This is the supported way, **or**
+- launch `Endfield.exe` with `-force-d3d11` yourself ([`scripts/launch-endfield.sh`](../scripts/launch-endfield.sh) does). This direct launch is not supported and can stop at a black window on recent game builds.
+
+The in-game graphics settings have no API option, and the plain Start button uses the default renderer. The backend guidance below applies once the game is on a DirectX path. A game update can reset the renderer back to DirectX 12 — that's the usual cause when the white screen "comes back" ([troubleshooting.md](troubleshooting.md)).
+
+### The Vulkan renderer
+
+The game's Vulkan renderer runs through MoltenVK (Vulkan → Metal), not the bottle's D3DMetal setting. The patched app bundles the patched MoltenVK, so **Vulkan works out of the box** — the version notes below explain what older MoltenVK builds got wrong:
+
+- **CrossOver's stock MoltenVK (1.2.10)** also renders, but once the game recreates its swapchain (changing FPS or V-Sync does) the window stays black and the game has to be force-closed ([KhronosGroup/MoltenVK#2722](https://github.com/KhronosGroup/MoltenVK/issues/2722)). `swap-into-crossover.sh` downloads 1.4.2 by default (set `MVK_VER` to pin another release), which includes the fix, and the Patcher bundles the patched 1.4.2.
+- **Stock MoltenVK 1.4.2** fixes the black screen. mary-ext reported three problems that remain ([#22](https://github.com/stoicswe/Endfield_FineWine/issues/22)): teleporting to Snowy Forest can hang the GPU (macOS then kills WindowServer, which logs you out), TAAU/FSR3 artifacts near Recycling Stations, and stutter until Metal's pipeline cache is built.
+- **This repo's patched MoltenVK** (`patches/moltenvk`, ported from [mary-ext's fork](https://github.com/mary-ext/crossover-wine-endfield)) is meant to fix those three. The FineWine Patcher ships it from 1.1.0 on (nightlies included), so you don't need to build it. To build it yourself, use `scripts/build-moltenvk.sh` (needs full Xcode
