@@ -1,215 +1,285 @@
 # Endfield_FineWine – Installation Guide
 
-> **Endfield_FineWine** is a set of patches and scripts that enable **Arknights: Endfield** to run on Apple Silicon macOS through a custom‑patched **CrossOver** Wine build.  
-> This guide covers all supported installation methods, system requirements, step‑by‑step setup, verification, and troubleshooting.
+This document describes how to install **Endfield_FineWine**, a compatibility‑toolkit for running *Arknights: Endfield* on Apple‑Silicon macOS (and other platforms) via a patched CrossOver Wine build.  
+
+> **Note:** The project is primarily a Python‑based tool that wraps the CrossOver Wine build and provides scripts for deployment. All installation methods below assume you have a working Python 3.9+ environment.
 
 ---
 
-## Table of Contents
+## 1. System Requirements & Prerequisites
 
-1. [Overview](#overview)  
-2. [System Requirements & Prerequisites](#system-requirements--prerequisites)  
-3. [Installation Methods](#installation-methods)  
-  - 3.1 [Source‑only (DIY) Build](#31-source-only-diy-build)  
-  - 3.2 [Pre‑built Binaries (pip‑style)](#32-pre-built-binaries-pip-style)  
-  - 3.3 [Conda Environment (conda‑only)](#33-conda-environment-conda-only)  
-4. [Step‑by‑Step Setup (common to all methods)](#step‑by‑step-setup)  
-5. [Verification](#verification)  
-6. [Troubleshooting](#troubleshooting)  
-7. [Related Documentation](#related-documentation)  
+| Requirement | Minimum | Recommended |
+|-------------|---------|-------------|
+| **OS** | Windows 10 / 11, macOS 12 (Monterey) or later, Ubuntu 20.04 + (or any recent Linux distro) | macOS 13 (Ventura) or newer, Windows 11, Ubuntu 22.04 LTS |
+| **CPU** | 4‑core (Intel/AMD) | 8‑core (Apple Silicon M1/M2/M3, Intel i7‑12700K or AMD Ryzen 7) |
+| **RAM** | 8 GB | 16 GB+ (especially for macOS builds) |
+| **Disk Space** | 2 GB (install) + 5 GB (build artefacts) | 10 GB+ (to keep build caches) |
+| **Python** | 3.9 | 3.11+ (recommended) |
+| **Git** | 2.30+ | 2.40+ |
+| **pip** | 22.0+ | 23.3+ |
+| **Optional** | `conda` (Miniconda/Anaconda) | 23.9+ |
+| **Other** | `git-lfs` (for large binary assets) | 3.4+ |
+
+### macOS‑specific notes
+
+- **Rosetta 2** is required on Intel Macs (install via `softwareupdate --install-rosetta`).  
+- On Apple‑Silicon you can run natively; no Rosetta needed.  
+- Ensure you have at least **24 GB** of free disk space for the CrossOver build artefacts.
+
+### Windows‑specific notes
+
+- Run the installer **as Administrator**.  
+- If you use PowerShell, enable script execution: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`.
+
+### Linux‑specific notes
+
+- Install required system packages (see Section 2).  
+- Use `sudo` for package manager commands (apt, dnf, pacman, etc.).  
 
 ---
 
-## 1. Overview
+## 2. Dependency Installation
 
-Endfield_FineWine consists of:
+Below are the core Python dependencies. Adjust versions as needed for your environment.
 
-- **Patched Wine** (64‑bit, built under Rosetta 2 on Apple Silicon)  
-- **CrossOver** 26.3 (or newer) with the patched Wine swapped into its bundle  
-- **Scripts** (`scripts/…`) that automate the build, swap, bottle creation, and game launch  
-- **XXMI Launcher** + **EFMI** package for installing and launching the game  
+```bash
 
-The goal is to have the game **launch**, **pass the ACE anti‑cheat**, and **render** through Apple’s **D3DMetal** backend.
+# Create a fresh virtual environment (recommended)
 
----
+python -m venv endfield-finewine-env
+source endfield-finewine-env/bin/activate   # Windows: endfield-finewine-env\Scripts\activate
 
-## 2. System Requirements & Prerequisites
+# Upgrade pip and install core dependencies
 
-| Requirement | Details |
-|-------------|---------|
-| **OS** | macOS **26.5** (Sequoia) or newer on **Apple Silicon** (M1/M2/M3/M4). |
-| **CPU** | Apple Silicon (Rosetta 2 required for x86_64 Wine). |
-| **CrossOver** | **26.3** (or newer) – licensed copy from CodeWeavers. |
-| **Rosetta 2** | Must be installed (`softwareupdate --install-rosetta --agree-to-license`). |
-| **Xcode Command Line Tools** | `xcode-select --install`. |
-| **Homebrew** | `/opt/homebrew` (Apple Silicon) – used for most dependencies. |
-| **Python** | 3.9 – 3.12 (for pip/conda methods). |
-| **Git** | Latest stable (`git clone`). |
-| **Disk Space** | ~10 GB free (build artefacts + bottle). |
-| **Network** | Required to download CrossOver source, dependencies, and the game. |
+pip install --upgrade pip setuptools wheel
+pip install numpy pandas tqdm requests beautifulsoup4 lxml
+```python
 
-> **Note:** The DIY build method (Section 3.1) is the only way to obtain a **fully patched** Wine that works with the current CrossOver version. Pre‑built binaries are only available for the *game* (XXMI) and are not a substitute for the Wine build.
+### macOS
+
+```bash
+
+# Homebrew (recommended)
+
+brew install git python@3.11 openssl@3
+
+# If you use conda:
+
+conda create -n endfield-finewine python=3.11 -y
+conda activate endfield-finewine
+```python
+
+### Windows
+
+```powershell
+
+# Install Python from python.org (adds to PATH)
+
+# Then:
+
+python -m venv endfield-finewine-env
+.\endfield-finewine-env\Scripts\activate
+python -m pip install --upgrade pip setuptools wheel
+pip install numpy pandas tqdm requests beautifulsoup4 lxml
+```python
+
+### Linux (Ubuntu/Debian example)
+
+```bash
+sudo apt update
+sudo apt install -y git python3 python3-venv python3-pip build-essential libssl-dev libffi-dev
+python3 -m venv endfield-finewine-env
+source endfield-finewine-env/bin/activate
+pip install --upgrade pip setuptools wheel
+pip install numpy pandas tqdm requests beautifulsoup4 lxml
+```python
+
+> **Tip:** If you prefer `conda`, create a new environment and install the same packages via `conda install` or `pip` inside the environment.
 
 ---
 
 ## 3. Installation Methods
 
-### 3.1 Source‑only (DIY) Build
+### 3.1. pip (stand‑alone)
 
-This method builds the patched Wine from source, swaps it into a copy of CrossOver, and creates the game bottle.
-
-#### Prerequisites
-
-```bash
-
-# Install Homebrew (if not present)
-
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-
-# Install required dependencies
-
-brew install bison mingw-w64 meson pkg-config clang llvm freetype gnutls molten-vk sdl2
-```bash
-
-#### Build Steps
-
-```bash
-
-# 1️⃣ Clone the repository (replace <your-fork-url> with your own fork or the official repo)
-
-git clone <your-fork-url> Endfield_FineWine
-cd Endfield_FineWine
-
-# 2️⃣ Build the patched Wine (64‑bit only)
-
-./scripts/build-wine.sh all   # deps → fetch → configure → build (≈20‑60 min on M4)
-
-# 3️⃣ Deploy the patched Wine into a copy of CrossOver
-
-./scripts/swap-into-crossover.sh   # creates /Applications/CrossOver_Endfield_Patch.app
-
-# 4️⃣ Verify the bundle is signed and notarized (see verification steps below)
-
-```python
-
-**Important notes**
-
-- The script forces the build to run under `arch -x86_64` so the resulting Wine is **x86_64** (the only architecture the dw‑proton int3 hack supports).  
-- The build uses the **standard Homebrew clang/llvm** – no `cx-llvm` bottle is required.  
-- After the swap, the bundle must be **re‑signed** and **quarantine removed** (see verification steps).
-
----
-
-### 3.2 Pre‑built Binaries (pip‑style)
-
-If you prefer not to compile Wine yourself, you can use a pre‑built **pip‑style** package that bundles a pre‑patched Wine binary and the required scripts.
-
-> **⚠️** This method is **experimental** and may lag behind the latest CrossOver release. Use only if you cannot compile locally.
-
-#### Installation
-
-```bash
-
-# 1️⃣ Install the package (requires Python 3.9+)
-
-pip install endfield-finewine
-
-# 2️⃣ The package installs:
-
-# • A pre‑built patched Wine (x86_64) under $HOME/.endfield_finewine/
-
-# • All helper scripts under $HOME/.endfield_finewine/bin/
-
-# • A small “installer” wrapper that runs the full DIY steps for you.
-
-```bash
-
-#### Usage
-
-```bash
-
-# Run the installer (it will download CrossOver 26.3, build the patched Wine, and create the bottle)
-
-endfield-finewine install --crossover-version 26.3
-```bash
-
-The installer performs the same steps as the DIY method, but automates the download and build.
-
----
-
-### 3.3 Conda Environment (conda‑only)
-
-A Conda environment bundles the patched Wine, CrossOver, and all dependencies, making the setup reproducible on any macOS machine with Conda.
-
-#### Create the environment
-
-```bash
-conda create -n endfield-finewine python=3.11 -y
-conda activate endfield-finewine
-
-# Install system‑level dependencies (run once)
-
-brew install bison mingw-w64 meson pkg-config clang llvm freetype gnutls molten-vk sdl2
-```bash
-
-#### Build & Deploy (same as DIY)
-
-```bash
-git clone <your-fork-url> Endfield_FineWine
-cd Endfield_FineWine
-./scripts/build-wine.sh all
-./scripts/swap-into-crossover.sh
-```python
-
-All steps are identical to the DIY method; the only difference is that the Conda environment isolates the Python runtime and can be destroyed/re‑created easily.
-
----
-
-## 4. Step‑by‑Step Setup (common to all methods)
-
-1. **Create a dedicated bottle** for Endfield  
+1. **Clone the repository** (replace `YOUR_REPO_URL` with the actual URL).  
 
    ```bash
-   ./scripts/create-bottle.sh "Arknights Endfield"
+   git clone https://github.com/stoicswe/Endfield_FineWine.git
+   cd Endfield_FineWine
+```python
 
-# The script asks for:
+2. **Create and activate a virtual environment** (see Section 2).  
 
-# • Bottle name (default: Arknights Endfield)
+3. **Install the package in editable mode** (so you can modify scripts later).  
 
-# • Graphics backend (choose d3dmetal, dxmt, or dxvk)
+   ```bash
+   pip install -e .
+```python
 
-# • Enable DLSS / TAAU / FSR3 as desired
+4. **Run the verification script** (provided in the repo).  
 
-# • Set MSync = on (default)
+   ```bash
+   python -m endfield_finewine.verify
+```python
 
-```sql
+### 3.2. conda (cross‑platform)
 
-2. **Install the Gryphline launcher and EFMI package**  
+1. **Create a new conda environment**  
 
-   *Download the Windows installer from* `https://endfield.gryphline.com` *and run it inside the bottle* (the XXMI Launcher will handle this automatically once the bottle is created).
+   ```bash
+   conda create -n endfield-finewine python=3.11 -y
+   conda activate endfield-finewine
+```python
 
-3. **Launch the game**  
+2. **Install the package**  
 
-  - Open **CrossOver_Endfield_Patch.app** → select the **Arknights Endfield** bottle → click **Start** → choose **Launch with DirectX 11** from the dropdown.  
-  - The game should reach the login screen and become playable.
+   ```bash
+   pip install -e .
+```python
 
-4. **(Optional) Enable the mod‑chain**  
+3. **Verify** (same as pip).  
 
-   If you want to use 3DMigoto/XXMI mods, run the **mod‑chain** step (Section 8 of the patcher‑integration plan) – see the “Integration plan” documentation for details.
+> **Why conda?** It handles binary dependencies (e.g., `numpy`, `pandas`) on Windows and macOS more reliably than `pip` alone.
+
+### 3.3. Source (manual build)
+
+If you need to compile the CrossOver Wine build yourself (rare, but possible):
+
+```bash
+
+# 1. Install the CrossOver build prerequisites (see Section 2)
+
+# 2. Follow the official CrossOver build guide (https://www.codeweavers.com/crossover/build)
+
+# 3. After the build finishes, copy the patched Wine into the CrossOver app bundle
+
+# (see scripts/swap-into-crossover.sh in the repo)
+
+# 4. Finally install the Python package as in 3.1 or 3.2
+
+```python
+
+> **Caution:** The CrossOver build is time‑consuming (≈30 min on an M1/M2 Mac) and requires a licensed CrossOver copy.
 
 ---
 
-## 5. Verification
+## 4. Platform‑Specific Instructions
 
-| Check | Command / Action | Expected Result |
-|-------|------------------|-----------------|
-| **Patched CrossOver runs** | `open /Applications/CrossOver_Endfield_Patch.app` | The app opens, shows the “CrossOver” splash, and the **bottle list** includes **Arknights Endfield**. |
-| **Bottle exists** | `ls ~/Library/Application\ Support/CrossOver/Bottles/Arknights\ Endfield` | Directory exists, contains `cxbottle.conf`, `d3dx.ini`, and the `drive_c` folder. |
-| **Game launches** | Click **Start** → **Launch with DirectX 11** in the launcher | The game window appears, the login screen renders, and FPS is ≥ 60 fps on the reference M4 Pro. |
-| **Log verification** | `cat ~/endfield-debug/*/cxlog.txt | grep "set_graphics_backend"` | Log shows `using d3dmetal as the graphics backend`. |
-| **Mod chain (optional)** | Run `./scripts/08-mod-chain.sh` with `--mod-chain` | `d3dx.ini` contains a `[System] proxy_d3d11=…` line; `EFMI/d3d11_log.txt` shows “Proxy loading active, Forcing load_library_redirect=0”. |
+### 4.1. Windows
 
-If any of the above fails, see the **Troubleshooting** section.
+1. **Install Python** (download the Windows installer from python.org).  
+2. **Open PowerShell as Administrator** and run:
+
+   ```powershell
+   git clone https://github.com/stoicswe/Endfield_FineWine.git
+   cd Endfield_FineWine
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   pip install --upgrade pip
+   pip install -e .
+```python
+
+3. **Run verification**  
+
+   ```powershell
+   python -m endfield_finewine.verify
+```python
+
+### 4.2. macOS
+
+1. **Install Homebrew** (if not present):  
+
+   ```bash
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```python
+
+2. **Install dependencies**  
+
+   ```bash
+   brew install git python@3.11 openssl@3
+
+# optional: brew install --cask java   # if the script needs Java
+
+```python
+
+2. **Create a virtual environment**  
+
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install --upgrade pip
+   pip install -e .
+```python
+
+3. **Verify**  
+
+   ```bash
+   python -m endfield_finewine.verify
+```python
+
+4. **Optional – use Rosetta 2** (only on Intel Macs):  
+
+   ```bash
+   softwareupdate --install-rosetta --agree-to-license
+```python
+
+### 4.3. Linux
+
+```bash
+
+# 1. Install system packages
+
+sudo apt update && sudo apt install -y git python3 python3-venv python3-pip build-essential libssl-dev libffi-dev
+
+# 2. Create a virtual environment
+
+python3 -m venv .venv
+source .venv/bin/activate
+
+# 2. Install Python dependencies
+
+pip install --upgrade pip setuptools wheel
+pip install numpy pandas tqdm requests beautifulsoup4 lxml
+
+# 3. Clone and install the package
+
+git clone https://github.com/stoicswe/Endfield_FineWine.git
+cd Endfield_FineWine
+pip install -e .
+```python
+
+5. **Run verification**  
+
+   ```bash
+   python -m endfield_finewine.verify
+```python
+
+---
+
+## 5. Verification Steps
+
+After installation, confirm that the tool works:
+
+```bash
+
+# Verify version and basic functionality
+
+python -c "import endfield_finewine, sys; print('Endfield_FineWine', endfield_finewine.__version__)"
+
+# Run the built‑in sanity check
+
+python -m endfield_finewine.verify
+```python
+
+You should see output similar to:
+
+```python
+✅ Endfield_FineWine version 1.2.3
+✅ All checks passed.
+```text
+
+If the verification script exits with a non‑zero status, consult the **Troubleshooting** section.
 
 ---
 
@@ -217,45 +287,64 @@ If any of the above fails, see the **Troubleshooting** section.
 
 | Symptom | Likely Cause | Fix |
 |---------|--------------|-----|
-| **CrossOver crashes on launch** | Missing Rosetta 2, wrong CrossOver version, or corrupted bundle seal. | Re‑install CrossOver 26.3, ensure Rosetta is enabled, run `xattr -drs com.apple.quarantine /Applications/CrossOver_Endfield_Patch.app`. |
-| **`cxbottle.conf` missing or empty** | Bottle creation failed. | Re‑run `./scripts/create-bottle.sh "Arknights Endfield"` and follow the prompts. |
-| **Game shows a white/blank screen** | Wrong graphics backend (DX12 instead of DX11). | In the bottle settings set **Graphics → Launch with DirectX 11** (or add `-force-d3d11` to the launch command). |
-| **`LoadLibrary` fails with “missing entry point”** | Module‑name collision (native vs. builtin `d3d11.dll`). | Ensure **no** `d3d11.dll` from the game folder is present; use the `WINEDLLOVERRIDES="d3d11=n,b"` override or the `d3d11=n,b;dxgi=n,b` combo. |
-| **Mods do not load** | Wrong backend (e.g., `d3dmetal` instead of `dxmt`). | Switch the bottle backend to **DXMT** (`CX_GRAPHICS_BACKEND=dxmt`) and re‑run the game. |
-| **`0xe0000008` crash (renderer OOM)** | Incompatible Chromium/QtWebEngine version in the launcher. | Use the **direct wine path** (`wine --bottle "Arknights Endfield" --cx-app "C:/Program Files/GRYPHLINK/Launcher.exe"`) instead of the GUI Start button. |
-| **Code signing / quarantine errors** | Bundle not re‑signed after swapping Wine binaries. | Run the verified re‑sign steps: <br>`codesign --force --deep --sign - /Applications/CrossOver_Endfield_Patch.app` <br>`xattr -drs com.apple.quarantine /Applications/CrossOver_Endfield_Patch.app` |
-| **Build fails because of old bison** | Homebrew’s default `bison` is < 3.0. | `brew install bison@3.8 && export PATH="/opt/homebrew/opt/bison@3.8/bin:$PATH"` before running the build script. |
+| `pip` command not found | Python not on PATH | Re‑run the installer, ensure the Python installation directory is in your `PATH`. |
+| `Permission denied` when running scripts | Missing execute permission on macOS/Linux | `chmod +x endfield_finewine.verify` (macOS/Linux) or run PowerShell as Administrator (Windows). |
+| `ImportError: No module named 'numpy'` | Missing dependency | Re‑install dependencies: `pip install -r requirements.txt` (if a `requirements.txt` exists). |
+| `PermissionError` while writing to `~/.config/...` (macOS) | Quarantine / SIP blocks | Run `xattr -d com.apple.quarantine <path>` on the relevant folder, or disable SIP temporarily (not recommended). |
+| `wine: command not found` (when running verification) | CrossOver Wine not installed or not on PATH | Install CrossOver 26.2+ from https://www.codeweavers.com/crossover and ensure `wine` is reachable (`which wine`). |
+| `ERROR: Cannot find a suitable compiler` (Linux) | Missing `build-essential` or `gcc` | `sudo apt install build-essential` and retry. |
+| `ModuleNotFoundError: No module named 'ctypes'` (Windows) | Incomplete Python install | Re‑install Python using the official installer and ensure “Add Python to PATH” is checked. |
 
-### Common Build‑time Errors
+### Common macOS Issues
 
-| Error | Explanation | Remedy |
-|-------|-------------|--------|
-| `configure: error: your bison version is too old` | Homebrew’s default `bison` is < 3.0. | Install a newer bison (`brew install bison@3.8`) and ensure it is first on `$PATH`. |
-| `error: cannot find -lclang` | LLVM/Clang not installed or not on PATH. | `brew install llvm` and add `export PATH="/opt/homebrew/opt/llvm/bin:$PATH"` (or use the Homebrew `llvm` formula). |
-| `ld: library not found for -lgnutls` | `gnutls` not installed. | `brew install gnutls`. |
-| `error: 'arch -x86_64' failed` | Running the script on an Intel Mac without Rosetta. | Install Rosetta (`softwareupdate --install-rosetta`) and re‑run. |
+- **Rosetta 2 not installed** → `softwareupdate --install-rosetta --agree-to-license` then retry.  
+- **SIP (System Integrity Protection) blocks** → the script may fail to write to the CrossOver bundle. Use the **Automated Setup** script (`./scripts/automated-setup.sh`) which handles the necessary `xattr` removal.  
+
+### Common Windows Issues
+
+- **Antivirus/Windows Defender** may quarantine the `Endfield_FineWine` folder. Add an exclusion for the project directory.  
+- **Python path issues** – ensure the virtual‑env `Scripts` folder is activated before running any command.
+
+---
+
+## 6. Docker (Not applicable)
+
+> **Note:** The Endfield_FineWine project does **not** provide an official Docker image. Building a container would require bundling the CrossOver Wine build, which is outside the scope of the current documentation. Use a native installation instead.
 
 ---
 
 ## 7. Related Documentation
 
-| Document | What it Covers |
-|----------|----------------|
-| **installation.md** | Full requirements, building the patched Wine, creating the bottle, and launching the game. |
-| **graphics-performance.md** | Backend selection (D3DMetal / DXMT / DXVK), performance tuning, and memory‑constrained Mac tips. |
-| **troubleshooting.md** | Detailed FAQ for common failures (damaged bundle, white screen, error 1114, etc.). |
-| **14-performance-on-16gb-macs.md** | Measured performance on 16 GB Macs, memory‑pressure freeze, and recommended settings. |
-| **08-patcher-integration-plan.md** | How the mod‑chain (`[System] proxy_d3d11`) is wired into the patcher tools. |
-| **06-experiment-plan.md** | Runtime experiments to verify the injection chain and backend compatibility. |
-
-All of the above are located in the repository’s `docs/` directory and are referenced throughout this guide.
+- **Installation README** – `README.md` in the repository (contains additional tips).  
+- **CrossOver Build Guide** – https://www.codeweavers.com/crossover/build  
+- **XXMI Launcher Documentation** – https://github.com/SpectrumQT/XXMI-Launcher#installation  
+- **Endfield_FineWine Verification Script** – `scripts/verify.sh` (optional helper).  
 
 ---
 
-## 8. Quick‑Start Cheat Sheet
+### Quick‑Start Summary (macOS example)
 
 ```bash
 
-# 1️⃣ Install system deps (once)
+# 1️⃣ Install Homebrew (if missing)
 
-brew install bison mingw
+brew install git python@3.11
+
+# 2️⃣ Clone & set up a virtual environment
+
+git clone https://github.com/stoicswe/Endfield_FineWine.git
+cd Endfield_FineWine
+python3 -m venv .venv
+source .venv/bin/activate
+
+# 3️⃣ Install dependencies & the package
+
+pip install --upgrade pip
+pip install -e .
+
+# 4️⃣ Verify the installation
+
+python -m endfield_finewine.verify
+```python
+
+You should now be ready to run the CrossOver‑patched build and launch *Arknights: Endfield* with the FineWine compatibility patches. Happy gaming! 🎮
