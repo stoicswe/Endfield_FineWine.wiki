@@ -1,59 +1,40 @@
-# Running the Game
+# Running Arknights: Endfield on macOS
 
-Complete guide to launching and playing **Arknights: Endfield** on Apple Silicon macOS with the FineWine-patched CrossOver.
-
----
-
-## Overview
-
-After completing the [installation](installation.md), you'll run the game through the **Gryphline launcher** — this is the only supported launch method. The launcher handles game updates, authentication, and passes the required `-force-d3d11` flag to the game executable.
-
-> **⚠️ Important:** Starting `Endfield.exe` directly (via `scripts/launch-endfield.sh` or manual `wine` commands) is **not supported** and can stop at a black window on recent game builds. Always use the Gryphline launcher.
+> **Part of the [Getting Started](../README.md) guide** — This page covers launching and playing the game after you've completed the [installation](installation.md). For build/deploy steps, see [Installation & Setup](installation.md). For graphics backend selection and performance tuning, see [Graphics & Performance](graphics-performance.md).
 
 ---
 
-## Supported Launch Method: Gryphline Launcher
+## Quick Launch Checklist
 
-### 1. Open the Patched CrossOver App
+Before launching, verify:
 
-Launch the patched CrossOver, **not** the stock one:
-
-```bash
-open /Applications/CrossOver_Endfield_Patch.app
-```bash
-
-### 2. Select the Bottle
-
-In CrossOver's bottle list, choose **Arknights Endfield**.
-
-### 3. Start the Launcher
-
-Click the **Start** button (▶️) next to **GRYPHLINK** / **Launcher.exe** in the bottle's program list.
-
-> **If the launcher window opens then immediately closes:** This is a known Chromium/QtWebEngine renderer crash on the GUI Start path. Use the direct command-line launch instead (see [Workaround: Direct Launcher Launch](#workaround-direct-launcher-launch) below).
-
-### 4. Select "Launch with DirectX 11"
-
-Once the Gryphline launcher window appears:
-
-1. Click the **dropdown arrow (▼)** next to the large **Start** button
-2. Select **Launch with DirectX 11**
-
-![Launch with DirectX 11](../docs/screenshot_2026.09.28.png)
-
-This passes `-force-d3d11` to the game, selecting the DirectX 11 renderer which translates via **DXMT** (or D3DMetal) to Apple's Metal API.
-
-### 5. Log In and Play
-
-- Sign in with your Gryphline/Hypergryph account
-- Let the launcher download/update the game if needed
-- Click **Start** (now showing "Launch with DirectX 11") to enter the game
+- [ ] **Patched CrossOver** is at `/Applications/CrossOver_Endfield_Patch.app` (not the stock CrossOver)
+- [ ] **Bottle** named `Arknights Endfield` exists in the patched app
+- [ ] **Gryphline launcher** is installed in that bottle
+- [ ] **Game files** are downloaded via the launcher
+- [ ] **Background apps** closed (browsers, Discord, etc.) — see [Performance](performance.md#thermal--cpu-behaviour)
 
 ---
 
-## Workaround: Direct Launcher Launch
+## Supported Launch Method
 
-If the launcher crashes immediately when started from CrossOver's GUI (a QtWebEngine/Chromium issue unrelated to ACE), launch it from Terminal:
+### Via the Gryphline Launcher (Recommended)
+
+This is the **only supported way** to run Endfield with FineWine.
+
+1. Open **`CrossOver_Endfield_Patch.app`** (the patched copy, not the stock CrossOver)
+2. Select the **`Arknights Endfield`** bottle
+3. Click **Start** → choose **`GRYPHLINK`** / **`Launcher.exe`**
+4. In the launcher window, click the **dropdown next to the Start button**
+5. Select **`Launch with DirectX 11`**
+
+> **Why this works:** The launcher passes `-force-d3d11` to the game, selecting the DirectX 11 renderer which translates cleanly through D3DMetal/DXMT. The plain "Start" button uses the game's default renderer (Vulkan/DX12), which fails on macOS.
+
+### If the Launcher Closes Immediately
+
+The launcher's QtWebEngine renderer crashes when started via CrossOver's GUI "Start" button. This is a known Chromium-under-Wine issue ([details](project-information/15-launcher-qtwebengine-crash.md)).
+
+**Workaround:** Launch the launcher from Terminal:
 
 ```bash
 CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
@@ -61,166 +42,187 @@ CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver
   --cx-app "C:/Program Files/GRYPHLINK/Launcher.exe"
 ```bash
 
-This bypasses the CrossOver GUI's `cxmenu` path and keeps the launcher's Chromium renderer alive. Once the launcher window is up, use **Launch with DirectX 11** as normal.
-
-> **Details:** [Launcher QtWebEngine Crash](project-information/15-launcher-qtwebengine-crash.md) — the crash is `0xe0000008` in `QtWebEngineProcess.exe` compositor threads; no Wine syscall fails, so it's not patchable from our side.
-
----
-
-## Graphics Backend & Renderer Selection
-
-### Recommended: DXMT + DirectX 11 (Best Performance)
-
-| Setting | Value |
-|---------|-------|
-| **CrossOver Backend** | `dxmt` (`CX_GRAPHICS_BACKEND=dxmt`) |
-| **Game Renderer** | DirectX 11 (`-force-d3d11` via launcher) |
-| **Upscaling** | TAAU or AMD FSR3 (DLSS broken on stock DXMT 0.80) |
-
-This is the **default configuration** set by `scripts/create-bottle.sh` and the Patcher's Automated Setup.
-
-> **Why DXMT?** DirectX 11 → Metal translation is thinner than D3DMetal's path, uses ~50% less RAM (8–12 GB vs 16 GB), and provides stable frame pacing. See [Technical Architecture → Graphics Pipeline](technical.md#graphics-translation-pipeline).
-
-### Alternative: D3DMetal + DirectX 11
-
-If DXMT has issues, switch the bottle backend:
-
-```bash
-
-# Via script (updates cxbottle.conf)
-
-BACKEND=d3dmetal UPDATE=1 ./scripts/create-bottle.sh
-```bash
-
-Or in CrossOver GUI: **Bottle → Advanced Settings → Graphics → D3DMetal**.
-
-| Backend | Pros | Cons |
-|---------|------|------|
-| **DXMT** | Best FPS, lowest RAM, stable pacing | Stock 0.80: DLSS broken (use TAAU/FSR3) |
-| **D3DMetal** | DLSS via MetalFX works | Higher RAM (~16 GB), lower FPS |
-| **DXVK** | Vulkan path | Slow shader compilation, no DLSS, EFMI mods fail |
-| **Vulkan (MoltenVK)** | ~Half GPU memory vs DX11 | No DLSS, GPU hang in Snowy Forest (fixed in patched MoltenVK) |
-
-### Switching to Vulkan Renderer (Advanced)
-
-The game's native Vulkan renderer works through the **patched MoltenVK** bundled in the FineWine Patcher (1.4.2+). Not recommended for general play.
-
-```bash
-
-# Direct launch only (unsupported)
-
-GFXARGS=-force-vulkan ./scripts/launch-endfield.sh
-```python
-
-**Requirements:**
-- Patched MoltenVK (bundled in Patcher 1.1.0+, or build via `scripts/build-moltenvk.sh`)
-- Delete `vulkan_pso_cache.bin` after any MoltenVK update (see [Troubleshooting → Vulkan Pipeline Cache](troubleshooting.md#vulkan-pipeline-cache))
-- Use TAAU or AMD FSR3 (no DLSS under Vulkan)
-
----
-
-## In-Game Graphics Settings (Recommended)
-
-### For M4 Pro / M3 Pro / M4 Max (24 GB+)
-
-| Setting | Value |
-|---------|-------|
-| **Graphics Quality** | Custom |
-| **Resolution** | Native (e.g., 2560×1600) or 1080p |
-| **FPS Cap** | 120 (or 60 for steadier pacing) |
-| **V-Sync** | Off |
-| **Upscaler** | TAAU (stock DXMT) / DLSS (with NGX fix) |
-| **Texture Quality** | High |
-| **Volumetric Fog / Cloud** | Low / Off |
-| **Shadow Quality** | Medium |
-| **Anisotropic Filtering** | ×4 |
-| **Ambient Occlusion** | Low |
-| **Screen Space Reflections** | Off |
-| **NVIDIA Reflex** | On |
-| **DLSS Mode** | DLAA (native AA) or Quality |
-
-### For 16 GB Macs (M1/M2/M3/M4 Base)
-
-Memory is the bottleneck. See [Performance on 16 GB Macs](14-performance-on-16gb-macs.md) for full details.
-
-| Setting | Value |
-|---------|-------|
-| **Graphics Quality** | Very Low → Custom |
-| **Texture Quality** | **Medium** (main memory lever) |
-| **Resolution** | 1080p or 70–80% render scale |
-| **Volumetric Fog / Cloud** | Off / Very Low |
-| **Shadows / Vegetation / Scene Details** | Low / Very Low |
-| **Upscaler** | TAAU or FSR3 Native AA |
-| **FPS Cap** | 60 (reduces memory pressure) |
-| **Background Apps** | **Quit all** (browsers, Discord, etc.) |
-
-> **⚠️ MacBook Air (any chip): NOT RECOMMENDED** — no active cooling → severe thermal throttling → unplayable stutter/freezes.
+Once the launcher is open, use its **Launch with DirectX 11** dropdown as normal.
 
 ---
 
 ## Launch Options Reference
 
-### Gryphline Launcher (Supported)
+| Method | Command / Action | Supported? | Notes |
+|--------|------------------|------------|-------|
+| **Launcher → Launch with DirectX 11** | GUI dropdown | ✅ **Yes** | Primary supported method |
+| **Launcher → Start (plain)** | GUI button | ❌ No | Uses default renderer (DX12/Vulkan) → white screen |
+| **`scripts/launch-endfield.sh`** | Direct `Endfield.exe` launch | ⚠️ Reference only | Can stop at black window on recent builds |
+| **`wine --cx-app Endfield.exe -force-d3d11`** | Direct with flag | ⚠️ Reference only | Bypasses launcher session setup |
 
-| Option | How to Set |
-|--------|------------|
-| `-force-d3d11` | Dropdown → **Launch with DirectX 11** |
-| `-force-vulkan` | Not available in launcher UI |
+### Why Direct Launch Isn't Supported
 
-### Direct Launch (Unsupported — Reference Only)
+- The launcher establishes the game's working directory and session state
+- Direct launches can hit `unityplayer.dll` init failure (Windows error **1114**)
+- Recent game builds may show a black window and never progress
+- The launcher also handles game updates and authentication
+
+---
+
+## Graphics Backend & Renderer
+
+The game's renderer and CrossOver's backend are **two independent settings**:
+
+| Game Renderer (set in launcher) | CrossOver Backend (bottle setting) | Result |
+|--------------------------------|-----------------------------------|--------|
+| **DirectX 11** (`-force-d3d11`) | **DXMT** (`CX_GRAPHICS_BACKEND=dxmt`) | ⭐ **Best** — 120 FPS on M4 Pro, ~8–12 GB RAM |
+| DirectX 11 | D3DMetal | 🔶 Works, slower, ~16 GB RAM |
+| Vulkan (`-force-vulkan`) | (uses MoltenVK, not bottle backend) | ✅ Works, ~half GPU memory, smoother pacing |
+| DirectX 12 (default) | Any | ❌ White screen — `vkd3d` can't compile DXIL shaders |
+
+### Recommended Configuration (2026-10)
+
+```ini
+
+# Bottle: Arknights Endfield
+
+CX_GRAPHICS_BACKEND = dxmt
+WINEMSYNC = 1
+DXMT_ENABLE_NVEXT = 1   # DLSS via MetalFX (needs DXMT NGX fix)
+```bash
+
+> **DLSS Note:** CrossOver 26.3's bundled DXMT 0.80 has an NGX resource-parameter bug causing black screen with DLSS. Use **TAAU** or **AMD FSR3** on stock DXMT. The fix from [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235) enables DLSS via MetalFX — not included in FineWine 1.2.3. See [Technical: DLSS under DXMT](technical.md#dlss-under-dxmt-stock-and-patched-builds).
+
+### Changing the Backend
 
 ```bash
 
-# DirectX 11 (DXMT backend)
+# Via script (re-applies all recommended settings)
 
-./scripts/launch-endfield.sh
+UPDATE=1 BACKEND=dxmt ./scripts/create-bottle.sh
 
-# DirectX 11 with custom args
+# Or manually in CrossOver_Endfield_Patch.app:
 
-GFXARGS="-force-d3d11 -screen-fullscreen 1" ./scripts/launch-endfield.sh
+# Bottle → Advanced Settings → Graphics → DXMT
 
-# Vulkan (patched MoltenVK required)
+# Enable: MSync, DLSS (MetalFX)
 
-GFXARGS="-force-vulkan" ./scripts/launch-endfield.sh
+```yaml
 
-# Debug logging (light)
+---
 
+## In-Game Graphics Settings
+
+Once at the login screen, configure these for best performance:
+
+| Setting | Recommended Value | Reason |
+|---------|-------------------|--------|
+| **Graphics Quality** | Custom | Fine-tune per below |
+| **Resolution** | 1080p or 70–80% render scale | Reduces GPU memory pressure |
+| **FPS Cap** | 60 or 120 | 60 = steadier pacing; 120 = max if stable |
+| **V-Sync** | Off | Lower latency |
+| **Texture Quality** | Medium (Low on 16 GB) | Main memory lever — textures live in unified memory |
+| **Shadow Quality** | Very Low | Adds draw calls (CPU bottleneck) |
+| **Volumetric Fog / Cloud** | Off / Very Low | Expensive GPU effects |
+| **Image Enhancement** | TAAU or AMD FSR3 Native AA | DLSS broken on stock DXMT 0.80 |
+| **NVIDIA Reflex** | On | Reduces latency |
+| **Chromatic Aberration** | Off | Free sharpness gain |
+| **Sharpening** | 0.3–0.5 | Helps with upscaler softness |
+
+> **16 GB Macs:** See [Performance on 16 GB Macs](14-performance-on-16gb-macs.md) — memory is the limit. Close all background apps, use Low/Medium textures, cap at 60 FPS.
+
+---
+
+## Runtime Troubleshooting
+
+### White / Blank Screen
+
+**Cause:** Game reset to DirectX 12 renderer (common after game updates).
+
+**Fix:** Use **Launch with DirectX 11** in the launcher dropdown. Do **not** overwrite CrossOver's `d3d11/d3d12/dxgi.dll` with `apple_gptk` copies — that breaks `unityplayer.dll` (error 1114).
+
+### Black Window on Launch
+
+**Cause:** Direct launch without launcher, or DX12 renderer selected.
+
+**Fix:**
+1. Launch via launcher with **Launch with DirectX 11**
+2. If using `launch-endfield.sh`, add `-force-d3d11` (but prefer launcher)
+
+### Game Freezes, Sound Continues (16 GB Macs)
+
+**Cause:** Memory-pressure freeze — unified memory exhausted, compressor stalled.
+
+**Fix:**
+1. Force-quit `Endfield.exe` (progress saved server-side)
+2. Close background apps, lower Texture Quality, cap FPS at 60
+3. See [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md#the-memory-pressure-freeze)
+
+### Launcher Won't Stay Open
+
+**Cause:** QtWebEngine renderer crash under CrossOver GUI path.
+
+**Fix:** Launch launcher via Terminal (see [If the Launcher Closes Immediately](#if-the-launcher-closes-immediately)).
+
+### "CrossOver_Endfield_Patch is damaged"
+
+**Cause:** Bundle signature seal broken after manual edits.
+
+**Fix:** Re-run `./scripts/swap-into-crossover.sh` (re-seals the bundle). Or manually:
+```bash
+xattr -drs com.apple.quarantine /Applications/CrossOver_Endfield_Patch.app
+xattr -rd com.apple.FinderInfo /Applications/CrossOver_Endfield_Patch.app
+codesign --force --sign - --preserve-metadata=entitlements /Applications/CrossOver_Endfield_Patch.app
+codesign --verify --deep --strict /Applications/CrossOver_Endfield_Patch.app
+```bash
+
+### Two Game Instances Running
+
+**Cause:** Launcher start + direct launch, or double-click.
+
+**Fix:** Quit both (`pkill -9 Endfield.exe wineserver`), restart one via launcher.
+
+---
+
+## Debug Logging
+
+### Lightweight (errors only, safe for gameplay)
+
+```bash
 DEBUG=light ./scripts/launch-endfield.sh
 
-# Debug logging (full CrossOver log — heavy)
+# Log: ~/endfield-debug/<timestamp>/cxlog.txt
 
+```bash
+
+### Full CrossOver Log (heavy, for bug reports)
+
+```bash
 DEBUG=1 ./scripts/launch-endfield.sh
-```text
+```bash
 
-### Steam + NotProton
+### Manual Wine Debug Channels
 
-If using [NotProton integration](notproton.md), set in Steam **Properties → General → Launch Options**:
+```bash
+CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
+"$CXR/bin/wine" --bottle "Arknights Endfield" --wait-children \
+  --debugmsg "err+all,+seh,+module,+loaddll" \
+  --cx-app "C:/Program Files/GRYPHLINK/Launcher.exe"
+```bash
 
-```text
--force-d3d11
-```css
+> **Note:** Use `--debugmsg`, not `WINEDEBUG` — CrossOver's wrapper overwrites `WINEDEBUG`.
 
 ---
 
 ## Performance Monitoring
 
-### Metal Performance HUD (Real-time FPS, GPU, Memory)
+### Real-Time Metals HUD
 
-Enable via the Patcher app: **Tools → Metal HUD…** → choose overlay style.
-
-Or via script:
-
+Enable Apple's Metal Performance HUD for live FPS, frame timing, GPU memory:
 ```bash
 METAL_HUD=1 ./scripts/create-bottle.sh
 
-# Or update existing bottle:
+# Or in Patcher app: Tools → Metal HUD…
 
-METAL_HUD=1 UPDATE=1 ./scripts/create-bottle.sh
 ```bash
+Restart the bottle after toggling.
 
-Restart the bottle after toggling. The HUD shows FPS, frame time, GPU utilization, and Metal memory usage in-game.
-
-### Command-Line Monitoring
+### Command-Line Diagnostics
 
 ```bash
 
@@ -228,13 +230,9 @@ Restart the bottle after toggling. The HUD shows FPS, frame time, GPU utilizatio
 
 sysctl vm.swapusage
 
-# System memory pressure
+# Memory pressure
 
 memory_pressure | tail -1
-
-# Top memory consumers
-
-top -l 1 -o mem -n 10 -stats command,mem
 
 # GPU utilization & VRAM
 
@@ -244,101 +242,50 @@ ioreg -r -d 1 -w 0 -c IOAccelerator | grep -oE '"(Device Utilization %|In use sy
 
 ps -M -p "$(pgrep -f 'Endfield[.]exe' | head -1)"
 
-# 5-second call stack sample (look for MTLCompiler / AGXMetal)
+# 5-second call stack sample (look for MTLCompiler/AGXMetal)
 
 sample "$(pgrep -f 'Endfield[.]exe' | head -1)" 5 1
 ```bash
 
 ---
 
-## Common Runtime Issues
+## Mods (EFMI / XXMI)
 
-| Symptom | Cause | Fix |
-|---------|-------|-----|
-| **White/blank screen** | Game reset to DirectX 12 after update | Use **Launch with DirectX 11** in launcher |
-| **Black screen with DLSS on** | DXMT 0.80 NGX bug | Use **TAAU** or **AMD FSR3**; DLSS needs [NGX fix](technical.md#dlss-under-dxmt-stock-and-patched-builds) |
-| **Launcher opens then closes** | QtWebEngine renderer crash | Use [direct launcher launch](#workaround-direct-launcher-launch) |
-| **Freeze with sound playing (16 GB)** | Memory pressure freeze | Force-quit, close apps, relaunch; see [16 GB guide](14-performance-on-16gb-macs.md#the-memory-pressure-freeze) |
-| **Vulkan: logged out in Snowy Forest** | GPU hang → WindowServer kill | Use patched MoltenVK (Patcher 1.1.0+) or play area in DX11 |
-| **Vulkan: stretched bushes/grass** | Stale `vulkan_pso_cache.bin` | Delete cache, let game rebuild |
-| **Two game instances running** | Launcher + direct launch both active | Quit both, start one via launcher |
-| **"CrossOver_Endfield_Patch is damaged"** | Broken code signature | Re-run `./scripts/swap-into-crossover.sh` (re-seals bundle) |
+Mod support is **experimental** and requires additional configuration:
 
-Full troubleshooting: [troubleshooting.md](troubleshooting.md)
+1. Install XXMI Launcher + EFMI in the bottle
+2. Apply the **mod chain** fix so 3DMigoto hands off to CrossOver's D3D11 backend:
+   ```bash
+   MOD_CHAIN=1 ./scripts/swap-into-crossover.sh
+
+# Or in Patcher app: Mod chain (EFMI) → Apply
+
+```bash
+3. Launch via XXMI Launcher (not Gryphline directly)
+
+See [Mod Injection Research](../mod-injection/README.md) for full details, load-order mechanics, and the `[System] proxy_d3d11` chain configuration.
 
 ---
 
-## Modding (EFMI / XXMI Launcher)
+## Steam / NotProton Integration
 
-Character mods via **EFMI** (XXMI Launcher) work on the DX11 path with proper DLL chaining.
-
-### Quick Setup
-
-1. Install XXMI Launcher + EFMI package into the bottle
-2. Apply the mod chain (points EFMI's `d3d11.dll` → CrossOver's backend `d3d11.dll`):
+To run via Steam with NotProton:
 
 ```bash
 
-# Via script (optional step 7)
+# Register FineWine as a Steam compatibility tool
 
-MOD_CHAIN=1 ./scripts/swap-into-crossover.sh
+./scripts/notproton-register.sh
 
-# Or via Patcher app: "Mod chain (EFMI)" group box → Apply
+# Restart Steam, then in game Properties → Compatibility:
 
-```json
+# Force compatibility tool → "CrossOver 26.3 - Endfield FineWine - Rosetta"
 
-3. Launch game via XXMI Launcher (it passes `-force-d3d11` automatically)
-4. Verify in `EFMI/d3d11_log.txt`: `Proxy loading active, Forcing load_library_redirect=0`
+# Launch Options: -force-d3d11
 
-### Requirements
+```text
 
-- **DXMT backend** (structurally matches Linux/Proton where EFMI is proven)
-- `d3dcompiler_47=native,builtin` override (fixes flat-mesh bug)
-- Delete `nvapi64.dll` from EFMI folder (XXMI 2.x does this automatically)
-
-Details: [Mod Injection Research → Load Ordering](mod-injection/07-load-ordering-and-chaining.md) | [Patcher Integration](mod-injection/08-patcher-integration-plan.md)
-
----
-
-## Updating the Game
-
-1. Open Gryphline launcher (via patched CrossOver or direct command)
-2. Launcher checks for updates automatically
-3. Download/update if prompted
-4. **After any game update:** Verify renderer is still **DirectX 11** (updates can reset to DX12 → white screen)
-
----
-
-## Updating FineWine / CrossOver
-
-### FineWine Patches (New Release)
-
-1. Download new `FineWine Patcher.app` from [Releases](https://github.com/stoicswe/Endfield_FineWine/releases)
-2. Run **Create Patched Copy…** (select your current CrossOver 26.3)
-3. If using GPTK4: mount Apple's GPTK DMG and select it in the patcher
-4. Replace `/Applications/CrossOver_Endfield_Patch.app` with the new output
-5. **Delete old launchers** from `~/Applications/CrossOver/` (they point to stock CrossOver)
-6. Launch game from new patched app
-
-### CrossOver Version Upgrade
-
-FineWine patches are **tied to CrossOver 26.3 (Wine 11.0 ABI)**. Upgrading CrossOver requires a new FineWine release targeting that version.
-
----
-
-## Quick Reference Card
-
-| Task | Command / Action |
-|------|------------------|
-| **Start game (normal)** | Open `CrossOver_Endfield_Patch.app` → Bottle → Start GRYPHLINK → **Launch with DirectX 11** |
-| **Start launcher (if GUI crashes)** | `CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"; "$CXR/bin/wine" --bottle "Arknights Endfield" --wait-children --cx-app "C:/Program Files/GRYPHLINK/Launcher.exe"` |
-| **Switch to DXMT backend** | `BACKEND=dxmt UPDATE=1 ./scripts/create-bottle.sh` |
-| **Switch to D3DMetal backend** | `BACKEND=d3dmetal UPDATE=1 ./scripts/create-bottle.sh` |
-| **Enable Metal HUD** | `METAL_HUD=1 UPDATE=1 ./scripts/create-bottle.sh` |
-| **Disable MSync (launcher crashes)** | `MSYNC=0 BACKEND=d3dmetal UPDATE=1 ./scripts/create-bottle.sh` |
-| **Apply EFMI mod chain** | `MOD_CHAIN=1 ./scripts/swap-into-crossover.sh` |
-| **Capture debug log** | `DEBUG=light ./scripts/launch-endfield.sh` (unsupported direct launch) |
-| **Capture failure log** | `./scripts/01-capture-failure.sh` |
+See [NotProton Integration](notproton.md) for full setup, logging, and troubleshooting.
 
 ---
 
@@ -346,9 +293,39 @@ FineWine patches are **tied to CrossOver 26.3 (Wine 11.0 ABI)**. Upgrading Cross
 
 | Topic | Document |
 |-------|----------|
-| Full installation guide | [installation.md](installation.md) |
-| Graphics backends & GPTK4 | [graphics-performance.md](graphics-performance.md) |
-| Performance on 16 GB Macs | [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md) |
-| Troubleshooting | [troubleshooting.md](troubleshooting.md) |
-| Technical architecture | [technical.md](technical.md) |
-| Steam +
+| Installation & initial setup | [installation.md](installation.md) |
+| Graphics backends, GPTK4, performance | [graphics-performance.md](graphics-performance.md) |
+| Hardware specs & measured FPS | [performance.md](performance.md) |
+| 16 GB Mac tuning & memory freeze | [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md) |
+| Common failures & fixes | [troubleshooting.md](troubleshooting.md) |
+| Technical architecture deep-dive | [technical.md](technical.md) |
+| NotProton / Steam integration | [notproton.md](notproton.md) |
+| Mod injection (EFMI/XXMI) | [mod-injection/README.md](../mod-injection/README.md) |
+
+---
+
+## Getting Help
+
+If you hit an issue not covered here:
+
+1. **Capture a failure log:**
+   ```bash
+   ./scripts/01-capture-failure.sh
+
+# Output: ~/endfield-debug/<timestamp>/
+
+```bash
+
+2. **Check existing issues:** [GitHub Issues](https://github.com/stoicswe/Endfield_FineWine/issues)
+
+3. **Open a new issue** with:
+  - macOS version (`sw_vers`)
+  - CrossOver version (`defaults read /Applications/CrossOver.app/Contents/Info.plist CFBundleVersion`)
+  - Chip (M1/M2/M3/M4, Pro/Max/Base)
+  - RAM
+  - The captured log
+  - What you've already tried
+
+---
+
+> **Remember:** This is compatibility work (like Valve's Proton), not a cheat or DRM bypass. Running the game in an unsupported configuration may violate its Terms of Service — that risk is yours. See [LICENSE](../LICENSE) and the [README](../README.md#scope--ethics).

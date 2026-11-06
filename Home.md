@@ -1,160 +1,169 @@
-# Endfield_FineWine — Arknights: Endfield on Apple Silicon
+# Endfield_FineWine — Home
 
-[![build](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/build.yml/badge.svg)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/build.yml)  
-[![nightly](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/nightly.yml/badge.svg)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/nightly.yml)  
-[![Generate Wiki Documentation](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/update-wiki.yml/badge.svg)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/update-wiki.yml)  
+[![build](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/build.yml/badge.svg)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/build.yml)
+[![nightly](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/nightly.yml/badge.svg)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/nightly.yml)
+[![Generate Wiki Documentation](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/update-wiki.yml/badge.svg)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/update-wiki.yml)
 
-**⚠️ These patches for Crossover are provided as‑is.** They enable the Endfield anti‑cheat to run on macOS, but you assume all risks associated with using this tool.  
+> [!WARNING]
+> These patches for Crossover are provided **as‑is**. While the patches do allow the Endfield anti‑cheat to operate on macOS like it does on Windows, it is your choice to use this tool and you therefore take on the risks associated with that.  
+> Running the game in an unsupported configuration may violate its Terms of Service; that risk is yours (see [LICENSE](LICENSE)). Not affiliated with Gryphline/Hypergryph, Tencent, CodeWeavers, or Apple.
 
-[![Watch on YouTube](./docs/screenshot_2026.09.28.png)](https://www.youtube.com/watch?v=baokvOArBKc)  
+[![Watch on YouTube](./docs/screenshot_2026.09.28.png)](https://www.youtube.com/watch?v=baokvOArBKc)
 
-**Project website:** [endfield-finewine.web.app](https://endfield-finewine.web.app)  
+## Overview
 
-> CodeWeavers rated Endfield *"Installs, Will Not Run"* and the community consensus was that CrossOver + Endfield was impossible; this repository is the first known working setup, plus the full engineering write‑up of how it was found.  
+**Endfield_FineWine** lets you run **Arknights: Endfield** on Apple Silicon Macs through a custom‑patched CrossOver Wine. It provides the necessary compatibility edits to bring the game to a near‑native macOS gaming experience, using the **dw‑Proton** patches as a foundation for VMProtect/TenProtect armor, the ACE anti‑cheat, and rendering commands.  
 
----  
+> **What this is:** a set of **patches** to CrossOver’s (LGPL) Wine, plus **scripts** and **documentation** to build and deploy them. It does **not** contain or redistribute CrossOver, Wine, Apple’s Game Porting Toolkit, or the game — you bring your own licensed copies of each.
 
-## What this is
+## Key Features
 
-- **A set of patches** to CrossOver’s (LGPL) Wine, plus scripts and documentation to build and deploy them.  
-- **Does NOT contain or redistribute** CrossOver, Wine, Apple’s Game Porting Toolkit, or the game – you provide your own licensed copies.  
-- **Scope & ethics:** compatibility work only (same category as Valve’s Proton on Linux). No in‑game advantage, no modified game logic, no DRM circumvention. Running the game in an unsupported configuration may violate its Terms of Service; that risk is yours (see [LICENSE](LICENSE)). Not affiliated with Gryphline/Hypergryph, Tencent, CodeWeavers, or Apple.  
-
----  
+- **Patched Wine** with dw‑Proton anti‑cheat backports and Rosetta‑2 bug fixes.  
+- **Two graphics backends**: **DXMT** (D3D11→Metal) and **GPTK4/D3DMetal** (native Metal path).  
+- **Optimized for Apple Silicon** (M4 Pro tested at 120 FPS on Max settings, DXMT + `-force-d3d11`).  
+- **Full engineering write‑up** of how the previously “impossible” setup was discovered.  
+- **Automated patcher** for a one‑click fresh install (creates patched CrossOver, bottle, and Gryphline launcher).  
+- **Manual build scripts** for an auditable, reproducible deployment.  
 
 ## Quick Start
 
-> [!IMPORTANT]  
-> **Fresh installs: order matters.** Patch CrossOver **first**, then create the bottle and install the Gryphline launcher **from the patched app**. CrossOver stamps every program launcher it creates with the bundle identifier of the CrossOver that created it, so a bottle or launcher made in the stock app keeps opening the **stock** CrossOver. Delete launchers the stock app created (`~/Applications/CrossOver/...`) and re‑create them from the patched copy.  
+> [!IMPORTANT]
+> **Fresh installs: order matters.** Patch CrossOver **first**, then create the bottle and install the Gryphline launcher **from the patched app**. CrossOver stamps every program launcher it creates with the bundle identifier of the CrossOver that created it, so a bottle or launcher made in the stock app keeps opening the **stock** CrossOver. Delete launchers the stock app created (`~/Applications/CrossOver/…`) and re‑create them from the patched copy.
 
 ### Using the Patcher.app
+1. Download the latest patcher from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases).  
+2. Run the patcher → **Create Patched Copy…** (produces a standalone patched CrossOver).  
+3. Choose **Automated Setup…** → follow the wizard:
+   - Creates the patched CrossOver.  
+   - Optionally installs Apple’s GPTK4 / D3DMetal 4 (you supply the DMG).  
+   - Asks you to download the Gryphline installer.  
+   - Reviews bottle settings (Windows 11 64‑bit, D3DMetal, MetalFX/DLSS, MSync by default).  
+   - Creates the bottle in the patched app and starts the installer.  
 
-1. Grab the latest release from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases).  
-2. Run **Create Patched Copy…** – it produces a patched CrossOver app with a progress window.  
-3. (Optional) Choose **Automated Setup…** to perform a full fresh install:  
-  - Creates the patched copy,  
-  - Optionally installs Apple’s GPTK4 / D3DMetal (read from a DMG you mount),  
-  - Downloads the Gryphline installer,  
-  - Sets bottle options (Win11 64‑bit, D3DMetal + DLSS + MSync by default),  
-  - Creates the bottle and launches the installer.  
+Once installed, launch the Gryphline launcher **with DirectX 11** (see [docs/installation.md](docs/installation.md#5-run-the-game)).  
 
-> GPTK4 is **optional** when using `CX_GRAPHICS_BACKEND=dxmt`. It only upgrades the separate D3DMetal backend; DXMT has its own D3D11→Metal path.  
-
-### Manual Build and Installation
-
-#### Dependencies
-
-| Requirement | Details |
-|-------------|---------|
-| **Mac** | Apple Silicon (M‑series). Intel not supported. |
-| **macOS** | 15 (Sequoia) or newer – tested on 27.0 / 26.5. |
-| **Rosetta 2** | Required: `softwareupdate --install-rosetta --agree-to-license`. |
-| **CrossOver** | **26.3**, licensed, from [codeweavers.com](https://www.codeweavers.com/crossover). |
-| **Xcode CLT / Homebrew** | `xcode-select --install` • [brew.sh](https://brew.sh). |
-| **Disk / time** | ~5 GB for the build tree; ~10 min on a 10‑core M4, 1.5–2.5 h cold on a 3‑vCPU CI runner. |
-
-#### Cloning and Building Locally
+### Manual Build & Install (for advanced users)
 
 ```bash
 git clone <your-fork-url> Endfield_FineWine && cd Endfield_FineWine
 
-./scripts/build-wine.sh all          # 1️⃣ build the patched Wine (deps → fetch → patch → configure → build)
-
+./scripts/build-wine.sh all          # 1️⃣ build the patched Wine
 ./scripts/swap-into-crossover.sh     # 2️⃣ deploy into a copy of CrossOver → /Applications/CrossOver_Endfield_Patch.app
+./scripts/create-bottle.sh           # 3️⃣ create the “Arknights Endfield” bottle (Win11 64‑bit, D3DMetal + DLSS + MSync)
+open /Applications/CrossOver_Endfield_Patch.app   # 4️⃣ run the game (NOT the stock CrossOver)
+```
 
-./scripts/create-bottle.sh           # 3️⃣ create the “Arknights Endfield” bottle (Win11 64‑bit, D3DMetal + DLSS + MSync)
+Full requirements, a manual auditable deployment, bottle/Gryphline setup, and launch options: **[docs/installation.md](docs/installation.md)**.
 
-# …then install the Gryphline launcher via CrossOver’s GUI
+---
 
-open /Applications/CrossOver_Endfield_Patch.app   # 4️⃣ run the game – NOT the stock CrossOver app
-```html
+## 📚 Table of Contents
 
-*Full requirements, auditable manual deployment, bottle/Gryphline setup, and launch options are documented in **[docs/installation.md](docs/installation.md)**.*  
+Below is a quick navigation to every major wiki section. Click any link to jump straight to that page.
 
-> The build scripts show a live terminal dashboard (checklist, progress bars, scrolling logs). Set `NO_UI=1` to force plain output; logs are written to `build/<step>.log` for auditability.  
+### Home
+- [Overview](docs/overview.md)  
+- [Quick Start](docs/quick_start.md)
 
----  
+### Getting Started
+- [Requirements](docs/requirements.md)  
+- [Installation](docs/installation.md)  
+- [Bottle & Game Install](docs/bottle_and_game_install.md)  
+- [Running the Game](docs/running_the_game.md)
+
+### User Guide
+- [Graphics & Performance](docs/graphics_and_performance.md)  
+- [GPTK4 Upgrade](docs/gptk4_upgrade.md)  
+- [Performance on 16 GB Macs](docs/performance_on_16gb_macs.md)
+
+### How It Works
+- [The Working Solution](docs/the_working_solution.md)  
+- [Rosetta Signal Fixes](docs/rosetta_signal_fixes.md)  
+- [dw‑Proton ACE Patches](docs/dwproton_ace_patches.md)  
+- [Patch & Script Reference](docs/patch_and_script_reference.md)
+
+### Engineering Reference
+- [CrossOver Wine Architecture](docs/crossover_wine_architecture.md)  
+- [Building CrossOver Wine](docs/building_crossover_wine.md)  
+- [Swapping Into CrossOver](docs/swapping_into_crossover.md)  
+- [Graphics Backends](docs/graphics_backends.md)  
+- [Spoofing & Detection](docs/spoofing_and_detection.md)
+
+### Troubleshooting
+- [Troubleshooting](docs/troubleshooting.md)  
+- [Known Issues](docs/known_issues.md)
+
+### Development
+- [Contributing](docs/contributing.md)  
+- [Development Setup](docs/development_setup.md)  
+- [Running Tests](docs/running_tests.md)  
+- [Test Coverage](docs/test_coverage.md)  
+- [CI/CD Pipeline](docs/ci_cd_pipeline.md)  
+- [Automated Deployment](docs/automated_deployment.md)
+
+### Project History
+- [Executive Summary](docs/executive_summary.md)  
+- [Milestone 1 Results](docs/milestone_1_results.md)  
+- [Linux vs macOS Comparison](docs/linux_vs_macos_comparison.md)  
+- [Stage1 Protector Fault](docs/stage1_protector_fault.md)  
+- [Risks & Roadmap](docs/risks_and_roadmap.md)
+
+### References
+- [Source References](docs/source_references.md)
+
+---
+
+## Technical Architecture (Under the Hood)
+
+Curious about how this works under the hood without cluttering up the setup guide? Read **[docs/technical.md](docs/technical.md)** for the full architectural deep‑dive, including:
+
+- **Two novel Rosetta 2 CPU bug fixes** (multi‑byte `0F 1F` NOP exception loops & privileged `mov cr3` opcode classification).  
+- **dw‑Proton anti‑cheat port** (17 `ntoskrnl.exe` kernel backports, `KiUser*Dispatcher` int3 spoofer, high‑resolution QPC timing loops).  
+- **Surgical module swap & dynamic linking** (why only 3 Wine modules are swapped and how `@loader_path/../../../lib64` rpath is injected for D3DMetal).  
+- **Graphics translation mechanics** (DXMT (`-force-d3d11`) is its own D3D11→Metal path; GPTK4/D3DMetal changes do not alter DXMT rendering).  
+
+Complete subsystem research and milestone reports are available in **[docs/](docs/)**.
+
+---
 
 ## Hardware Specs & Real‑World Performance
 
-Tested on an Apple **M4 Pro** (12‑core CPU, 24 GB RAM), macOS 27.0, CrossOver 26.2/26.3 – **≈120 FPS on Max settings** using **DXMT + `-force-d3d11`**, ~8–12 GB RAM. ⚠️ **MacBook Air is OFF‑LIMITS** (no active cooling). Expect ~90 °C thermals; performance is CPU + RAM bound, not GPU.  
+Tested on an Apple **M4 Pro** (MacBook Pro 12‑core, 24 GB), macOS 27.0, CrossOver 26.2/26.3 — **120 FPS on Max settings** using **DXMT + `-force-d3d11`**, ~8–12 GB RAM.  
 
-> [!IMPORTANT]  
-> **GPTK4 is not a DXMT dependency.** DXMT implements its own D3D11→Metal path and does **not** load D3DMetal. GPTK4 only changes the separate D3DMetal backend; keep it optional when `CX_GRAPHICS_BACKEND=dxmt`.  
-> **DLSS on DXMT** depends on the installed DXMT build. CrossOver 26.3’s bundled DXMT 0.80 contains an NGX resource‑parameter bug that causes a black screen; use **TAAU** or **AMD FSR3** with that build. DXMT with the fix proposed in [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235) can run DLSS upscaling through MetalFX. FineWine 1.2.3 does not ship that DXMT fix. See [DLSS compatibility](docs/technical.md#dlss-under-dxmt-stock-and-patched-builds).  
+> [!IMPORTANT]
+> **GPTK4 is not a DXMT dependency.** DXMT has its own D3D11→Metal implementation and does not load D3DMetal. GPTK4 only changes the separate D3DMetal path; keep it optional when using `CX_GRAPHICS_BACKEND=dxmt`.  
 
-➜ See **[docs/performance.md](docs/performance.md)** for the full breakdown: per‑chip FPS targets, thermal behaviour, swap pressure, and optimisation tips.  
+> **DLSS on DXMT depends on the installed DXMT build.** CrossOver 26.3’s bundled DXMT 0.80 has an NGX resource‑parameter bug that causes a black screen in Endfield; use **TAAU** or **AMD FSR3** with that build. DXMT with the fix proposed in [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235) can run DLSS upscaling through MetalFX. FineWine 1.2.3 does not ship that DXMT fix. See **[DLSS compatibility](docs/technical.md#dlss-under-dxmt-stock-and-p‑patched‑builds)**.
 
----  
+➜ See **[docs/performance.md](docs/performance.md)** for the full breakdown: per‑chip FPS targets, thermal behaviour, swap pressure, and optimisation tips.
 
-## Getting Started
+---
 
-- **Requirements** – see the *Hardware Specs & Real‑World Performance* section and the *Dependencies* table above.  
-- **Installation** – detailed step‑by‑step instructions are in **[docs/installation.md](docs/installation.md)**.  
-- **Bottle & Game Install** – covered in the *Manual Build and Installation* steps.  
-- **Running the Game** – launch via the Gryphline launcher with **Launch with DirectX 11** (dropdown next to *Start* → “Launch with DirectX 11”) or add the `-force-d3d11` flag. Direct execution of `Endfield.exe` via `scripts/launch-endfield.sh` is **not supported** for regular use.  
+## License
 
----  
+- **Original project tooling, scripts, documentation, and patcher UI:** [GNU GPL‑3.0‑or‑later](LICENSE).  
+- **Patches (`patches/`):** modifications to **Wine**, so they remain **LGPL‑2.1‑or‑later** (Wine's license). The `stage2‑dwproton/` patches originate from the **dw‑proton (Dawn Winery)** project and retain their upstream authors' rights. See [patches/README.md](patches/README.md).  
+- This repo’s **source** does not include Wine, CrossOver, Apple's GPTK, or the game. Built artifacts (e.g., `FineWine Patcher.app`) bundle the patched Wine modules (**LGPL‑2.1‑or‑later**) and MoltenVK (**Apache‑2.0**) — see [patcher-app/README.md](patcher-app/README.md) for the corresponding‑source offer.
 
-## User Guide
+---
 
-- **Graphics & Performance** – **[docs/graphics_and_performance.md](docs/graphics_and_performance.md)**  
-- **GPTK4 Upgrade** – optional D3DMetal/DLSS improvements; see **[docs/gptk4_upgrade.md](docs/gptk4_upgrade.md)**.  
-- **Performance on 16 GB Macs** – tips for memory‑constrained machines in **[docs/performance_on_16gb_macs.md](docs/performance_on_16gb_macs.md)**.  
+## Credits
 
----  
+- **[dw‑proton / Dawn Winery](https://dawn.wine/)** — the Linux ACE/Endfield patches that stage 2 ports.  
+- **[CodeWeavers CrossOver](https://www.codeweavers.com/crossover)** and the **[Wine](https://www.winehq.org/)** project — the foundation this builds on.  
+- **[Apple Game Porting Toolkit](https://developer.apple.com/games/game-porting-toolkit/)** — D3DMetal.  
+- **[Khronos Group MoltenVK](https://github.com/KhronosGroup/MoltenVK)** — the Vulkan‑on‑Metal layer (Apache‑2.0); bundled patched in the patcher app.  
+- **WineHQ Bug 45083** reporters — the prior art that framed the Rosetta VMProtect problem.
 
-## How It Works
+---
 
-- **The Working Solution** – high‑level overview in **[docs/the_working_solution.md](docs/the_working_solution.md)**.  
-- **Rosetta Signal Fixes** – details on the two Rosetta‑2 CPU bug patches in **[docs/rosetta_signal_fixes.md](docs/rosetta_signal_fixes.md)**.  
-- **dw‑proton ACE Patches** – kernel backports, int3 spoofer, and timing loops explained in **[docs/dwproton_ace_patches.md](docs/dwproton_ace_patches.md)**.  
-- **Patch & Script Reference** – full reference for all scripts and patch files in **[docs/patch_and_script_reference.md](docs/patch_and_script_reference.md)**.  
+## Contributing / Upstreaming
 
----  
+The two Rosetta signal‑handling fixes are general CrossOver‑on‑Apple‑Silicon bugs and are worth reporting to **CodeWeavers** (with Bug 45083 as reference). PRs to improve the build/deploy scripts, packaging (e.g., a CXPatcher‑style overlay), and testing on more chips/macOS versions are welcome — see **[CONTRIBUTING.md](CONTRIBUTING.md)**.
 
-## Engineering Reference
+---
 
-- **Crossover/Wine Architecture** – **[crossover_wine_architecture](docs/crossover_wine_architecture.md)**  
-- **Building Crossover Wine** – **[building_crossover_wine](docs/building_crossover_wine.md)**  
-- **Swapping into Crossover** – **[swapping_into_crossover](docs/swapping_into_crossover.md)**  
-- **Graphics Backends** – **[graphics_backends](docs/graphics_backends.md)**  
-- **Spoofing & Detection** – **[spoofing_and_detection](docs/spoofing_and_detection.md)**  
+## Project Website & Support
 
----  
-
-## Troubleshooting
-
-- **Common Problems** – **[troubleshooting](docs/troubleshooting.md)**  
-- **Known Issues** – **[known_issues](docs/known_issues.md)**  
-
----  
-
-## Development
-
-- **Contributing** – **[contributing](CONTRIBUTING.md)**  
-- **Development Setup** – **[development_setup](docs/development_setup.md)**  
-- **Running Tests** – **[running_tests](docs/running_tests.md)**  
-- **Test Coverage** – **[test_coverage](docs/test_coverage.md)**  
-- **CI/CD Pipeline** – **[ci_cd_pipeline](docs/ci_cd_pipeline.md)**  
-- **Automated Deployment** – **[automated_deployment](docs/automated_deployment.md)**  
-
----  
-
-## Project History
-
-- **Executive Summary** – **[executive_summary](docs/executive_summary.md)**  
-- **Milestone 1 Results** – **[milestone_1_results](docs/milestone_1_results.md)**  
-- **Linux vs macOS Comparison** – **[linux_vs_macos_comparison](docs/linux_vs_macos_comparison.md)**  
-- **Stage 1 Protector Fault** – **[stage1_protector_fault](docs/stage1_protector_fault.md)**  
-- **Risks & Roadmap** – **[risks_and_roadmap](docs/risks_and_roadmap.md)**  
-
----  
-
-## References
-
-- **Source References** – **[source_references](docs/source_references.md)**  
-
----  
-
-*Welcome to the Endfield_FineWine wiki! If you have questions or want to contribute, please open an issue or reach out via the project’s GitHub discussions.*
+- **Website:** [endfield-finewine.web.app](https://endfield-finewine.web.app)  
+- **Issues & Discussions:** Use the GitHub

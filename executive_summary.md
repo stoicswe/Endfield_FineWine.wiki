@@ -1,153 +1,124 @@
-# Executive Summary — Endfield_FineWine Wiki
+# Executive Summary
 
-> **Status (2026-09-23): ✅ Working.** Verified on Apple M4 Pro (24 GB, macOS 27.0, CrossOver 26.3.0), M3 / macOS 26.5, and base M4 with 16 GB (playable, memory-limited — see [14](14-performance-on-16gb-macs.md)).
+## Project History — Endfield_FineWine
 
-## Project Overview
+**Arknights: Endfield** runs on Apple Silicon macOS under a custom-patched CrossOver Wine — past the VMProtect/TenProtect protector, past the **ACE (Anti-Cheat Expert)** anti-cheat, rendering through Apple's **D3DMetal**, into the login screen and gameplay. This document provides the executive summary of the project history, key milestones, and technical achievements.
 
-**Endfield_FineWine** is a compatibility project that enables **Arknights: Endfield** (Gryphline / Tencent) to run on Apple Silicon macOS through a custom-patched CrossOver Wine. The project solves three independent compatibility layers:
+---
 
-1. **VMProtect/TenProtect "tpshell" protector** (`EndfieldBase.dll`) — anti-tamper exception handling
-2. **ACE Anti-Cheat Expert** (`ACE-Base64.dll`, `ACE-Service64.exe`, kernel driver `ACE-BASE.sys`) — user-mode and kernel-mode anti-cheat
-3. **Graphics translation pipeline** — DirectX 11/Vulkan → Apple's D3DMetal / Metal via DXMT or MoltenVK
+## 1. Project Overview
 
-The project was previously considered impossible: CodeWeavers rated Endfield *"Installs, Will Not Run"* and the community consensus was that CrossOver + Endfield was impossible. This repository is the first known working setup, plus the full engineering write-up of how it was found.
+### 1.1 What Is Endfield_FineWine?
 
-### What This Project Provides
+Endfield_FineWine is a set of **patches** to CrossOver's (LGPL) Wine, plus **scripts** and **documentation** to build and deploy them. It enables **Arknights: Endfield** to run on Apple Silicon Macs through a **custom-patched CrossOver Wine**.
 
-- **Patched Wine modules** (3 core DLLs swapped into CrossOver): `ntdll.so`, `kernel32.dll`, `ntoskrnl.exe`
-- **Build and deployment scripts** for automating the entire workflow
-- **Comprehensive documentation** covering every aspect of the compatibility layer
-- **Graphics backend configuration** (DXMT, D3DMetal, DXVK options)
-- **Optional GPTK4/D3DMetal 4 upgrade** for improved performance
-- **Troubleshooting guides** for common failures
+> **What this is:** a set of **patches** to CrossOver's (LGPL) Wine, plus **scripts** and **documentation** to build and deploy them. It does **not** contain or redistribute CrossOver, Wine, Apple's Game Porting Toolkit, or the game — you bring your own licensed copies of each.
 
-> **Important:** This project does **not** contain or redistribute CrossOver, Wine, Apple's Game Porting Toolkit, or the game. You bring your own licensed copies of each.
+### 1.2 The Problem
 
-### Project Website
+Arknights: Endfield was previously rated *"Installs, Will Not Run"* on macOS because it was blocked by three independent layers:
 
-- **[endfield-finewine.web.app](https://endfield-finewine.web.app)** — official project site with releases and documentation
+1. **VMProtect / TenProtect ("tpshell") protector layer** (`EndfieldBase.dll`)
+2. **ACE (Anti-Cheat Expert) Anti-Cheat** (`ACE-Base64.dll`, `ACE-Service64.exe`, and kernel driver `ACE-BASE.sys`)
+3. **Graphics translation pipeline** (Unity IL2CPP rendering via D3DMetal / DirectX 11)
 
-## Current Status
+CodeWeavers rated Endfield *"Installs, Will Not Run"* and the community consensus was that CrossOver + Endfield was impossible; this repository is the first known working setup, plus the full engineering write-up of how it was found.
 
-| Metric | Value |
-|---|---|
-| **Verified Hardware** | Apple M4 Pro (24 GB), M3 (24 GB), base M4 (16 GB) |
-| **macOS Versions** | 27.0 (Sequoia), 26.5 (Tahoe) |
-| **CrossOver Version** | 26.3.0 (specifically required for Wine ABI matching) |
-| **Performance (M4 Pro, Max Settings)** | ~120 FPS using DXMT + `-force-d3d11` + TAAU |
-| **Launch State** | Game reaches login screen and is playable |
-| **Anti-Cheat** | ACE fully passes — no more `driver error 13` |
-| **Graphics Backend** | Recommended: DXMT (`CX_GRAPHICS_BACKEND=dxmt`) + `-force-d3d11` |
+### 1.3 Scope & Ethics
 
-### Key Achievements (2026)
+- **Compatibility work** (the same category as Valve's Proton on Linux) — no in-game advantage, no modified game logic, no DRM circumvention.
+- Running the game in an unsupported configuration may violate its Terms of Service; that risk is yours (see [LICENSE](LICENSE)).
+- Not affiliated with Gryphline/Hypergryph, Tencent, CodeWeavers, or Apple.
 
-| Milestone | Date | Description |
+---
+
+## 2. Key Milestones
+
+### 2.1 Research Phase (July 2026)
+
+| Milestone | Description | Status |
 |---|---|---|
-| **Stage 1 — Protector Fix** | 2026-07-14 | Rosetta 2 NOP-skip (`0F 1F`) + privileged-instruction fix in `signal_x86_64.c` — protector runs, ACE loads |
-| **Stage 2 — dw-proton Port** | 2026-01-26 | int3 `KiUser*Dispatcher` spoof, ntoskrnl em-backports, QPC timing reimplementation |
-| **ACE-CORE Regression Fix** | 2026-10-15 | Downstream fork (`mary-ext/crossover-wine-endfield`) solves `0x65636157` bugcheck + `lsass.exe` requirement |
-| **Full Working Solution** | 2026-09-23 | Endfield launches, passes ACE, renders through D3DMetal to login screen |
+| **M0 — Environment Inventory** | Established the working environment: Apple M3, macOS 26.5.2, CrossOver 26.3.0 + 27.0 Preview, x86_64/Rosetta 2 | ✅ Done |
+| **M1 — Capture the Real Failure Signature** | Discovered the actual blocker: a protector (VMProtect/TenProtect) exception-dispatch loop in `EndfieldBase.dll` (repeated execute-`c0000005` → colliding unwind → stack overflow), before ACE even loads | ✅ Done |
+| **M1b — Launcher Path Verification** | Confirmed the same failure occurs through the Gryphline launcher path, not just direct `Endfield.exe` launch | ✅ Done |
+| **M3 — Linux Baseline + Patch Bisect** | Identified the dw-proton patch set that makes Endfield launch on Linux: commit `b816be489` ("4 misc patches") | ✅ Done |
 
-## System Requirements
+### 2.2 Implementation Phase (July–September 2026)
 
-### Hardware
-
-| Requirement | Minimum | Recommended |
+| Milestone | Description | Status |
 |---|---|---|
-| **Mac** | Apple Silicon (M-series) | M4 Pro / M3 Pro or better |
-| **Unified Memory** | 16 GB | 24 GB+ (for Max Settings ~120 FPS) |
-| **Storage** | ~5 GB for build tree | — |
+| **Stage 1 — Rosetta 2 Bug Fixes** | Two novel discoveries in `signal_x86_64.c`: (1) `0F 1F` multi-byte NOP skip, (2) privileged instruction (`mov cr3`) classification fix | ✅ Solved |
+| **Stage 2 — dw-proton ACE Patches Port** | Ported 17 `ntoskrnl.exe` kernel backports, `KiUser*Dispatcher` int3 spoofer, and high-resolution QPC timing loops from dw-proton | ✅ Done |
+| **Stage 3 — Module Swap & Deployment** | Built minimal 64-bit-only Wine and swapped only 3 core modules (`ntdll.so`, `kernel32.dll`, `ntoskrnl.exe`) into CrossOver | ✅ Done |
+| **Graphics Translation** | DXMT (`-force-d3d11`) is its own D3D11→Metal path; GPTK4/D3DMetal changes do not alter DXMT rendering | ✅ Working |
 
-### Software
+### 2.3 Working Solution (September 2026)
 
-| Requirement | Version / Notes |
-|---|---|
-| **macOS** | 15 (Sequoia) or newer — tested on 27.0 / 26.5 |
-| **Rosetta 2** | Required: `softwareupdate --install-rosetta --agree-to-license` |
-| **CrossOver** | **26.3** specifically (licensed, from CodeWeavers) |
-| **Xcode CLT** | `xcode-select --install` |
-| **Homebrew** | [brew.sh](https://brew.sh) (Apple Silicon, `/opt/homebrew`) |
-| **The Game** | Licensed Arknights: Endfield, installed via Gryphline launcher |
+**2026-07-14: Arknights: Endfield runs on Apple Silicon macOS under a custom-patched CrossOver Wine — past the VMProtect protector, past the ACE anti-cheat, rendering through Apple's D3DMetal, to the login screen.**
 
-> ⚠️ **MacBook Air is OFF-LIMITS** — no active cooling; sustained Rosetta translation generates intense heat (up to ~90 °C), causing severe thermal throttling.
+This was universally considered impossible (CodeWeavers rated it "Installs, Will Not Run"; the community consensus was that CrossOver + Endfield could not work). It works.
 
-### Build Dependencies
+---
 
-```bash
+## 3. The Two Novel Discoveries
 
-# Install via Homebrew
+Both core fixes reside in `dlls/ntdll/unix/signal_x86_64.c` (in Wine's x86_64 Unix signal handler). They fix bugs in how Apple's **Rosetta 2** translates and raises CPU exceptions for x86_64 instructions on ARM64 hardware.
 
-brew install bison gcenx/wine/cx-llvm flex mingw-w64 pkg-config
-brew install freetype gnutls molten-vk sdl2
+### 3.1 Bug 1: Rosetta faults on a multi-byte NOP (`0F 1F`)
 
-# Verify bison version (must be ≥ 3.0)
+- **Problem:** VMProtect emits multi-byte `0F 1F` NOPs by the hundreds of thousands (e.g. `0F 1F C1` = `nop ecx`). Under standard x86 hardware, these are valid no-op instructions with zero side effects. Under Rosetta 2, some forms of `0F 1F` erroneously raise an illegal-instruction fault (`EXC_BAD_INSTRUCTION`), triggering Wine's SEH exception handling. This resulted in an infinite SEH recursive fault loop ("collided unwind") and stack overflow before the game even loaded.
+- **Fix:** When an illegal instruction fault is received on `0x0F 0x1F`, decode the instruction length (mod/rm, SIB byte, and displacement) and increment `RIP` past the instruction.
+- **Result:** VMProtect executes smoothly without crashing.
 
-which bison  # must NOT be /usr/bin/bison
-```html
+### 3.2 Bug 2: Rosetta mis-classifies privileged instructions (`mov reg, cr3`)
 
-> **Note:** The `cx-llvm` bottle is reported unavailable (GabLeRoux issue #51, May 2025). If unavailable, you must compile bundled `clang/llvm` from the CrossOver source tarball yourself.
+- **Problem:** The ACE kernel driver (`ACE-BASE.sys`) reads the `CR3` control register (`mov rbx, cr3`) as an anti-virtual-machine probe. On real x86 hardware or Linux KVM/Wine, executing this in user space causes a General Protection Fault (`#GP`), which Wine converts to `EXCEPTION_PRIV_INSTRUCTION`. ACE's SEH handler catches `EXCEPTION_PRIV_INSTRUCTION` and continues. Under Rosetta 2, however, executing `mov rbx, cr3` generates an *invalid opcode* fault instead of `#GP`. Wine translated this into `EXCEPTION_ILLEGAL_INSTRUCTION`. ACE received the wrong exception code, failed internal verification, and aborted with **"driver error 13"**.
+- **Fix:** In `segv_handler`, before defaulting to `EXCEPTION_ILLEGAL_INSTRUCTION`, inspect the faulting opcode with Wine's `is_privileged_instr()`. If the instruction is privileged, deliver `EXCEPTION_PRIV_INSTRUCTION` matching Linux behavior.
+- **Result:** ACE's anti-VM check passes completely.
 
-## Quick Start — Getting the Game Running
+---
 
-### Using the Patcher.app (Recommended)
+## 4. The Anti-Cheat Port (from Linux dw-proton)
 
-1. **Download the latest release patcher** from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases).
-2. **Run Automated Setup…** — this does the whole fresh install:
-  - Creates the patched CrossOver copy
-  - Optionally installs Apple's GPTK4 / D3DMetal 4 (requires mounted DMG)
-  - Asks you to download the Gryphline installer
-  - Creates the bottle with correct settings (Windows 11 64-bit, D3DMetal + DLSS + MSync)
-  - Starts the Gryphline installer
-3. **Launch the game** from the Gryphline launcher, choosing **Launch with DirectX 11** from the dropdown next to Start.
+Linux's [dw-proton (Dawn Winery)](https://dawn.wine/) solved ACE anti-cheat execution under Proton. These patches were ported to CrossOver's Wine 11.0:
 
-> **Order matters:** Patch CrossOver **first**, then create the bottle and install the Gryphline launcher. CrossOver stamps every program launcher with the creating app's bundle identifier, so a bottle or launcher made in the stock app keeps opening the stock CrossOver.
+1. **`ntoskrnl.exe` backports (17 kernel routines):** ACE communicates with its Windows kernel driver (`ACE-BASE.sys`) which expects standard NT kernel exports. Backported implementations and stubs for missing functions including `KeAcquireGuardedMutex`, `PsGetProcessSessionId`, `PsGetProcessCreateTimeQuadPart`, `PsGetThreadProcess`, `PsGetProcessImageFileName`, `SeLocateProcessImageName`, `PsReferencePrimaryToken`, `KeRegisterBugCheckCallback`, `KeRegisterBugCheckReasonCallback`, `KeDeregisterBugCheckReasonCallback`, `MmGetVirtualForPhysical`, `MmGetPhysicalMemoryRanges`, `PsGetContextThread`, `KeCapturePersistentThreadState`, and more.
+2. **`KiUser*Dispatcher` int3 spoof (`kernel32.dll`):** tpshell (VMProtect/TenProtect in `EndfieldBase.dll`) hooks `KiUserApcDispatcher` and `KiUserCallbackDispatcher` to detect debugger presence and intercept dispatchers. The patch spoofs `GetProcAddress` for these symbols to return an `int3` stub, satisfying the hook without exposing real dispatcher addresses.
+3. **`NtDelayExecution` via QPC timing (`ntdll.so`):** ACE performs timing checks sensitive to sleep granularity. Replacing relative waits with high-resolution QueryPerformanceCounter (QPC) spin loops avoids anti-cheat timeouts.
 
-### Manual Build and Installation
+---
 
-```bash
+## 5. The Surgical Module Swap Architecture
 
-# 1. Clone and build patched Wine
+Instead of compiling and replacing the entire monolithic CrossOver app (which bundles proprietary components, custom Clang builds, and graphics runtimes), a **minimal 64-bit-only Wine** was built and only **three core modules** were swapped:
 
-git clone <your-fork-url> Endfield_FineWine && cd Endfield_FineWine
-./scripts/build-wine.sh all          # builds patched Wine (deps → fetch → patch → configure → build)
+| Module | Location in CrossOver | Responsibility |
+|---|---|---|
+| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta 2 signal handling fixes, NOP skip, QPC timing |
+| `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | `KiUser*Dispatcher` int3 spoof |
+| `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | 17 backported NT kernel functions |
 
-# 2. Deploy into CrossOver
+All other libraries (graphics, audio, window management, fonts, TLS) remain stock CodeWeavers binaries.
 
-./scripts/swap-into-crossover.sh   # deploys patched modules into /Applications/CrossOver_Endfield_Patch.app
+### The `LC_RPATH` / `cxcompatdb.so` Dependency
 
-# 3. Create the bottle
+CrossOver's `ntdll.so` dynamically loads `cxcompatdb.so` at process startup to configure graphics backends (e.g., `CX_GRAPHICS_BACKEND=d3dmetal`). `cxcompatdb.so` depends on `@rpath/libgnutls.30.dylib` in `lib64/`. dyld resolves rpaths through the calling binary (`ntdll.so`). Because the minimal build did not carry the custom rpath, `cxcompatdb.so` would silently fail to load, falling back to WineD3D and producing error `80004005` (DirectX device creation failure).
 
-./scripts/create-bottle.sh         # creates "Arknights Endfield" bottle (Win11 64-bit, D3DMetal + DLSS + MSync)
+The scripts bake `@loader_path/../../../lib64` directly into `ntdll.so`'s `LC_RPATH` using `install_name_tool`, ensuring D3DMetal initializes correctly.
 
-# 4. Install the game
+---
 
-# - Download Windows Gryphline launcher from endfield.gryphline.com
-
-# - Use CrossOver → Arknights Endfield → Install Application into Bottle
-
-# - Log in, let launcher download the game
-
-# 5. Run the game
-
-# - Start from Gryphline launcher → choose "Launch with DirectX 11"
-
-# - Or use: ./scripts/launch-endfield.sh
-
-```yaml
-
-> **Full requirements, manual deployment, bottle/Gryphline setup, and launch options:** see [installation.md](installation.md).
-
-## Graphics Backend Configuration
+## 6. Graphics Translation Pipeline
 
 ### Recommended Configuration (October 2026)
 
-| Setting | Value | Notes |
-|---|---|---|
-| **CrossOver Backend** | `dxmt` (`CX_GRAPHICS_BACKEND=dxmt`) | Recommended. DXMT is independent of D3DMetal/GPTK payload |
-| **Launch Flag** | `-force-d3d11` | Required — Endfield defaults to Vulkan/DX12, which fail under CrossOver |
-| **GPTK Patch** | v4 (Game Porting Toolkit 4) — **highly recommended** | Performance gains (120 FPS, 50% RAM reduction) achieved with GPTK4 |
-| **Upscaling** | **TAAU** or **AMD FSR3** on stock DXMT; **DLSS via MetalFX** with NGX fix | Stock DXMT 0.80 needs NGX fix for DLSS; use TAAU/FSR3 until fix is included |
-| **MSync** | `1` (enabled by `create-bottle.sh`) | Mach-semaphore sync — keep enabled unless launcher crashes |
+| Setting | Value |
+|---|---|
+| **CrossOver Backend** | `dxmt` (`CX_GRAPHICS_BACKEND=dxmt`) |
+| **Launch Flag** | `-force-d3d11` |
+| **GPTK Patch** | v4 (Game Porting Toolkit 4) — **highly recommended** |
+| **Upscaling** | **TAAU** or **AMD FSR3** on stock DXMT; **DLSS via MetalFX** with the NGX fix below |
+| **Mods (EFMI)** | ✅ Loads and works |
 
 ### Backend Comparison
 
@@ -156,39 +127,43 @@ git clone <your-fork-url> Endfield_FineWine && cd Endfield_FineWine
 | **DXMT** | `-force-d3d11` | ✅ Full 3D | ✅ Working | ⭐ Best | **Recommended.** Smooth, fast, with GPTK4 patch |
 | **D3DMetal** | `-force-metal` | ✅ Full 3D | ✅ Working | 🔶 Slower | Works but noticeably lower FPS than DXMT path |
 | **D3DMetal** | `-force-d3d11` | ✅ Full 3D | ✅ Working | 🔶 OK | Functional but DXMT outperforms it |
+| **DXMT** | *(no flag)* | ⚠️ 2D only | ❌ N/A | N/A | Black/grey screen — no 3D rendering without flag |
 | **DXVK** | `-force-d3d11` | ⚠️ Partial | ❌ Fails | 🔴 Slow | Heavy shader compilation stutter, EFMI won't load |
 | **DirectX 12** | N/A | ❌ Broken | ❌ N/A | N/A | `Cannot load DXIL conversion library` — white screen |
 
-> **DLSS under DXMT:** Stock CrossOver 26.3's bundled DXMT 0.80 has an NGX resource-parameter bug causing black screen. Use **TAAU** or **AMD FSR3** with that build. DLSS works through MetalFX when DXMT includes the [NGX resource-parameter fix](technical.md#dlss-under-dxmt-stock-and-patched-builds) from [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235).
+### DLSS under DXMT: stock and patched builds
 
-> **GPTK4 note:** GPTK4 upgrades the separate D3DMetal backend. It is **not** loaded by DXMT, so it should not be expected to change DXMT FPS or shader translation behavior. On macOS 26, stay on bundled D3DMetal 3.0.
+DXMT's `nvngx.dll` already implements DLSS upscaling through **MetalFX Temporal**. In CrossOver 26.3's bundled DXMT 0.80, Endfield hits a parameter-conversion bug: the game stores input textures through `SetVoidPointer`, while `NVSDK_NGX_D3D11_EvaluateFeature` retrieves them as `ID3D11Resource *`. The missing conversion in `castable()` makes that lookup fail, producing `NGX: missing evaluation parameter Color` and a black scene.
 
-### Selecting a Backend in CrossOver 26
+[3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235) proposes the resource-pointer conversions, preserving the original pointer. It addresses [3Shain/dxmt#233](https://github.com/3Shain/dxmt/issues/233), reported by LANCYPANCY; windlandneko supplied the PR and an Endfield A/B gameplay test on DXMT 0.80.
 
-CrossOver 26's Advanced Settings expose five per-bottle backends: `Auto | DXMT | D3DMetal | DXVK | Wine (wined3d)`.
+- **Stock CrossOver 26.3 / DXMT 0.80:** use **TAAU** or **AMD FSR3**.
+- **DXMT with the NGX fix:** DLSS upscaling has been tested working in Endfield's D3D11 path. Enable the bottle's **DLSS (MetalFX)** toggle (`DXMT_ENABLE_NVEXT=1`) and select DLSS in the game's graphics settings.
 
-- **GUI setting:** Advanced Settings → Graphics → select desired backend
-- **`cxbottle.conf` keys:** `CX_GRAPHICS_BACKEND` (verified 2026-09)
-- **MSync:** Enable in bottle settings (already configured by `create-bottle.sh`)
-- **DLSS toggle:** D3DMetal + `D3DM_ENABLE_METALFX=1` or DXMT + `DXMT_ENABLE_NVEXT=1`
+---
 
-> **The `cxbottle.conf` keys (verified 2026-09 against CrossOver 26.3.0):**
-> - `CX_GRAPHICS_BACKEND` → `d3dmetal`, `dxmt`, `dxvk`, `wined3d`; absent = Auto
-> - `D3DM_ENABLE_METALFX` → `1` (enables DLSS via MetalFX in D3DMetal)
-> - `DXMT_ENABLE_NVEXT` → `1` (enables DLSS through MetalFX in DXMT)
-> - `WINEMSYNC` → `1` (enables MSync)
-> - `ROSETTA_ADVERTISE_AVX` → no key needed; CrossOver's `bin/wine` wrapper sets it to `1`
+## 7. Measured Performance
 
-> **Performance notes:** DXMT uses ~8–12 GB RAM vs D3DMetal's ~16 GB — up to **50% reduction**, making the game viable on 16 GB machines with headroom to spare.
+> **Tested Machine:** Apple **M4 Pro** (MacBook Pro, 12-core CPU: 8P + 4E), **24 GB Unified Memory**, macOS 27.0, CrossOver 26.2.0 / 26.3.0. Also tested on M3 / macOS 26.5.
 
-## Known Issues & Workarounds
-
-### Common Failures and Fixes
-
-| Issue | Cause | Fix |
+| Mac Tier | Configuration | Expected FPS |
 |---|---|---|
-| **"CrossOver_Endfield_Patch is damaged and can't be opened"** | Broken code-signature seal | Re-run `./scripts/swap-into-crossover.sh`, which re-seals the bundle |
-| **White/blank screen after game update** | Game resets renderer to DirectX 12 | Run game with **DirectX 11** — launcher dropdown "Launch with DirectX 11", or `-force-d3d11` |
-| **DLSS turns scene black** | DXMT 0.80 NGX resource-parameter bug | Use **TAAU** or **AMD FSR3**; or use DXMT build with [NGX fix](https://github.com/3Shain/dxmt/pull/235) |
-| **Vulkan mode goes black after FPS change** | Stock MoltenVK 1.2.10 swapchain recreation bug | Upgrade to **MoltenVK 1.4.2** (default in `swap-into-crossover.sh`) |
-| **Bushes/grass render oddly after MoltenVK update** | Stale Vulkan pipeline cache | Delete `vulkan_pso_cache.bin` manually and
+| M4 Pro / M3 Pro / M4 Max (24 GB+) | **Max Settings**, DXMT + `-force-d3d11` + TAAU | **~120 FPS** (occasional minor stutters) |
+| M4 Pro / M3 Pro (D3DMetal fallback) | Medium, 100% render scale, D3DMetal | ~60 FPS |
+| **M3 (base, 8-core)** — 14" MBP, 24 GB | Custom; D3DMetal or DXMT — **cap 60 FPS**, 1080p-class | ~45–60 FPS (GPU-bound above ~1440p) |
+| Base M1 / M2 / M3 / M4 (16 GB) | Medium / Low, DXMT + `-force-d3d11` + TAAU | ~45–60 FPS |
+| MacBook Air (any chip) | ❌ **Not recommended** — see below | — |
+
+> [!WARNING]
+> **CrossOver 26.3's bundled DXMT 0.80 needs an NGX fix for DLSS.** Use **TAAU** or **AMD FSR3** on that build. With the fix proposed in [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235), Endfield can use DLSS upscaling via MetalFX. FineWine 1.2.3 alone does not replace DXMT with a fixed build.
+
+> [!IMPORTANT]
+> **GPTK4 note:** GPTK4 upgrades the separate D3DMetal backend. It is not loaded by DXMT, so it should not be expected to change DXMT FPS or shader translation behaviour.
+
+---
+
+## 8. ACE-CORE Regression (October 2026)
+
+A late-2026 Endfield update replaced the ACE kernel driver **`ACE-BASE.sys` with a new `ACE-CORE<version>.sys`** (observed: `ACE-CORE106010071.sys`). The new driver's `DriverEntry` maps and enters, then calls `KeBugCheckEx 0x65636157` — i.e. ACE deliberately aborts.
+
+**Status (2026-1
