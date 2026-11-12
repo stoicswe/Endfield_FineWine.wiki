@@ -1,191 +1,305 @@
-# Spoofing & Detection — Endfield_FineWine Engineering Reference
+# Spoofing & Detection — Engineering Reference
 
-> **Purpose:** This document consolidates the engineering analysis of every *detection surface* that had to be defeated or corrected so **Arknights: Endfield** runs on Apple Silicon macOS under CrossOver Wine. It covers Rosetta 2 CPU fault bugs, ACE anti-cheat spoofing, kernel-driver compatibility, Wine environment fingerprints, graphics-backend routing, and the post-launch `ACE-CORE` watchdog. For setup steps, see [installation.md](installation.md); for performance, see [performance.md](performance.md).
+> **Part of the Endfield_FineWine Engineering Reference.** This document details the detection surfaces presented by Rosetta 2 and Wine on Apple Silicon, the anti-cheat (ACE) checks they trigger, and the spoofing/mitigation techniques employed in this project.
 
 ---
 
 ## Table of Contents
 
-1. [Overview: The Three Independent Detection Layers](#overview-the-three-independent-detection-layers)
-2. [Rosetta 2 Signal Handling Fixes](#rosetta-2-signal-handling-fixes)
-3. [Anti-Cheat (ACE) Spoofing](#anti-cheat-ace-spoofing)
-4. [Kernel Driver Compatibility](#kernel-driver-compatibility)
-5. [Graphics Backend Routing](#graphics-backend-routing)
-6. [Wine Environment Fingerprinting](#wine-environment-fingerprinting)
-7. [ACE-CORE Regression: New Detection](#ace-core-regression-new-detection)
-8. [Mod Injection Spoofing](#mod-injection-spoofing)
-9. [Troubleshooting Detection Failures](#troubleshooting-detection-failures)
+1. [Overview](#overview)
+2. [Rosetta 2 Detection Surface](#rosetta-2-detection-surface)
+3. [Wine Environment Fingerprints](#wine-environment-fingerprints)
+4. [OS Version Spoofing](#os-version-spoofing)
+5. [The int3 Dispatcher Spoof (KiUser*Dispatcher)](#the-int3-dispatcher-spoof-kiuserdispatcher)
+6. [HideWineExports Patch](#hidewineexports-patch)
+7. [Process Name Gating & Environment Overrides](#process-name-gating--environment-overrides)
+8. [Historical: Wintrust Signature Bypass](#historical-wintrust-signature-bypass)
+9. [What ACE Actually Checks vs. Speculation](#what-ace-actually-checks-vs-speculation)
+10. [Implementation in FineWine](#implementation-in-finewine)
+11. [Related Documentation](#related-documentation)
 
 ---
 
-## Overview: The Three Independent Detection Layers
+## Overview
 
-Endfield was previously rated *"Installs, Will Not Run"* on macOS because three independent layers blocked it:
+Arknights: Endfield uses **ACE (Anti-Cheat Expert)**, a rebrand of **TenProtect ("TP")**, which includes a VMProtect/TenProtect "tpshell" protector (`EndfieldBase.dll`) and a kernel driver (`ACE-BASE.sys` / `ACE-CORE*.sys`). On Linux, the [dw-proton](https://dawn.wine/) project identified the patches needed to satisfy ACE's initialization checks. On macOS under CrossOver (x86_64 Wine translated by Rosetta 2), additional detection surfaces exist:
 
-| Layer | Component | What it detects | How we defeat it |
-|---|---|---|---|
-| **1. Protector** | VMProtect / TenProtect ("tpshell") in `EndfieldBase.dll` | CPU exceptions from self-modifying code; Rosetta 2's fault delivery | Rosetta Fix 1: multi-byte `0F 1F` NOP skip |
-| **2. Anti-Cheat** | ACE (Anti-Cheat Expert): `ACE-BASE.sys` kernel driver + user-mode services | Kernel exports missing; dispatcher hooks; timing checks; VM probes | Rosetta Fix 2: privileged instruction exception; dw-proton int3 spoof + ntoskrnl backports + QPC timing |
-| **3. Graphics** | Unity IL2CPP rendering via D3DMetal / DXMT | Wrong D3D→Metal backend; rpath breakage | Surgical module swap + `LC_RPATH` injection |
+| Layer | Source | Mitigation in FineWine |
+|-------|--------|------------------------|
+| **Rosetta 2 CPU fingerprint** | CPUID brand string `VirtualApple`, missing AVX-512 | None (hardware-level); not the current blocker |
+| **Wine exported symbols** | `wine_get_version`, `wine_server_call`, etc. | `HideWineExports` registry value (optional, not proven required) |
+| **Wine registry/fs artifacts** | `HKCU\Software\Wine`, `Z:` drive mapping | Not actively hidden; dw-proton doesn't hide them |
+| **OS version mismatch** | `RtlGetVersion`/`RtlGetNtVersionNumbers` | Bottle set to Windows 11 Pro via `winecfg` |
+| **Dispatcher probe** | `GetProcAddress("KiUserApcDispatcher")` | **int3 stub spoof** (load-bearing, x86_64-only) |
+| **Timing sensitivity** | `NtDelayExecution` relative waits | QPC busy-wait reimplementation |
+| **Kernel API surface** | `ntoskrnl.exe` exports | 17 em-backports + ACE-CORE fixes |
 
-Each layer required a *different* fix, and the fixes interact only after all three are cleared. See [13-working-solution.md](13-working-solution.md) for the complete patch set and deploy recipe.
+> **Key finding:** The dw-proton patches are **necessary but not sufficient** on macOS. The macOS-specific blocker is a **Rosetta 2 exception-handling bug** in the VMProtect/TenProtect protector (`EndfieldBase.dll`), fixed by two novel patches in `signal_x86_64.c`. See [Stage 1 Protector Fault](../project-information/12-stage1-protector-fault.md).
 
 ---
 
-## Rosetta 2 Signal Handling Fixes
+## Rosetta 2 Detection Surface
 
-Both core fixes reside in `dlls/ntdll/unix/signal_x86_64.c` (Wine's x86_64 Unix signal handler). They address bugs in how Apple's **Rosetta 2** translates and raises CPU exceptions for x86_64 instructions on ARM64 hardware.
+Rosetta 2 translates x86_64 → arm64. An x86_64 process (Wine + game) can self-detect translation via:
 
-### Bug 1: Rosetta faults on a multi-byte NOP (`0F 1F`)
-
-- **Problem:** VMProtect emits multi-byte `0F 1F` NOPs by the hundreds of thousands (e.g. `0F 1F C1` = `nop ecx`). Under standard x86 hardware, these are valid no-op instructions with zero side effects. Under Rosetta 2, some forms erroneously raise an illegal-instruction fault (`EXC_BAD_INSTRUCTION`), triggering Wine's SEH exception handling. This resulted in an infinite SEH recursive fault loop ("collided unwind") and stack overflow before the game even loaded.
-
-- **Fix:** When an illegal instruction fault is received on `0x0F 0x1F`, decode the instruction length (mod/rm, SIB byte, and displacement) and increment `RIP` past the instruction.
+### 1. CPUID Brand String (`VirtualApple`)
 
 ```c
-// In segv_handler(), TRAP_x86_PRIVINFLT case:
-if (faulting_bytes[0] == 0x0F && faulting_bytes[1] == 0x1F) {
-    // Decode length: modrm byte, optional SIB, optional displacement
-    int len = decode_multi_byte_nop(faulting_bytes, faulting_bytes_len);
-    rip += len;  // skip the NOP entirely
-    continue;
-}
-```text
-
-- **Result:** VMProtect executes smoothly without crashing. This is a general CrossOver-on-Apple-Silicon bug (cf. WineHQ Bug 45083) affecting any VMProtect/TenProtect-protected game.
-
-### Bug 2: Rosetta mis-classifies privileged instructions (`mov reg, cr3`)
-
-- **Problem:** The ACE kernel driver (`ACE-BASE.sys`) reads the `CR3` control register (`mov rbx, cr3`) as an anti-virtual-machine probe. On real x86 hardware or Linux KVM/Wine, executing this in user space causes a General Protection Fault (`#GP`), which Wine converts to `EXCEPTION_PRIV_INSTRUCTION`. ACE's SEH handler catches `EXCEPTION_PRIV_INSTRUCTION` and continues. Under Rosetta 2, however, executing `mov rbx, cr3` generates an *invalid opcode* fault instead of `#GP`. Wine translated this into `EXCEPTION_ILLEGAL_INSTRUCTION`. ACE received the wrong exception code, failed internal verification, and aborted with **"driver error 13"**.
-
-- **Fix:** In `segv_handler`, before defaulting to `EXCEPTION_ILLEGAL_INSTRUCTION`, inspect the faulting opcode with Wine's `is_privileged_instr()`. If the instruction is privileged, deliver `EXCEPTION_PRIV_INSTRUCTION` matching Linux behavior.
-
-```c
-// Before the default EXCEPTION_ILLEGAL_INSTRUCTION fallback:
-if (is_privileged_instr(faulting_opcode)) {
-    // Match Linux #GP → EXCEPTION_PRIV_INSTRUCTION
-    return EXCEPTION_PRIV_INSTRUCTION;
-}
+// CPUID leaves 0x80000002–0x80000004
+// On Rosetta 2: "VirtualApple @ 2.50GHz" (example)
+// On native: "Intel(R) Core(TM) i7-XXXXXX @ X.XXGHz"
 ```html
 
-- **Result:** ACE's anti-VM check passes completely.
+- **Strongest Rosetta tell** an x86 process can observe directly via `CPUID`.
+- **Not reachable via `sysctl.proc_translated`** — that is a macOS syscall Windows code cannot call through Wine.
+- **No evidence ACE reads this for Endfield.** The blocker precedes ACE initialization.
 
-> **Why these matter generally:** Both are general CrossOver-on-Apple-Silicon bugs. They affect any VMProtect/TenProtect/kernel-anti-cheat title under Rosetta 2. They belong upstream in CrossOver's `handle_cet_nop` alongside their existing `0F 1E` case.
+### 2. AVX / AVX2 / AVX-512 Support
+
+| Instruction Set | Rosetta 2 (macOS < 15) | Rosetta 2 (macOS 15+) | Native x86_64 |
+|-----------------|------------------------|----------------------|---------------|
+| AVX             | ❌ SIGILL              | ✅ Supported         | ✅            |
+| AVX2            | ❌ SIGILL              | ✅ Supported         | ✅            |
+| AVX-512         | ❌ SIGILL              | ❌ SIGILL            | ✅ (modern CPUs) |
+
+- A binary probing for AVX-512 (present on any real gaming CPU since Skylake-X / Zen 4) can detect translation or crash.
+- **Residual SIGILL on some AVX2 binaries persists** (e.g., Stockfish #5707).
+- CrossOver's `bin/wine` wrapper exports `ROSETTA_ADVERTISE_AVX=1` by default (advertises AVX/AVX2 via CPUID).
+
+### 3. Memory Ordering & Timing Side Channels
+
+- Apple Silicon runs in **TSO (Total Store Order)** mode when executing translated code.
+- Instruction timing differs due to translation overhead.
+- **No evidence ACE uses these for Endfield.**
 
 ---
 
-## Anti-Cheat (ACE) Spoofing
+## Wine Environment Fingerprints
 
-Linux's [dw-proton (Dawn Winery)](https://dawn.wine/) solved ACE anti-cheat execution under Proton. We ported these patches to CrossOver's Wine 11.0. The full patch inventory is in [02-dwproton-ace-patches.md](02-dwproton-ace-patches.md); the current-tree source is pinned at commit `b816be489…`.
+### Exported Symbols (Primary Fingerprint)
 
-### 1. `ntoskrnl.exe` backports (17 kernel routines)
+Real Windows never exports these; their presence in `ntdll.dll`/`kernel32.dll` betrays Wine:
 
-ACE communicates with its Windows kernel driver (`ACE-BASE.sys`) which expects standard NT kernel exports. We backported implementations and stubs for missing functions:
+| DLL | Telltale Exports |
+|-----|------------------|
+| `ntdll.dll` | `wine_get_version`, `wine_get_build_id`, `wine_get_host_version`, `wine_server_call`, `wine_nt_to_unix_file_name`, `wine_server_fd_to_handle`, `__wine_enter_vm86`, `__wine_set_signal_handler` |
+| `kernel32.dll` | `wine_get_unix_file_name`, `wine_get_dos_file_name`, `__wine_dll_register_16`, `__wine_dll_unregister_16`, `__wine_kernel_init` |
+| Legacy (Win9x/ME) | `RegisterServiceProcess`, `OpenVxDHandle` |
 
-| Function | Status |
-|---|---|
-| `KeAcquireGuardedMutex`, `KeReleaseGuardedMutex` | Implement |
-| `PsGetProcessSessionId`, `PsGetProcessCreateTimeQuadPart`, `PsGetThreadProcess`, `PsGetProcessImageFileName`, `SeLocateProcessImageName` | Implement |
-| `PsReferencePrimaryToken` | Implement |
-| `KeRegisterBugCheckCallback`, `KeRegisterBugCheckReasonCallback`, `KeDeregisterBugCheckReasonCallback` | Stub |
-| `MmGetVirtualForPhysical`, `MmGetPhysicalMemoryRanges`, `PsGetContextThread`, `KeCapturePersistentThreadState` | Semi-stub |
-| `PsGetProcessPeb` | Implement |
+### Registry & Filesystem Artifacts
 
-> **Note:** `create_process_object` (the only process-creation patch) is the most likely to conflict with CrossOver's tree. Superset implementations exist in [`Etaash-mathamsetty/wine-ntoskrnl`](https://github.com/Etaash-mathamsetty/wine-ntoskrnl).
+| Artifact | Description |
+|----------|-------------|
+| `HKCU\Software\Wine` | Wine configuration root; exists in every prefix |
+| `Z:` drive | Default mapping to Unix root (`/`); visible to Windows apps |
+| `wine_get_version` | Callable via `GetProcAddress`; returns Wine version string |
 
-### 2. `KiUser*Dispatcher` int3 spoof (`kernel32.dll`)
+> **Critical context:** dw-proton **does not hide Wine exports** for Endfield on Linux. On Linux, ACE tolerates Wine's fingerprints. Export hiding is **not proven necessary** for Endfield; it's a cheap thing to try, not a known requirement.
 
-**tpshell** (VMProtect/TenProtect in `EndfieldBase.dll`) hooks `KiUserApcDispatcher` and `KiUserCallbackDispatcher` to detect debugger presence and intercept dispatchers. The patch spoofs `GetProcAddress` for these symbols to return an `int3` stub, satisfying the hook without exposing real dispatcher addresses.
+---
+
+## OS Version Spoofing
+
+ACE reads Windows version via `RtlGetVersion` / `RtlGetNtVersionNumbers`, which consult:
+
+```text
+HKLM\Software\Microsoft\Windows NT\CurrentVersion
+  → CurrentMajorVersionNumber
+  → CurrentMinorVersionNumber
+  → CurrentVersion
+  → CurrentBuild / CurrentBuildNumber
+  → ProductName
+  → CSDVersion
+```bash
+
+**Wine built-in tables:**
+- Windows 10: `10.0` build `19045`
+- Windows 11: `10.0` build `22000`
+
+### Free Spoof (No Rebuild)
+
+```bash
+
+# Inside the bottle, via winecfg or reg:
+
+winecfg  # GUI → Windows Version → Windows 11
+
+# Or via registry:
+
+wine reg add "HKLM\Software\Microsoft\Windows NT\CurrentVersion" \
+  /v ProductName /t REG_SZ /d "Windows 11 Pro" /f
+wine reg add "HKLM\Software\Microsoft\Windows NT\CurrentVersion" \
+  /v CurrentBuild /t REG_SZ /d "22631" /f
+wine reg add "HKLM\Software\Microsoft\Windows NT\CurrentVersion" \
+  /v CurrentBuildNumber /t REG_SZ /d "22631" /f
+```text
+
+The FineWine bottle (`Arknights Endfield`) is created with **Windows 11 64-bit** as the base, so `ProductName` is already spoofed.
+
+---
+
+## The int3 Dispatcher Spoof (KiUser*Dispatcher)
+
+**This is the single most Endfield-specific and architecture-fragile fix.**
+
+### Mechanism
+
+ACE's TenProtect "tpshell" protector (`EndfieldBase.dll`) resolves `KiUserApcDispatcher` and `KiUserCallbackDispatcher` via `GetProcAddress` to:
+1. Hook them for anti-debug/control-flow obfuscation
+2. Probe the environment (Wine's dispatchers differ from Windows in address and prologue bytes)
+
+The patch intercepts `GetProcAddress` for these two symbols and returns a **naked `int3` (`0xCC`) stub** instead of the real dispatcher address. The protector's SEH handler expects to catch `int3` breakpoints, so initialization proceeds.
+
+### Source Location
+
+`dlls/kernel32/module.c` — in `get_proc_address()`:
 
 ```c
-// In get_proc_address(), when needs_int3_hack() is true:
-if (strcmp(function, "KiUserApcDispatcher") == 0 ||
-    strcmp(function, "KiUserCallbackDispatcher") == 0) {
-    FIXME("HACK: returning int3 stub instead of %s\n", function);
-    return (FARPROC)&int3_stub;  // naked 4× int3 (0xCC)
-}
-```python
 
-- **Mechanism:** ACE resolves these two ntdll dispatcher entry points via `GetProcAddress` to install hooks / probe the environment. Returning four `int3` (`0xCC`) breakpoints defeats the probe so ACE initialization proceeds.
-- **Architecture guard:** `#ifdef __x86_64__` — only compiles into an x86_64 Wine build (i.e., Rosetta-translated). A native arm64 CrossOver Wine would lose this entirely.
-- **Gate:** matches `Endfield.exe` OR `EM-Win64-Shipping.exe`, plus `PROTON_ENABLE_INT3_HACK=1` env override.
+# ifdef __x86_64__
 
-### 3. `NtDelayExecution` via QPC timing (`ntdll.so`)
-
-ACE performs timing checks sensitive to sleep granularity. Replacing relative waits with high-resolution QueryPerformanceCounter (QPC) spin loops avoids anti-cheat timeouts.
-
-```c
-// dlls/ntdll/unix/sync.c — relative-wait branch:
-else if (timeout->QuadPart < 0) {
-    LARGE_INTEGER now;
-    NtQueryPerformanceCounter(&now, NULL);
-    for (;;) {
-        struct timeval tv;
-        NtQueryPerformanceCounter(&now, NULL);
-        diff = (when - now.QuadPart + 9) / 10;  // QPC 100ns ticks → µs
-        if (diff <= 0) break;
-        tv.tv_sec = diff / 1000000; tv.tv_usec = diff % 1000000;
-        select(0, NULL, NULL, NULL, &tv) != -1 ? break : continue;
+static BOOL needs_int3_hack(void)
+{
+    static volatile int cache = -1;
+    if (cache == -1)
+    {
+        const WCHAR *p, *name = NtCurrentTeb()->Peb->ProcessParameters->ImagePathName.Buffer;
+        WCHAR env[8];
+        BOOL ret;
+        if ((p = wcsrchr(name, L'/')))  name = p + 1;
+        if ((p = wcsrchr(name, L'\\'))) name = p + 1;
+        ret = ((!wcsicmp(name, L"Endfield.exe")) ||
+               (!wcsicmp(name, L"EM-Win64-Shipping.exe")));
+        if (GetEnvironmentVariableW(L"PROTON_ENABLE_INT3_HACK", env, ARRAY_SIZE(env)))
+            if (_wtoi(env) == 1) ret = TRUE;
+        cache = ret;
     }
+    return cache;
 }
-```sql
 
-> **macOS concern:** Validated on Linux x86_64; under Rosetta 2 + CrossOver MSync the busy-wait timing may diverge (risk #4 in [08-risks-unknowns-open-questions.md](08-risks-unknowns-open-questions.md)).
+static void __attribute__((naked)) int3_stub(void)
+{ asm("int3\n\tint3\n\tint3\n\tint3\n\t"); }
 
-### 4. ACE-CORE Regression (Oct 2026)
+# endif
 
-A late-2026 Endfield update replaced `ACE-BASE.sys` with a new `ACE-CORE*.sys` driver that performs kernel-image integrity checks. The FineWine patch set includes:
+// In get_proc_address():
 
-| Patch | Purpose |
-|---|---|
-| `ace-core/0003` | Sets bits 48–63 of `DriverInit` return address so ACE's "invoked by kernel?" check passes |
-| `ace-core/0007` | Adds `lsass.exe` stub, starts it from `wineboot` |
-| `ace-core/0005` | `MmCopyMemory` export + `MM_COPY_ADDRESS` |
-| `ace-core/0006` | Real `PsGetProcessExitStatus` |
-| `ace-core/0010` | MDL implementations (`MmProbeAndLockPages`, `MmMapLockedPagesSpecifyCache`, etc.) + keep section views mapped while locked MDL uses them |
-| `ace-core/0014` | `PsGetContextThread` as thunk |
+# ifdef __x86_64__
 
-See [14-ace-core-regression.md](14-ace-core-regression.md) for the full investigation, hardware test results, and the conclusion that the `Tace` watchdog is a cosmetic timeout (gameplay unaffected).
+    if (needs_int3_hack() &&
+        (strcmp(function, "KiUserApcDispatcher") == 0 ||
+         strcmp(function, "KiUserCallbackDispatcher") == 0))
+    {
+        FIXME("HACK: returning int3 stub instead of %s\n", function);
+        return (FARPROC)&int3_stub;
+    }
 
----
+# endif
 
-## Kernel Driver Compatibility
-
-ACE ships a real Windows kernel driver (`ACE-BASE.sys`). Wine cannot load a real Windows kernel driver, so we must satisfy ACE's expectations through Wine's emulated kernel surface.
-
-### Key facts
-
-- **ACE-BASE.sys** v1.0.2202.6217, signer "High Morale Developments Limited". CVE-2024-22830 (local privilege escalation to SYSTEM/PPL via unguarded device I/O).
-- **Wine cannot load a real Windows kernel driver.** Endfield launches because its live ACE takes the user-mode-capable path.
-- **ACE user-mode** still calls into `ntoskrnl.exe` kernel APIs that stock Wine leaves unimplemented.
-- **ACE does not hard-require the .sys driver** on native Windows — it silently falls back to user-mode when absent.
-
-### Process tree observed under Wine
-
-```json
-Endfield.exe
-├── QtWebEngineProcess.exe       (Qt WebEngine, Chromium-based)
-├── CefViewWing.exe             (Chromium Embedded Framework)
-├── ACE-Service64.exe          (user-mode ACE service)
-├── ACE-Setup64.exe             (user-mode ACE installer)
-└── winedevice.exe              (driver host — hosts ACE-CORE*.sys)
 ```python
 
-### What makes it launch (confirmed)
+### Architecture Guard
 
-1. **int3-stub `GetProcAddress` hack** — defuses tpshell dispatcher probe.
-2. **ntoskrnl.exe backports** — satisfies kernel API calls.
-3. **`NtDelayExecution` QPC reimplementation** — avoids timing-sensitive timeouts.
-4. **wintrust bypass** (historical, removed) — dw-proton's only detection-evasion patch; targets `winex11.drv`/`winewayland.drv`, not `winemac.drv` (macOS-irrelevant).
+`#ifdef __x86_64__` — **only compiles into an x86_64 Wine build.**
 
-> **Important:** dw-proton itself does **no** `wine_get_version`/registry hiding. On Linux, ACE tolerates Wine's telltale exports. Export-hiding ([07-rosetta-and-windows-spoofing.md](07-rosetta-and-windows-spoofing.md)) is a *try-it* lever for macOS, not a known requirement.
+| Build Type | int3 Hack Present? |
+|------------|-------------------|
+| x86_64 Wine under Rosetta 2 (current FineWine) | ✅ Yes |
+| Native arm64 Wine (CrossOver 27+ direction) | ❌ Compiles out entirely |
+| arm64EC / FEX | ❌ Would need ARM equivalent (`brk #0`) written from scratch |
+
+> **Strategic risk:** CrossOver is moving to native arm64 (dropping Rosetta ahead of macOS 28 ~2027). The int3 hack **will not exist** in that build. See [Risks & Unknowns](../project-information/08-risks-unknowns-open-questions.md#risk-2).
+
+### Process Name Gate
+
+The hack activates only for processes named:
+- `Endfield.exe` (main game)
+- `EM-Win64-Shipping.exe` (alternate game binary name observed in process tree)
+
+Force-enable via environment variable:
+```bash
+PROTON_ENABLE_INT3_HACK=1
+```bash
 
 ---
 
-## Graphics Backend Routing
+## HideWineExports Patch
 
-The graphics translation pipeline must route D3D11 calls to the correct Metal backend. This requires understanding how CrossOver selects per-process backends.
+### What It Does
 
-### How a backend is selected
+The `ntdll-Hide_Wine_Exports` patch (from wine-staging, bundled in Proton) filters telltale exports out of `LdrGetProcedureAddress`.
 
-`lib/wine
+**Gate:** Registry value `HKCU\Software\Wine\HideWineExports` (or per-app `HKCU\Software\Wine\AppDefaults\<app.exe>\HideWineExports`). True values: `y`, `Y`, `t`, `T`, `1`.
+
+### Current Implementation (wine-staging)
+
+```c
+// Helper-based, not inline triple-comparison
+if (proc && !is_hidden_export(proc))
+    return proc;
+```bash
+
+### Status in FineWine
+
+- **Not applied by default.** CrossOver's Wine tree may or may not carry this patch; unverified.
+- **Not proven necessary.** dw-proton doesn't use it for Endfield on Linux.
+- **Cheap to try** (roadmap milestone 2): set the registry value and retest.
+
+```bash
+
+# Enable for the bottle:
+
+wine reg add "HKCU\Software\Wine" /v HideWineExports /d Y /f
+
+# Or per-app:
+
+wine reg add "HKCU\Software\Wine\AppDefaults\Endfield.exe" /v HideWineExports /d Y /f
+```text
+
+---
+
+## Process Name Gating & Environment Overrides
+
+### The `needs_int3_hack()` Gate
+
+As shown above, the int3 spoof is gated by:
+1. **Process image name** matches `Endfield.exe` OR `EM-Win64-Shipping.exe` (case-insensitive, basename only)
+2. **Environment variable** `PROTON_ENABLE_INT3_HACK=1` forces it on
+
+### Second Timing HACK (VersionService.exe)
+
+dw-proton also carries a **second process-gated timing hack** in `misc-dw/0010`:
+
+```c
+// kernelbase: delay return for VersionService.exe
+// Another process-gated timing workaround alongside the int3 gate
+```text
+
+Worth watching if ACE stalls under CrossOver.
+
+---
+
+## Historical: Wintrust Signature Bypass
+
+### What It Was
+
+A patch (`0003-dna/0018` → renamed to `0002-misc/0008` in commit `b816be489`) that added `needs_wintrust_fixes()` matching `EM-Win64-Shipping.exe`. In `WINTRUST_DefaultVerify`, when the verified file path was `C:\windows\system32\winex11.drv` or `winewayland.drv`, it **forced `err = 0`** — skipping signature verification so ACE couldn't flag the Wine graphics driver as unsigned.
+
+### Status
+
+| Aspect | Status |
+|--------|--------|
+| **Only detection-evasion patch** dw-proton ever carried | ✅ Confirmed |
+| **Removed from tree** | ✅ Verified absent in `11.0-7` (`dlls/wintrust/wintrust_main.c` has 0 matches) |
+| **macOS-relevant?** | ❌ No — targets `winex11.drv`/`winewayland.drv`; CrossOver uses `winemac.drv` |
+| **Analogous macOS need?** | No evidence ACE performs this check on macOS |
+
+---
+
+## What ACE Actually Checks vs. Speculation
+
+### Confirmed (Primary Sources)
+
+| Check | Evidence | Status |
+|-------|----------|--------|
+| `GetProcAddress("KiUserApcDispatcher")` / `KiUserCallbackDispatcher` | dw-pro

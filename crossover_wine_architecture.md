@@ -1,325 +1,146 @@
-# Endfield_FineWine — CrossOver Wine Architecture
+# CrossOver Wine Architecture
 
-## Overview
+> **Audience:** engineers and advanced users who want to understand how CrossOver's Wine runs on Apple Silicon macOS, and how Endfield_FineWine modifies it. For the end-user setup path, see [Installation & setup](#related-documentation). For the anti-cheat and graphics layers that sit *on top of* this architecture, see [Technical Architecture](technical.md).
 
-This page provides a comprehensive technical overview of the CrossOver Wine architecture as implemented in the Endfield_FineWine project. It covers the fundamental concepts, patching strategies, module swapping mechanisms, and graphics backend configurations that enable Arknights: Endfield to run on Apple Silicon macOS.
+This page documents the foundation that the entire FineWine project builds on: **CodeWeavers CrossOver's fork of Wine** as it runs on Apple Silicon. Understanding this layer is prerequisite to understanding the [Rosetta 2 signal fixes](technical.md#2-the-novel-discoveries-rosetta-2-bug-fixes), the [dw-proton anti-cheat port](technical.md#3-the-anti-cheat-port-from-linux-dw-proton), and the [surgical module swap](technical.md#4-the-surgical-module-swap-architecture) that FineWine performs.
 
-> **Note:** This documentation assumes you have read the [project README](../README.md) and are familiar with the basic setup process. For step-by-step installation instructions, see [installation.md](installation.md).
+---
 
-## 1. Project Architecture Overview
+## What CrossOver Is
 
-### 1.1 Core Components
+CrossOver is a commercial Wine distribution maintained by CodeWeavers. Its Wine is a **fork of upstream Wine** carrying CodeWeavers patches, and the Wine portions remain governed by **LGPL-2.1** (`COPYING.LIB`) — which is why the source must be published and why FineWine's patches to it stay LGPL.
 
-The Endfield_FineWine project consists of several key components working together:
+| Resource | Location |
+|---|---|
+| Source tarballs | `https://media.codeweavers.com/pub/crossover/source/crossover-sources-<VERSION>.tar.gz` |
+| Source listing page | <https://www.codeweavers.com/crossover/source> (returns HTTP 403 to automated fetchers — use a browser) |
+| Git mirror | [`tbodt/crossover-wine`](https://github.com/tbodt/crossover-wine) (LGPL-2.1) |
+| Community build fork | [`Gcenx/winecx`](https://github.com/Gcenx/winecx) (branch `crossover-wine`) |
 
-| Component | Description |
-|-----------|-------------|
-| **Patched Wine** | A minimal 64-bit-only Wine build (Wine 11.0) running under Rosetta 2 on Apple Silicon |
-| **Module Swap** | Surgical replacement of only 3 core Wine modules into CrossOver.app |
-| **Anti-Cheat Patches** | Ports of dw-proton patches for ACE (Anti-Cheat Expert) compatibility |
-| **Graphics Backends** | DXMT, D3DMetal, or DXVK for rendering translation |
-| **Code-Signing** | Ad-hoc signatures for patched binaries to bypass SIP |
+FineWine targets **CrossOver 26.3 specifically**, because the modules FineWine swaps in must match the Wine ABI of the installed CrossOver build. CrossOver 26.3 is built on **Wine 11.0**.
 
-### 1.2 High-Level Architecture Diagram
+> [!IMPORTANT]
+> **Version pinning is load-bearing.** The swapped modules (`ntdll.so`, `kernel32.dll`, `ntoskrnl.exe`) link against CrossOver's `ntdll` and `wineserver`. A module built for a different Wine base will load but misbehave — on CrossOver ARM this manifests as renumbered wineserver requests being misinterpreted (see [19 — CrossOver ARM on Wine 11.21](project-information/19-arm-wine-11.21.md#why-the-modules-must-match-that-base)). Always build against the Wine base of the CrossOver you actually have installed.
 
-```mermaid
-flowchart TD
-    Game["Endfield.exe (Unity IL2CPP, 64-bit)"] -->|x86_64 code| Rosetta["Rosetta 2 Translation"]
-    Rosetta -->|Wine x86_64 loader| Wine["Patched Wine (x86_64 under Rosetta)"]
-    Wine -->|3 swapped modules| AntiCheat["ACE Anti-Cheat (passes)"]
-    Wine -->|Graphics backend| Render["Graphics Translation"]
-    Render -->|D3D11→Metal| Metal["Apple Silicon GPU (Metal 3/4)"]
-    Render -->|D3D11→Vulkan→Metal| DXVK["DXVK + MoltenVK"]
-```bash
+---
 
-## 2. The Patched Wine Build
+## The macOS Execution Model
 
-### 2.1 Build Configuration
+Running Windows software on macOS is harder than on Linux because of two Apple platform decisions: the removal of 32-bit support, and the x86_64-on-ARM64 translation requirement. CrossOver solves each with a dedicated mechanism.
 
-The project builds a **minimal 64-bit-only Wine** using the standard Apple/Homebrew toolchain, avoiding the now-unavailable `cx-llvm` compiler:
+### `win32on64` — 32-bit code in a 64-bit process
 
-```bash
+Apple removed all 32-bit code and libraries starting with **macOS 10.15 Catalina** — there is no 32-bit `dyld` and no 32-bit system libraries. Classic 32-bit Wine and classic WoW64 therefore cannot run. CrossOver's answer is **`win32on64`**:
 
-# Dependencies (Homebrew)
+- Runs 32-bit x86 Windows code **inside a single 64-bit macOS process**.
+- Relies on a Catalina-era kernel feature that allows a **32-bit code segment inside a 64-bit process**, set up via the **i386 LDT (local descriptor table)** / `i386_set_ldt`.
+  - On macOS 10.15.0–10.15.3, **SIP had to be disabled** for `wine32on64` to change LDT state; 10.15.4 added an entitlement that removed that requirement.
+- All of Wine's own support code and every macOS dependency library stay **64-bit**; only guest Windows code runs 32-bit. 16-bit executables are unsupported.
+- Requires a **custom-patched Clang/LLVM** (CodeWeavers-modified) that emits **thunk code** to marshal calls across the 32/64-bit boundary. **Stock upstream LLVM/Clang cannot build `--enable-win32on64`.**
+- Enabled with `./configure --enable-win32on64`; the resulting loader binaries are named `wine32on64` (and `wine32on64-preloader`).
 
-brew install bison gnutls mingw-w64 pkg-config flex molten-vk
+This is **architecturally different from Microsoft/Wine WoW64**: `win32on64` is macOS-specific and compiler-dependent, which is why upstream Wine never merged it.
 
-# Build Wine 64-bit only (no win32on64 needed - Endfield is 64-bit only)
+> [!NOTE]
+> **FineWine does not need `win32on64`.** Arknights: Endfield is a **64-bit-only** title (`Endfield.exe` loads at `0x140000000`; all game DLLs are 64-bit). FineWine therefore builds a **64-bit-only Wine** with the standard toolchain, sidestepping the (now-unavailable) patched CrossOver clang entirely. See [04 — Building CrossOver's Wine from Source](project-information/04-building-crossover-wine.md).
 
-./scripts/build-wine.sh all
-```json
+### Rosetta 2 and the x86_64 translation layer
 
-**Key configure flags:**
-```json
---enable-win64 --with-vulkan --disable-tests \
---without-alsa --without-capi --without-dbus --without-inotify \
---without-oss --without-pulse --without-udev --without-usb \
---without-v4l2 --without-gsm
-```json
+**On Apple Silicon, CrossOver's Wine is an x86_64 build.** The whole 64-bit Wine process is translated from x86_64 to arm64 by Apple's **Rosetta 2**, and any 32-bit guest code handled by `win32on64` is x86-emulated on top of that.
 
-### 2.2 Architecture Decisions
-
-- **x86_64 under Rosetta 2**: The DIY FOSS build produces x86_64 binaries that run under Rosetta 2 — this is **not** a native arm64 Wine
-- **No `win32on64`**: Endfield is 64-bit only, so the custom `win32on64` compiler is unnecessary
-- **Standard clang**: Uses Homebrew `clang` instead of CodeWeavers' patched compiler
-
-### 2.3 Rosetta 2 Bug Fixes (Critical)
-
-Two novel Rosetta 2 signal-handling fixes reside in `dlls/ntdll/unix/signal_x86_64.c`:
-
-#### Fix 1: Multi-byte NOP (`0F 1F`) Skip
-
-- **Problem**: VMProtect emits `0F 1F` NOPs that Rosetta erroneously faults on
-- **Solution**: Decode instruction length and advance `RIP` past the NOP
-- **Result**: VMProtect executes smoothly without crashing
-
-#### Fix 2: Privileged Instruction Classification
-
-- **Problem**: `mov rbx, cr3` generates invalid opcode under Rosetta instead of `#GP`
-- **Solution**: Check `is_privileged_instr()` and deliver `EXCEPTION_PRIV_INSTRUCTION`
-- **Result**: ACE's anti-VM check passes completely
-
-> **Both fixes are general CrossOver-on-Apple-Silicon bugs** and worth upstreaming to CodeWeavers (reference WineHQ Bug 45083).
-
-## 3. Module Swapping Architecture
-
-### 3.1 The Three Patched Modules
-
-Instead of replacing the entire CrossOver app, only **three core modules** are swapped:
-
-| Module | Location | Responsibility |
-|--------|----------|----------------|
-| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta signal fixes, NOP skip, QPC timing |
-| `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | `KiUser*Dispatcher` int3 spoof |
-| `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | 17 backported NT kernel functions |
-
-All other libraries (graphics, audio, window management) remain stock CodeWeavers binaries.
-
-### 3.2 The `LC_RPATH` Dependency
-
-CrossOver's `ntdll.so` dynamically loads `cxcompatdb.so` at process startup to configure graphics backends. Because the minimal build didn't carry the custom rpath, `cxcompatdb.so` would silently fail.
-
-**Fix**: Bake `@loader_path/../../../lib64` directly into `ntdll.so`'s `LC_RPATH`:
-
-```bash
-install_name_tool -add_rpath "@loader_path/../../../lib64" \
-    /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/lib/wine/x86_64-unix/ntdll.so
-```bash
-
-### 3.3 Deployment Workflow
-
-```bash
-
-# 1. Build patched Wine
-
-./scripts/build-wine.sh all
-
-# 2. Deploy into CrossOver
-
-./scripts/swap-into-crossover.sh
-
-# 3. Create bottle
-
-./scripts/create-bottle.sh
-
-# 4. Install game via Gryphline launcher
-
-# 5. Launch with -force-d3d11
-
-```yaml
-
-## 4. Graphics Backend Configuration
-
-### 4.1 Backend Comparison
-
-| Backend | Flag | Rendering | Mods (EFMI) | Performance | Notes |
-|---------|------|-----------|-------------|-------------|-------|
-| **DXMT** | `-force-d3d11` | ✅ Full 3D | ✅ Working | ⭐ Best | Recommended. Smooth, fast, with GPTK4 patch |
-| **D3DMetal** | `-force-metal` | ✅ Full 3D | ✅ Working | 🔶 Slower | Works but lower FPS than DXMT |
-| **D3DMetal** | `-force-d3d11` | ✅ Full 3D | ✅ Working | 🔶 OK | Functional but DXMT outperforms it |
-| **DXVK** | `-force-d3d11` | ⚠️ Partial | ❌ Fails | 🔴 Slow | Heavy shader stutter, EFMI won't load |
-
-### 4.2 Recommended Configuration
-
-**DXMT + `-force-d3d11`** is the recommended setup:
-
-```bash
-
-# Set bottle backend to DXMT
-
-CX_GRAPHICS_BACKEND=dxmt
-
-# Launch with DirectX 11
-
--force-d3d11
-```text
-
-**Performance benefits:**
-- ~120 FPS on Max settings (M4 Pro)
-- ~8-12 GB RAM usage (vs ~16 GB for D3DMetal)
-- Thinner translation layer: DXMT maps D3D11→Metal 1:1
-
-### 4.3 GPTK4 (Optional Upgrade)
-
-GPTK4 upgrades the separate D3DMetal backend from 3.0 → 4.0:
-
-```bash
-
-# Mount Apple's GPTK DMG
-
-# Then apply via script
-
-GPTK_DIR="/Volumes/<GPTK volume>/redist/lib/external" ./scripts/swap-into-crossover.sh
+```python
+Windows API  →  Wine (x86_64)  →  Rosetta 2 (x86_64→arm64)  →  arm64 CPU
+                     │
+                     ├─ graphics:  D3DMetal / DXMT / DXVK+MoltenVK  →  Metal
+                     └─ sync:      MSync (Mach semaphores)
 ```python
 
-> **Important**: GPTK4 is not a DXMT dependency. DXMT has its own D3D11→Metal implementation and does not load D3DMetal.
+This has a critical consequence for FineWine: the dw-proton anti-cheat fix that makes Endfield launch is guarded by `#ifdef __x86_64__`, so it **only compiles into an x86_64 Wine** — exactly the build that runs under Rosetta 2. A native arm64 CrossOver would compile that fix out entirely. See [02 — The dw-proton ACE patches](project-information/02-dwproton-ace-patches.md#architecture-portability-the-crux-for-macos).
 
-### 4.4 DXMT DLSS Fix
+Rosetta 2 is also the source of the two novel bugs FineWine fixes: it raises spurious faults on multi-byte `0F 1F` NOPs and mis-classifies the privileged `mov cr3` instruction. Both are documented in [Technical Architecture §2](technical.md#2-the-novel-discoveries-rosetta-2-bug-fixes).
 
-CrossOver 26.3's bundled DXMT 0.80 has an NGX resource-parameter bug:
+### The arm64 transition (a strategic risk)
 
-```bash
+CodeWeavers has announced **native arm64 CrossOver** builds intended to drop Rosetta 2 **before Apple removes it (~macOS 28, 2027)**:
 
-# Use TAAU or FSR3 on stock DXMT 0.80
+- **CrossOver 27** retires `win32on64` / 32-bit bottles in favor of 64-bit bottles, **drops Intel Mac support entirely**, and requires Apple Silicon on **macOS 14 Sonoma or later**.
+- An **ARM64 preview** pairs ARM64 Wine with [FEX](https://github.com/FEX-Emu/FEX) for x86 emulation and ships **ARM64 DXMT**.
 
-# Or apply the fix from 3Shain/dxmt#235 for DLSS upscaling
+**Why this matters:** the platform is trending toward native arm64 exactly where the `#ifdef __x86_64__` int3 dispatcher spoof would vanish. FineWine tracks CrossOver ARM separately — see [19 — CrossOver ARM on Wine 11.21](project-information/19-arm-wine-11.21.md) and [CrossOver ARM (experimental)](graphics-performance.md#crossover-arm-experimental-recommended-settings).
 
-```javascript
+---
 
-## 5. Anti-Cheat Patching
+## CrossOver vs. Proton
 
-### 5.1 ACE Anti-Cheat Port
+FineWine ports patches originally written for Linux's **dw-proton** (a Proton fork). Because CrossOver's Wine and Proton's Wine diverge, those patches **cannot be assumed to apply cleanly** — this is the central porting challenge.
 
-The project ports patches from dw-proton (Dawn Winery) to CrossOver's Wine 11.0:
+| | CrossOver (macOS) | Proton (Linux) |
+|---|---|---|
+| 32-on-64 | `win32on64` + custom Clang thunks | classic multilib / WoW64 |
+| GUI driver | mature **`winemac.drv`** (Cocoa/Quartz/Metal) | `winex11.drv` / `winewayland.drv` |
+| Graphics | **D3DMetal** (DX→Metal directly), DXMT, DXVK+MoltenVK | DXVK / VKD3D over native Vulkan |
+| Sync | **MSync** (Mach semaphores) | esync/fsync (eventfd / futex) |
+| App/anti-cheat hacks | CrossOver-specific | Proton/dw-proton-specific |
 
-1. **`ntoskrnl.exe` backports (17 kernel routines)**: Implement functions ACE's kernel driver expects
-2. **`KiUser*Dispatcher` int3 spoof**: Return `int3` stubs for `KiUserApcDispatcher` and `KiUserCallbackDispatcher`
-3. **`NtDelayExecution` via QPC**: Replace relative waits with high-resolution QPC spin loops
+The GUI-driver divergence has a concrete consequence: dw-proton's `wintrust` bypass targeted `winex11.drv`/`winewayland.drv`, which is **irrelevant on macOS** because CrossOver uses `winemac.drv`. See [02 — the wintrust bypass](project-information/02-dwproton-ace-patches.md#the-wintrust-bypass-real-but-removed-and-macos-irrelevant).
 
-### 5.2 Patch Inventory
+---
 
-| Patch Family | Functions | Status |
-|-------------|-----------|--------|
-| `em-backports` | 18 ntoskrnl exports | ✅ Implemented |
-| `misc-dw` | int3 hack + QPC timing | ✅ Implemented |
-| `wintrust bypass` | Removed (macOS-irrelevant) | ❌ Dropped |
+## Bundle Layout — The Files FineWine Edits
 
-### 5.3 Code-Signing Considerations
+CrossOver is a macOS `.app` bundle. The Wine runtime lives under `Contents/SharedSupport/CrossOver` (exposed at runtime as `CX_ROOT`).
 
-The swapped modules need no signature of their own — stock CrossOver's PE files have none; the bundle seal covers them. However, the outer bundle must be re-signed:
+```text
+/Applications/CrossOver.app/
+└── Contents/
+    └── SharedSupport/
+        └── CrossOver/                      ← CX_ROOT (exposed at runtime)
+            ├── bin/                         ← added to PATH by CrossOver
+            │   ├── wine                     wineloader
+            │   ├── wine64
+            │   ├── wine64-preloader         (and/or wine32on64 / wine32on64-preloader)
+            │   ├── wineserver               (per-prefix daemon, 64-bit macOS process)
+            │   └── wineloader
+            ├── lib/wine/                    ← 32-bit-side PE + .so libraries (incl. dxvk)
+            ├── lib64/wine/                  ← 64-bit-side PE + .so libraries (incl. dxvk)
+            │   └── apple_gpt/               ← GPTK / D3DMetal payload (CXPatcher's EXTERNAL_RESOURCES_ROOT)
+            ├── lib64/libMoltenVK.dylib
+            └── etc/CrossOver.conf           ← [Bottle Defaults]/[EnvironmentVariables], CX_BOTTLE_PATH
+```text
 
-```bash
+Runtime environment (as set by CrossOver's `bin/wine` wrapper):
 
-# Re-seal the outer bundle ad-hoc
-
-codesign --force --sign - --preserve-metadata=entitlements \
-    /Applications/CrossOver_Endfield_Patch.app
-
-# Verify it passes before first launch
-
-codesign --verify --deep --strict \
-    /Applications/CrossOver_Endfield_Patch.app && echo "patched app verifies"
-```yaml
-
-## 6. Bottle Configuration
-
-### 6.1 Bottle Settings
-
-The bottle `Arknights Endfield` is configured with:
-
-```conf
-
-# cxbottle.conf
-
-"DXMT_ENABLE_NVEXT" = "1"
-"CX_GRAPHICS_BACKEND" = "d3dmetal"
-"CX_ACTIVE_GRAPHICS_BACKEND" = "d3dmetal"
-"WINEMSYNC" = "0"
-```sql
-
-### 6.2 Backend Selection in CrossOver GUI
-
-1. Open CrossOver → **Arknights Endfield** bottle → **Advanced Settings → Graphics**
-2. Select desired backend: `D3DMetal`, `DXMT`, or `DXVK`
-3. Enable toggles: `DLSS (MetalFX)`, `MSync`, `High Resolution Mode`
-
-### 6.3 Mod Chain Support (Experimental)
-
-The project includes experimental mod-chain support via `[System] proxy_d3d11` in `d3dx.ini`:
-
-```ini
-[System]
-proxy_d3d11=Z:\\Applications\\CrossOver_Endfield_Patch.app\\Contents\\SharedSupport\\CrossOver\\lib\\dxmt\\x86_64-windows\\d3d11.dll
-load_library_redirect = 2
+```html
+CX_ROOT           = /Applications/CrossOver.app/Contents/SharedSupport/CrossOver
+PATH             += .../SharedSupport/CrossOver/bin
+WINESERVER        = .../bin/wineserver
+WINELOADER        = .../bin/wineloader
+DYLD_LIBRARY_PATH = .../lib64
 ```html
 
-> **Note**: This is research-only. No source-code changes have been made yet.
+Bottles (Wine prefixes) live at `~/Library/Application Support/CrossOver/Bottles/<name>/`, each with `cxbottle.conf`, `*.reg`, `drive_c`, `dosdevices`, etc.
 
-## 7. Code-Signing & SIP Bypass
+> [!NOTE]
+> The `apple_gpt` folder carries the trailing **k** (`apple_gptk` in current builds). It holds Apple's Game Porting Toolkit / D3DMetal payload and is where the optional GPTK4 upgrade lands. See [Graphics & performance](graphics-performance.md#installing-gptk4-optional).
 
-### 7.1 SIP Does Not Protect CrossOver
+---
 
-> **SIP does not protect `CrossOver.app`, so you do not need `csrutil disable` to patch it.** SIP filesystem protection in `/Applications` covers only Apple's *preinstalled* apps.
+## How FineWine Integrates
 
-### 7.2 Code-Signing Workflow
+FineWine does **not** replace the entire CrossOver bundle. It builds a **minimal 64-bit-only Wine** and swaps **only the patched modules** into a *copy* of CrossOver, letting CrossOver provide everything else (graphics, audio, fonts, TLS). This is the [surgical module swap](technical.md#4-the-surgical-module-swap-architecture).
 
-```bash
+### The three swapped modules
 
-# 1. Copy CrossOver (must be 26.3)
+| Patched module | Location in CrossOver | Contains |
+|---|---|---|
+| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | the two Rosetta signal fixes + `NtDelayExecution` QPC timing |
+| `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | the `KiUser*Dispatcher` int3 spoof |
+| `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | the 17 `ntoskrnl.exe` em-backports |
 
-ditto --noextattr --noqtn /Applications/CrossOver.app "$APP"
+All other libraries remain stock CodeWeavers binaries. The `ace-core/` patch set additionally ships an `lsass.exe` stub and a patched `wineboot.exe` for the late-2026 ACE-CORE driver — see [14 — The ACE-CORE regression](project-information/14-ace-core-regression.md).
 
-# 2. Swap 3 patched modules
+### The `LC_RPATH` / `cxcompatdb.so` dependency
 
-for f in x86_64-unix/ntdll.so x86_64-windows/kernel32.dll x86_64-windows/ntoskrnl.exe; do
-  mv "$CXR/lib/wine/$f" "$CXR/lib/wine/$f.cxorig"
-  cp "$B/dlls/$f" "$CXR/lib/wine/$f"
-done
+CrossOver's `ntdll.so` dynamically loads `cxcompatdb.so` at process startup to configure graphics backends (e.g. `CX_GRAPHICS_BACKEND=d3dmetal`). `cxcompatdb.so` depends on `@rpath/libgnutls.30.dylib` in `lib64/`.
 
-# 3. Patch rpath for cxcompatdb
-
-install_name_tool -add_rpath "@loader_path/../../../lib64" \
-    "$CXR/lib/wine/x86_64-unix/ntdll.so"
-
-# 4. Re-sign
-
-codesign --force --sign - --preserve-metadata=entitlements "$APP"
-xattr -drs com.apple.quarantine "$APP"
-codesign --verify --deep --strict "$APP" && echo "patched app verifies"
-```bash
-
-### 7.3 Bundle Identifier Separation
-
-Change `CFBundleIdentifier` to `com.codeweavers.CrossOvEF` to isolate the patched environment:
-
-```bash
-
-# In Contents/Info.plist
-
-CFBundleIdentifier: com.codeweavers.CrossOvEF
-```bash
-
-Also patch the seed launcher templates (`Menu Helper.cpbz2` and `Bottle Helper.cpbz2`) to target the new bundle ID.
-
-## 8. Troubleshooting Guide
-
-### 8.1 Common Failures
-
-| Symptom | Cause | Fix |
-|---------|-------|-----|
-| **"CrossOver_Endfield_Patch is damaged"** | Broken code-signature seal | Re-run `swap-into-crossover.sh` which re-seals it |
-| **ACE "driver error 13"** | Patched modules not loading | Verify you launched the *patched* app, not stock CrossOver |
-| **Stock CrossOver opens instead of patched** | Bottle launchers bound to stock app | Delete stock launchers, recreate from patched app |
-| **White/blank screen after game update** | Renderer reset to DX12 | Re-select "Launch with DirectX 11" in launcher |
-| **Black screen on direct `Endfield.exe` launch** | Not a supported launch method | Use Gryphline launcher instead |
-
-### 8.2 Debug Logging
-
-```bash
-
-# Full log with CX_LOG
-
-CX_LOG="$OUTDIR/cxlog.txt" \
-  "$CXBIN/wine" --bottle "Arknights Endfield" \
-  --debugmsg "+process,+module,+seh,+unwind,+threadname" \
-  --wait-children --cx-app "C:/Program Files/GRYPHLINK/Launcher.exe"
+`dyld` resolves a `dlopen`'d library's `@rpath` entries through the **calling image's** `LC_RPATH` — and the caller here

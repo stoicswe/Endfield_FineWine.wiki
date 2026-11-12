@@ -1,66 +1,53 @@
-# Milestone 1 Results: The Actual Failure Signature
+# Milestone 1 Results — The Actual Failure Signature
 
-> **Status: Milestone 1 DONE** — This document captures the decisive observation that the entire roadmap was gated on. Recorded 2026-07-14 on real hardware. Supersedes the "unknown failure signature" caveat in earlier documentation.
-
----
-
-## Overview
-
-Milestone 1 was designed to **capture the real failure signature** of Arknights: Endfield on stock CrossOver/macOS — the single most decisive, cheapest experiment in the entire roadmap. The result fundamentally changed the project's understanding of the blocker: it is **not** a kernel-driver wall and **not** a missing `ntoskrnl.exe` function. Instead, it is a **protector (anti-tamper) exception-handling loop** in `EndfieldBase.dll` — a **user-space-fixable class of problem** squarely on the dw-proton path.
-
-**Risk #1 (categorical ACE force-quit) is DOWNGRADED** by this evidence.
+> **Status: ✅ DONE** — Captured on real hardware, 2026-07-14. This is the observation the entire project roadmap was gated on. It supersedes the "unknown failure signature" caveat in earlier research docs.
+>
+> **TL;DR:** The blocker is a **protector (VMProtect/TenProtect) exception-dispatch loop** in `EndfieldBase.dll` — *not* a kernel-driver wall and *not* a missing `ntoskrnl` function. This is a **user-space-fixable class of problem** squarely on the dw-proton path. Risk #1 (categorical ACE force-quit) is **downgraded** by this evidence.
 
 ---
 
-## Test Environment
+## 1. Test Setup
 
-| Component | Specification |
-|-----------|---------------|
+| Field | Value |
+|---|---|
 | **Hardware** | Apple **M3**, macOS **26.5.2** (arm64) |
 | **CrossOver** | **26.3.0** (release) and **27.0 Preview** (`cxpreview-20260702-rc1`) — both tested |
-| **Wine Architecture** | **x86_64** (`wineserver` is `Mach-O x86_64`) → runs under **Rosetta 2** ✅ |
-| **Bottle** | `Arknights Endfield`; `ProductName` already spoofed to **Windows 11 Pro** |
-| **Game Executable** | `C:/Program Files/GRYPHLINK/games/Arknights Endfield/Endfield.exe` (loads at `0x140000000`) |
-| **Protector DLL** | `EndfieldBase.dll` (loads at `0x6FFFFC060000`) |
-| **Capture Method** | `CX_LOG` + `--wait-children` via `scripts/01-capture-failure.sh` |
+| **Wine architecture** | **x86_64** (`wineserver` is `Mach-O x86_64`) → runs under **Rosetta 2** ✅ |
+| **Bottle** | `Arknights Endfield`; `ProductName` already spoofed to **`Windows 11 Pro`** |
+| **Game** | `C:/Program Files/GRYPHLINK/games/Arknights Endfield/Endfield.exe` (loads at `0x140000000`), plus `EndfieldBase.dll` (loads at `0x6FFFFC060000`) |
+| **Capture method** | `CX_LOG` + `--wait-children` via [`scripts/01-capture-failure.sh`](../scripts/01-capture-failure.sh) |
 
-> **Note:** A plain `stderr` redirect captures nothing — CrossOver's `bin/wine` is a Perl wrapper that detaches. See [Practical Finding: How to Capture Logs on CrossOver](#practical-finding-how-to-capture-logs-on-crossover) below.
-
----
-
-## The Verdict
-
-> **The blocker is a protector (anti-tamper) exception-handling loop, NOT a kernel-driver wall and NOT a missing `ntoskrnl` function.**
-
-This is a **user-space-fixable class of problem** and is squarely on the dw-proton path. The game fails **before ACE even loads** — inside `EndfieldBase.dll` (VMProtect/TenProtect "tpshell").
+> ⚠️ **Why the capture method matters:** A plain stderr redirect (`WINEDEBUG=… wine … > log 2>&1`) captured almost nothing. CrossOver's `bin/wine` is a **Perl wrapper** that sets `WINEDEBUG` for the real `wineloader` itself — to `-all` unless `CX_LOG` or `--debugmsg` says otherwise. An exported `WINEDEBUG` never reaches Wine. See §7 for the working commands.
 
 ---
 
-## What Actually Happens (Direct `Endfield.exe` Launch)
+## 2. The Verdict
 
-### Execution Flow
+**The blocker is a protector (anti-tamper) exception-handling loop, NOT a kernel-driver wall and NOT a missing `ntoskrnl` function.**
 
-1. **Module Load** — `Endfield.exe` and `EndfieldBase.dll` load fine (both `native`). **No ACE/`SGuard`/`gsp_core` module ever loads** — the failure precedes ACE bootstrap entirely.
+This is a **user-space-fixable class of problem** and is squarely on the dw-proton path. Risk #1 (categorical ACE force-quit) is **downgraded** by this evidence.
 
-2. **Anti-Debug/Environment Probing** — `EndfieldBase.dll` runs heavy probing via `NtQueryInformationProcess` (handle `-1`), hundreds of calls:
+---
+
+## 3. What Actually Happens (Direct `Endfield.exe` Launch)
+
+1. `Endfield.exe` and `EndfieldBase.dll` load fine (both `native`). **No ACE/`SGuard`/`gsp_core` module ever loads** — the failure precedes ACE bootstrap.
+2. `EndfieldBase.dll` (the game's protected/anti-tamper base — VMProtect/TenProtect "tpshell") runs heavy **anti-debug / environment probing** via `NtQueryInformationProcess` (handle `-1`), hundreds of calls:
 
    | Class | Meaning | Hits |
-   |-------|---------|------|
+   |---|---|---|
    | `0x07` | **ProcessDebugPort** (anti-debug) | 21 |
    | `0x1a` | **ProcessWow64Information** (arch/env detection) | 71 |
    | `0x22` | **ProcessExecuteFlags** (DEP state) | 137 |
    | `0x0c` | (debug/priority-related) | 350 |
    | `0x24`/`0x25` | ProcessCookie / image info | few |
 
-3. **Execute Fault** — Execution jumps to invalid address `0x6CD268` and tries to execute it → `EXCEPTION_ACCESS_VIOLATION (c0000005)` with `info[0]=8` (an **execute**/DEP fault, not a data read). `rip == 0x6CD268`; the caller unwinds through `EndfieldBase.dll`.
+3. Execution then **jumps to an invalid address `0x6CD268` and tries to execute it** → `EXCEPTION_ACCESS_VIOLATION (c0000005)` with `info[0]=8` (an **execute**/DEP fault, not a data read). `rip == 0x6CD268`; the caller unwinds through `EndfieldBase.dll`.
+4. The protector's own SEH handler at **`EndfieldBase.dll+0x4b02d0` (`0x6FFFFC5102D0`)** catches it, but under Wine's exception dispatch it **re-enters itself repeatedly** — the log prints `unwind_exception_handler detected collided unwind` and re-invokes the same handler over and over.
+5. This loops **273× `c0000005`** on one thread until `err:virtual:virtual_setup_exception stack overflow` — the thread dies from stack exhaustion.
+6. The process then **relaunches** (a fresh `Endfield.exe` pid appears in the macOS log) — anti-tamper watchdog / re-exec behavior. No macOS `.ips` crash report is produced (it's a handled-exception loop, not an unhandled crash).
 
-4. **Collided Unwind Loop** — The protector's own SEH handler at **`EndfieldBase.dll+0x4b02d0` (`0x6FFFFC5102D0`)** catches it, but under Wine's exception dispatch it **re-enters itself repeatedly** — the log prints `unwind_exception_handler detected collided unwind` and re-invokes the same handler over and over.
-
-5. **Stack Exhaustion** — This loops **273× `c0000005`** on one thread until `err:virtual:virtual_setup_exception stack overflow` — the thread dies from stack exhaustion.
-
-6. **Process Relaunch** — The process then **relaunches** (a fresh `Endfield.exe` pid appears in the macOS log) — anti-tamper watchdog / re-exec behavior. No macOS `.ips` crash report is produced (it's a handled-exception loop, not an unhandled crash).
-
-### One-Line Trace Excerpts
+### Trace Excerpts
 
 From `~/endfield-debug/20260714-152216/cxlog.txt`:
 
@@ -72,80 +59,51 @@ process:NtQueryInformationProcess (0xffffffffffffffff,0x00000022,...)   # DEP/an
 seh:unwind_exception_handler detected collided unwind
 seh:call_seh_handlers calling handler 00006FFFFC5102D0 ... returned 1   # EndfieldBase.dll handler, re-entered
 err:virtual:virtual_setup_exception stack overflow 1984 bytes addr 0x6ffffff95a3d stack 0x10840 (0x10000-0x11000-0x110000)
-```bash
+```python
 
 ---
 
-## Interpretation
+## 4. Interpretation
 
-This is the **VMProtect/TenProtect exception-based obfuscation and anti-tamper** in `EndfieldBase.dll` (the "tpshell" the dw-proton comment names) not surviving Wine's exception-dispatch/unwind implementation.
+This is the **VMProtect/TenProtect exception-based obfuscation and anti-tamper** in `EndfieldBase.dll` (the "tpshell" the dw-proton comment names) not surviving Wine's exception-dispatch/unwind implementation. Protectors like this deliberately trigger execute-faults and drive control flow through their SEH/VEH handlers; when Wine's `KiUserExceptionDispatcher` / unwinding doesn't match Windows semantics exactly, the handler collides and loops. That is precisely the **problem class dw-proton fixes** with its `KiUser*Dispatcher` int3 spoof and related patches ([02 — The dw-proton ACE patches](project-information/02-dwproton-ace-patches.md)).
 
-Protectors like this deliberately trigger execute-faults and drive control flow through their SEH/VEH handlers. When Wine's `KiUserExceptionDispatcher` / unwinding doesn't match Windows semantics exactly, the handler collides and loops.
-
-**This is precisely the problem class dw-proton fixes** with its `KiUser*Dispatcher` int3 spoof and related patches ([02-dwproton-ace-patches.md](02-dwproton-ace-patches.md)). So the macOS failure is **the same family** as the Linux one, and **user-space-addressable**.
+So the macOS failure is **the same family** as the Linux one, and **user-space-addressable**.
 
 ---
 
-## Milestone 1b — Launcher Path (CONFIRMED)
+## 5. Milestone 1b — Launcher Path (CONFIRMED)
 
-**Run:** `20260714-152928` — Ran through `GRYPHLINK/Launcher.exe` and clicked **Launch**.
-
-**Result:** **The game process dies in the identical `EndfieldBase.dll` loop** — same execute-fault at the **constant** address `0x6CD268` → collided unwind → stack overflow — and **retried 4 times** (4 stack overflows, 1092 `c0000005`, 261k log lines).
+Ran through `GRYPHLINK/Launcher.exe` and clicked **Launch**. Result: **the game process dies in the identical `EndfieldBase.dll` loop** — same execute-fault at the **constant** address `0x6CD268` → collided unwind → stack overflow — and **retried 4 times** (4 stack overflows, 1092 `c0000005`, 261k log lines).
 
 ### Confirmations
 
-- ✅ **The launcher itself runs fine.** Full Qt5 / Qt5WebEngine / CEF stack, `CrashSight64.dll` (Tencent), `hgdownloadsdk.dll`/`hgeventlogsdk.dll`, `libcurl`, `Games.exe`, `QtWebEngineProcess.exe` all load. Only the **game child** crashes. This matches CodeWeavers' "launcher frame renders, then the app is force-quit."
+- **The launcher itself runs fine.** Full Qt5 / Qt5WebEngine / CEF stack, `CrashSight64.dll` (Tencent), `hgdownloadsdk.dll`/`hgeventlogsdk.dll`, `libcurl`, `Games.exe`, `QtWebEngineProcess.exe` all load. Only the **game child** crashes. This matches CodeWeavers' "launcher frame renders, then the app is force-quit."
+- **Still no ACE module and no `ntoskrnl` unimplemented-function abort.** So the direct-`Endfield.exe` failure was **not** a launch-method artifact — it is the real blocker.
 
-- ✅ **Still no ACE module and no `ntoskrnl` unimplemented-function abort.** So the direct-`Endfield.exe` failure was **not** a launch-method artifact — it is the real blocker.
+> ⚠️ **Correction:** an earlier draft said "no `GetProcAddress("KiUser*Dispatcher")`." That is **unverified** — these runs used `+loaddll,+seh,+ntoskrnl`, and `GetProcAddress` calls only appear under `+relay`. tpshell may well resolve those dispatchers; see [12 — Stage 1 Protector Fault Investigation](project-information/12-stage1-protector-fault.md) E1 (a `+relay` run to check).
 
-> ⚠️ **Correction:** An earlier draft said "no `GetProcAddress("KiUser*Dispatcher")`." That is **unverified** — these runs used `+loaddll,+seh,+ntoskrnl`, and `GetProcAddress` calls only appear under `+relay`. tpshell may well resolve those dispatchers; see [12-stage1-protector-fault.md](12-stage1-protector-fault.md) E1 (a `+relay` run to check).
+### ⭐ New Root-Cause Lead: Image Relocation / Load-Layout
 
----
-
-## ⭐ New Root-Cause Lead: Image Relocation / Load-Layout
-
-### Key Observations
-
-| Module | Preferred Base | Actual Base (Relocated) |
-|--------|----------------|-------------------------|
-| `EndfieldBase.dll` | `0x180000000` | `0x6FFFxxxx` (changes per run) |
-| `ntoskrnl.exe` (Wine) | `0x180000000` | `0x6FFFFxxxx` (also relocated) |
-| `Endfield.exe` | `0x140000000` | `0x140000000` (**not relocated**) |
-
-- The fault target `0x6CD268` is **constant across all runs** even though `EndfieldBase.dll`'s runtime base changes (`0x6FFFFC060000` → `0x6FFFEF0…` → `0x6FFEE950000`).
-- So `0x6CD268` is **not** `EndfieldBase_base + offset` — it's a **fixed absolute address the protector assumes is valid**, and it's **unmapped on Wine** (the unwind shows `base 0 rip 6cd268` = no module).
-
-### Hypothesis
-
-The VMProtect/tpshell layer makes an absolute jump/allocation that is valid on Windows (where `EndfieldBase.dll` loads at `0x180000000` and/or a low region is available) but points to unmapped memory on Wine's win32on64 address-space layout after relocation.
-
-This is a **more specific and more testable** target than "generic exception dispatch," and it may explain why we never reach the `KiUser*Dispatcher` stage dw-proton patches.
-
-### Reframe
-
-The decisive experiment is now **Milestone 3 (Linux dw-proton)** — does the *same* `EndfieldBase.dll` fault at `0x6CD268` on working Linux, or sail past? If it sails past, diff Wine's relocation / address-space / exception-dispatch handling between the two to pinpoint the fix. The dw-proton `KiUser*` int3 hack may be necessary only at a *later* stage we never reach here.
+- `EndfieldBase.dll` has **preferred base `0x180000000`** and **Wine relocates it** every run (`relocating EndfieldBase.dll dynamic base 180000000 -> 6fffee950000`). That region is contended — Wine's own `ntoskrnl.exe` PE also has preferred base `0x180000000` and gets relocated too (`-> 6fffff710000`).
+- The fault target `0x6CD268` is **constant across all runs even though `EndfieldBase.dll`'s runtime base changes** (`0x6ffffc060000` → `0x6fffef0…` → `0x6fffee950000`). So `0x6CD268` is **not** `EndfieldBase_base + offset` — it's a **fixed absolute address the protector assumes is valid**, and it's unmapped on Wine (the unwind shows `base 0 rip 6cd268` = no module). `Endfield.exe` itself loads at its preferred `0x140000000` (not relocated); `EndfieldBase.dll` does *not* get its preferred base.
+- **Hypothesis:** the VMProtect/tpshell layer makes an absolute jump/allocation that is valid on Windows (where `EndfieldBase.dll` loads at `0x180000000` and/or a low region is available) but points to unmapped memory on Wine's win32on64 address-space layout after relocation. This is a **more specific and more testable** target than "generic exception dispatch," and it may explain why we never reach the `KiUser*Dispatcher` stage dw-proton patches.
+- **This reframes the fix hypothesis:** the decisive experiment is now **milestone 3 (Linux dw-proton)** — does the *same* `EndfieldBase.dll` fault at `0x6CD268` on working Linux, or sail past? If it sails past, diff Wine's relocation / address-space / exception-dispatch handling between the two to pinpoint the fix. The dw-proton `KiUser*` int3 hack may be necessary only at a *later* stage we never reach here.
 
 ---
 
-## Important Caveats (Do Not Over-Conclude)
+## 6. Important Caveats (Do Not Over-Conclude)
 
-1. **Both runs used the same machine/CrossOver; neither had any dw-proton patch applied.** Hitting the protector loop on *stock* CrossOver is expected. What's not yet known is whether the dw-proton patch set (or a relocation fix) clears `0x6CD268` — that requires the Linux baseline (Milestone 3) and a patched-Wine test (Milestone 6).
-
-2. **We did NOT observe `GetProcAddress("KiUserApcDispatcher"/"KiUserCallbackDispatcher")`** — the exact call dw-proton's int3 hack intercepts (0 hits). Either the direct launch faults before that stage, or CrossOver's Wine reaches the protector's exception machinery by a different route than Proton. So while this is the dw-proton *problem class*, it's **not yet confirmed that the specific int3 hack is the exact fix** on CrossOver. Milestone 3 (Linux bisect) + a patched-Wine test (Milestone 6) will confirm.
-
-3. The exact meaning of `NtQueryInformationProcess` class `0x0c` (350 hits) wasn't pinned down; `0x07`/`0x1a`/`0x22` are the load-bearing, confirmed ones.
+1. **Both runs used the same machine/CrossOver; neither had any dw-proton patch applied.** Hitting the protector loop on *stock* CrossOver is expected. What's not yet known is whether the dw-proton patch set (or a relocation fix) clears `0x6CD268` — that requires the Linux baseline (milestone 3) and a patched-Wine test (milestone 6).
+2. **We did NOT observe `GetProcAddress("KiUserApcDispatcher"/"KiUserCallbackDispatcher")`** — the exact call dw-proton's int3 hack intercepts (0 hits). Either the direct launch faults before that stage, or CrossOver's Wine reaches the protector's exception machinery by a different route than Proton. So while this is the dw-proton *problem class*, it's **not yet confirmed that the specific int3 hack is the exact fix** on CrossOver. Milestone 3 (Linux bisect) + a patched-Wine test (milestone 6) will confirm.
+3. The exact meaning of NtQueryInformationProcess class `0x0c` (350 hits) wasn't pinned down; `0x07`/`0x1a`/`0x22` are the load-bearing, confirmed ones.
 
 ---
 
-## Practical Finding: How to Capture Logs on CrossOver
+## 7. Practical Finding: How to Capture Logs on CrossOver
 
-CrossOver's `bin/wine` is a **Perl wrapper** that sets `WINEDEBUG` for the real `wineloader` itself — to `-all` unless `CX_LOG` or `--debugmsg` says otherwise — so an exported `WINEDEBUG` never reaches Wine. That, not the wrapper's forking, is why a plain `WINEDEBUG=… wine … > log 2>&1` captured almost nothing (this is why the user's first runs had empty `wine.log`).
+CrossOver's `bin/wine` is a **Perl wrapper** that sets `WINEDEBUG` for the real `wineloader` itself — to `-all` unless `CX_LOG` or `--debugmsg` says otherwise — so an exported `WINEDEBUG` never reaches Wine. That, not the wrapper's forking, is why a plain `WINEDEBUG=… wine … > log 2>&1` captured almost nothing. *(Corrected 2026-09: with `--debugmsg +process` the same plain redirect captures the trace lines, with or without `--wait-children`.)*
 
-> **Corrected 2026-09:** With `--debugmsg +process` the same plain redirect captures the trace lines, with or without `--wait-children`.
-
-### Working Methods
-
-The first method is baked into `scripts/01-capture-failure.sh`:
+The working methods — the first is baked into [`scripts/01-capture-failure.sh`](../scripts/01-capture-failure.sh):
 
 ```bash
 
@@ -159,39 +117,32 @@ CX_LOG="$OUTDIR/cxlog.txt" \
 "$CXBIN/wine" --bottle "$BOTTLE" --debugmsg "err+all" --wait-children --cx-app "$TARGET" > wine.log 2>&1
 ```bash
 
-- With `CX_LOG` set, CrossOver always enables `+timestamp,+pid,+seh,+unwind,+process,+module,+loaddll,+threadname` and appends the `--debugmsg` channels to that list.
-- `--wait-children` keeps the wrapper attached until the game's children exit.
+With `CX_LOG` set, CrossOver always enables `+timestamp,+pid,+seh,+unwind,+process,+module,+loaddll,+threadname` and appends the `--debugmsg` channels to that list; `--wait-children` keeps the wrapper attached until the game's children exit.
+
+### Alternative: macOS `log stream`
+
+For the macOS-side view (process starts, kills, exceptions):
+
+```bash
+log stream --predicate 'process CONTAINS "wine" OR process CONTAINS "Endfield" OR process CONTAINS "ACE"' --info
+```javascript
 
 ---
 
-## Next Steps (Updates the Roadmap)
+## 8. Next Steps (Updates the Roadmap)
 
-| Milestone | Action | Purpose |
-|-----------|--------|---------|
-| **1b** | Launcher path (DONE) | Confirm faithful path still stack-overflows in `EndfieldBase.dll` vs reaching ACE/`KiUser*Dispatcher` stage |
-| **2** | Cheap mitigations (no rebuild) | `ProductName` is already Windows 11; test `HideWineExports`. More relevant: test whether disabling the protector's need for the failing path helps (little user-space leverage without a rebuild — the real fix is patched Wine) |
-| **3** | **Linux dw-proton bisect** ⭐ | Confirm which patches are load-bearing for the *same* `EndfieldBase.dll` exception behavior on Linux; that's the minimal set to port |
-| **4** | Toolchain + swap + sign pipeline proof | Build unmodified Wine, swap into CrossOver, re-sign, launch trivial app — validate pipeline before adding patch risk |
-| **6** | **Patched Wine** ⭐ | The exception-dispatch/int3 patches are the direct candidates. Because the fault is an execute-fault handled by a colliding unwind, also watch Wine's `KiUserExceptionDispatcher` and `RtlUnwindEx`/`call_seh_handlers` behavior — the fix may extend beyond the two `KiUser*Dispatcher` symbols |
-
----
-
-## Artifacts on Disk
-
-```text
-~/endfield-debug/20260714-152216/    # The decisive direct-Endfield.exe run
-├── cxlog.txt        # 76,837 lines — the real trace
-├── inventory.txt
-└── macos-log.txt
-
-~/endfield-debug/20260714-1511xx/    # Pre-capture-fix runs (near-empty wine.log)
-~/endfield-debug/20260714-1512xx/    # Only useful for process-tree/no-crash-report observations
-```text
+| Milestone | Action | Status |
+|---|---|---|
+| **1b — launcher path** | Run through `GRYPHLINK/Launcher.exe`, let it start the game (needs a GUI click), capture with `CX_LOG`. Compare: does the faithful path still stack-overflow in `EndfieldBase.dll`, or reach the ACE/`KiUser*Dispatcher` stage? | ✅ DONE |
+| **2 — cheap mitigations (no rebuild)** | `ProductName` is already Windows 11; still try `HideWineExports`. More relevant here: test whether disabling the protector's need for the failing path helps (little user-space leverage without a rebuild — the real fix is patched Wine). | Deferred |
+| **3 — Linux dw-proton bisect** | Confirm which patches are load-bearing for the *same* `EndfieldBase.dll` exception behavior on Linux; that's the minimal set to port. | Pending |
+| **6 — patched Wine** | The exception-dispatch/int3 patches are the direct candidates. Because the fault is an execute-fault handled by a colliding unwind, also watch Wine's `KiUserExceptionDispatcher` and `RtlUnwindEx`/`call_seh_handlers` behavior — the fix may extend beyond the two `KiUser*Dispatcher` symbols. | Pending |
 
 ---
 
-## Related Documentation
+## 9. Artifacts on Disk
 
-| Document | Description |
-|----------|-------------|
-| [11-linux-vs-macos-comparison.md](11
+| Path | Description |
+|---|---|
+| `~/endfield-debug/20260714-152216/` | The decisive direct-`Endfield.exe` run: `cxlog.txt` (76,837 lines — the real trace), `inventory.txt`, `macos-log.txt` |
+| `~/endfield-debug/20260714-1511xx/`, `1512xx/` | Pre
