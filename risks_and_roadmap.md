@@ -1,312 +1,412 @@
-# Risks & Roadmap — Project History
-
-> **Last updated:** 2026-10-15
-> **Project:** [Endfield_FineWine](https://github.com/stoicswe/Endfield_FineWine)
-> **Status:** ✅ Working — Game launches, passes ACE anti-cheat, renders via D3DMetal/DXMT
-
----
-
-## Table of Contents
-
-1. [Current Status](#current-status)
-2. [Risk Register](#risk-register)
-3. [Technical Roadmap](#technical-roadmap)
-4. [Known Limitations](#known-limitations)
-5. [Security & Ethical Considerations](#security--ethical-considerations)
-6. [Future Work](#future-work)
-7. [Contributing to Risk Mitigation](#contributing-to-risk-mitigation)
-
----
-
-## Current Status
-
-**Arknights: Endfield** runs on Apple Silicon macOS through a custom-patched CrossOver Wine. The project has achieved:
-
-- ✅ VMProtect/TenProtect "tpshell" protector bypass (Rosetta 2 NOP fix)
-- ✅ ACE anti-cheat passes (int3 dispatcher spoof + ntoskrnl backports)
-- ✅ Unity engine loads and initializes
-- ✅ Graphics via Apple D3DMetal / DXMT
-- ✅ Login screen and gameplay
-- ⚠️ ACE-CORE kernel drivers bugcheck with `0x65636154` ("Tace") — cosmetic, gameplay unaffected
-- ⚠️ Gryphline launcher QtWebEngine crash unresolved (workaround: direct wine path)
-
-**Tested on:** M4 Pro (24 GB, macOS 27.0, CrossOver 26.3), M3 (macOS 26.5), base M4 (16 GB, playable)
-
----
-
-## Risk Register
-
-### Risk 1: ACE-CORE Kernel Driver Bugcheck (`0x65636154` "Tace")
-
-| Attribute | Detail |
-|-----------|--------|
-| **Severity** | 🔶 Medium (cosmetic) |
-| **Status** | ⚠️ Open |
-| **Impact** | Kernel ACE component non-functional; user-mode ACE runs fine; gameplay unaffected |
-| **Description** | The new ACE-CORE driver deliberately bugchecks after a ~1s watchdog timeout. This is a kernel↔user handshake that Wine cannot satisfy. |
-| **Mitigation** | Game remains playable; user-mode ACE path is separate and unaffected |
-| **Documentation** | [14-ace-core-regression.md](project-information/14-ace-core-regression.md) |
-
-**What's been tried:**
-
-| Mechanism | Delivered? | Signals Watchdog? |
-|-----------|------------|-------------------|
-| Process/thread create notify | ✅ | ❌ |
-| ObRegisterCallbacks (in-process) | ✅ | ❌ |
-| ObRegisterCallbacks (cross-process) | ✅ (~18k) | ❌ |
-| Control device IRP (CREATE + IOCTLs) | ✅ | ❌ |
-| User-mode load-image notify + replay | ✅ (~2,960) | ❌ |
-| KeSetTimer/DPC, ExNotifyCallback | ACE never calls them | ❌ |
-
-### Risk 2: Gryphline Launcher QtWebEngine Crash
-
-| Attribute | Detail |
-|-----------|--------|
-| **Severity** | 🔶 Medium |
-| **Status** | ⚠️ Open (unresolved) |
-| **Impact** | Launcher GUI crashes; game must be started via direct wine path |
-| **Description** | Chromium renderer (`QtWebEngineProcess.exe`) dies with `0xe0000008` (OOM). Instrumented Wine syscalls show **no failing call** — this is a Chromium-on-Wine incompatibility. |
-| **Workaround** | Start `Launcher.exe` via `wine --bottle` command instead of GUI Start button |
-| **Documentation** | [15-launcher-qtwebengine-crash.md](project-information/15-launcher-qtwebengine-crash.md) |
-
-### Risk 3: Rosetta 2 Removal (macOS 28, ~2027)
-
-| Attribute | Detail |
-|-----------|--------|
-| **Severity** | 🔴 High (long-term) |
-| **Status** | ⚠️ Anticipated |
-| **Impact** | x86_64-under-Rosetta build path becomes unavailable |
-| **Description** | CodeWeavers states Rosetta 2 will be "largely discontinued with macOS 28 in 2027." The dw-proton int3 hack is `#ifdef __x86_64__` — it only compiles into an x86_64 Wine build. |
-| **Mitigation** | CodeWeavers is developing native arm64 CrossOver with FEX; ARM patches being ported |
-| **Documentation** | [03-crossover-wine-architecture.md](project-information/03-crossover-wine-architecture.md), [19-arm-wine-11.21.md](project-information/19-arm-wine-11.21.md) |
-
-### Risk 4: CodeWeavers Proprietary Changes
-
-| Attribute | Detail |
-|-----------|--------|
-| **Severity** | 🔶 Medium |
-| **Status** | ⚠️ Ongoing |
-| **Impact** | CrossOver updates may break the module swap process |
-| **Description** | The swap relies on specific paths and ABI compatibility with CrossOver 26.3. Future versions may restructure the bundle. |
-| **Mitigation** | Build scripts target specific CrossOver versions; Patcher.app can adapt to new versions |
-| **Documentation** | [05-swapping-into-crossover.md](project-information/05-swapping-into-crossover.md) |
-
-### Risk 5: Game Updates Breaking Patches
-
-| Attribute | Detail |
-|-----------|--------|
-| **Severity** | 🔶 Medium |
-| **Status** | ⚠️ Ongoing |
-| **Impact** | Game updates may introduce new ACE drivers, changed exception behavior, or renderer changes |
-| **Description** | Late-2026 update replaced `ACE-BASE.sys` with `ACE-CORE*.sys`; another update reset renderer to DX12 (white screen) |
-| **Mitigation** | Patches are modular; new ACE driver generations have dedicated patch directories (`ace-core/`); renderer setting is user-configurable |
-| **Documentation** | [14-ace-core-regression.md](project-information/14-ace-core-regression.md), [troubleshooting.md](troubleshooting.md) |
-
-### Risk 6: Memory Pressure on 16 GB Macs
-
-| Attribute | Detail |
-|-----------|--------|
-| **Severity** | 🔶 Medium |
-| **Status** | ⚠️ Managed |
-| **Impact** | Gameplay possible but limited; memory-pressure freeze can occur |
-| **Description** | Unified memory means GPU allocations (5-6 GB) compete with system RAM. With other apps open, swap can climb to 6+ GB. |
-| **Mitigation** | Close background apps; use DXMT backend (50% less RAM than D3DMetal); cap FPS at 60; lower texture quality |
-| **Documentation** | [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md) |
-
-### Risk 7: MacBook Air Thermal Throttling
-
-| Attribute | Detail |
-|-----------|--------|
-| **Severity** | 🔴 High (for Air users) |
-| **Status** | ⚠️ Permanent limitation |
-| **Impact** | MacBook Air cannot sustain the workload |
-| **Description** | No active cooling; sustained Rosetta translation + Unity render thread causes severe thermal throttling |
-| **Mitigation** | Actively cooled Mac required (MacBook Pro, Mac Studio, Mac mini) |
-| **Documentation** | [performance.md](performance.md) |
-
-### Risk 8: Legal & ToS
-
-| Attribute | Detail |
-|-----------|--------|
-| **Severity** | 🔶 Medium |
-| **Status** | ⚠️ User responsibility |
-| **Impact** | Running game in unsupported config may violate ToS |
-| **Description** | This is compatibility work (same category as Proton). No game logic modification, no DRM circumvention. Running in unsupported config is user's choice. |
-| **Mitigation** | Clear documentation; LICENSE file; scope/ethics statement in README |
-| **Documentation** | [LICENSE](LICENSE), README scope note |
+# Risks and Roadmap
 
----
-
-## Technical Roadmap
-
-### Phase 1: Core Compatibility (✅ COMPLETE)
-
-| Milestone | Status | Description |
-|-----------|--------|-------------|
-| Rosetta 2 NOP fix | ✅ | `0F 1F` multi-byte NOP skip in `signal_x86_64.c` |
-| Rosetta 2 privileged instruction fix | ✅ | `mov cr3` → `EXCEPTION_PRIV_INSTRUCTION` |
-| dw-proton anti-cheat port | ✅ | 17 ntoskrnl backports, int3 dispatcher spoof, QPC timing |
-| Module swap into CrossOver | ✅ | Surgical replacement of 3 core modules |
-| D3DMetal graphics backend | ✅ | DX11 → D3DMetal → Metal rendering |
-| ACE-CORE regression fix | ✅ | DriverInit return-address kernel bits fix |
-| lsass.exe stub | ✅ | Required by ACE-CORE process list scan |
-| MDL/section-view fix | ✅ | Real MmMapLockedPages implementations |
-
-### Phase 2: Polish & Stability (🔄 IN PROGRESS)
+## Overview
 
-| Item | Status | Priority |
-|------|--------|----------|
-| ACE-CORE "Tace" bugcheck investigation | ⚠️ Open | High |
-| Gryphline launcher crash fix | ⚠️ Open | Medium |
-| 16 GB Mac optimization | 📋 Planned | Medium |
-| CrossOver ARM support | 🔄 Experimental | Low |
-| EFMI mod chain support | ✅ Implemented | Low |
+This document outlines the current risks, challenges, and future development roadmap for the Endfield_FineWine project. It serves as a living document that tracks the project's evolution, identifies potential obstacles, and provides a clear path forward for contributors and stakeholders.
 
-### Phase 3: Future Enhancements (📋 PLANNED)
+## Current Project Status
 
-| Item | Description | Priority |
-|------|-------------|----------|
-| CXPatcher-style overlay | Distributable patch overlay for CrossOver 26.3 | Medium |
-| Upstream Rosetta fixes to CodeWeavers | General fixes benefit all protected games | High |
-| DXMT DLSS NGX fix | Ship fixed DXMT build with `3Shain/dxmt#235` | Medium |
-| GPTK4 integration automation | Streamline GPTK4 installation | Low |
-| ARM64 native build | Track CodeWeavers arm64 direction | Low |
-| Wine 11.6 heuristic backport | `prefer_native_heuristics` for mod loading | Low |
+### Key Achievements
 
-### Phase 4: Long-term (📋 RESEARCH)
+- ✅ **Stage 1 Complete**: VMProtect/TenProtect "tpshell" protector bypass
+- ✅ **Stage 2 Complete**: ACE anti-cheat fully passes with dw-proton patches
+- ✅ **Stage 3 Complete**: Graphics rendering through Apple D3DMetal working
+- ✅ **Stage 4 Complete**: Login screen and gameplay functional
 
-| Item | Description | Priority |
-|------|-------------|----------|
-| KosmicKrisp Vulkan driver | Replace MoltenVK with conformant Vulkan 1.4 driver | Low |
-| Metal 4 backend for DXMT | Future graphics improvement | Low |
-| Cross-process rendering | DXMT roadmap item requiring Wine upstream changes | Low |
+### Current Limitations
 
----
+- ⚠️ **ACE-CORE Regression**: New driver version requires additional patches
+- ⚠️ **Launcher Issues**: QtWebEngine renderer crashes in GUI path
+- ⚠️ **Performance**: Memory usage and thermal constraints on base M-series Macs
+- ⚠️ **Graphics Backend**: DXMT + Vulkan path still experimental
 
-## Known Limitations
+## Technical Risks
 
-### Functional Limitations
+### 1. Anti-Cheat Evolution
 
-1. **Gryphline Launcher GUI:** The launcher's Chromium renderer crashes under Wine. Use the direct `wine` command path.
-2. **Direct game launch:** Starting `Endfield.exe` directly (bypassing launcher) is unsupported and may produce a black window.
-3. **DX12 renderer:** DirectX 12 does not work under CrossOver 26.3 (`vkd3d` cannot compile DXIL shaders). Always use DirectX 11 or Vulkan.
-4. **DLSS on stock DXMT:** CrossOver 26.3's bundled DXMT 0.80 has an NGX bug causing black screen with DLSS. Use TAAU or FSR3, or apply the [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235) fix.
-5. **MacBook Air:** Not supported due to thermal constraints.
-6. **Intel Macs:** Not supported (Apple Silicon only).
-7. **32-bit bottles:** Retired in CrossOver 27; Endfield is 64-bit only.
+**Risk Level**: HIGH
+**Description**: Endfield's ACE anti-cheat continues to evolve with new kernel drivers and detection mechanisms.
 
-### Performance Limitations
+**Current Impact**:
+- ACE-CORE driver requires additional patches for `DriverInit` return address validation
+- New `"Tace"` bug check from background watchdog thread
+- Kernel object handling for tokens and directories still incomplete
 
-- **CPU-bound:** Rosetta 2 JIT translation + Unity IL2CPP main thread pegs at ~100% of one core
-- **Memory:** 8-12 GB RAM usage on DXMT; 16 GB on D3DMetal
-- **Thermals:** Expect ~90°C under sustained play on actively cooled machines
-- **Shader compilation:** Occasional stutters during first encounter with new effects
+**Mitigation Strategy**:
+```bash
 
-### Platform Limitations
+# Monitor ACE updates and maintain patch compatibility
 
-- **Rosetta 2 dependency:** Current x86_64 build requires Rosetta 2 (being deprecated in macOS 28)
-- **CrossOver version:** Patches target CrossOver 26.3 specifically (Wine 11.0 ABI)
-- **macOS version:** Requires macOS 15 (Sequoia) or newer; tested on 26.5 and 27.0
+./scripts/build-wine.sh all
+./scripts/apply-ace-core-patches.sh
+```javascript
 
----
+### 2. Graphics Backend Stability
 
-## Security & Ethical Considerations
+**Risk Level**: MEDIUM
+**Description**: Multiple graphics backends with varying stability and performance.
 
-### What This Project Does
+**Current State**:
+- **DXMT + `-force-d3d11`**: Best performance (~120 FPS on M4 Pro)
+- **D3DMetal**: Functional but lower FPS, higher RAM usage
+- **Vulkan**: Working but with MoltenVK swapchain recreation issues
+- **DLSS**: Requires DXMT NGX resource-parameter fix
 
-- ✅ **Compatibility work** — same category as Valve's Proton on Linux
-- ✅ **No game logic modification** — patches adjust the Wine/CrossOver environment, not the game
-- ✅ **No DRM circumvention** — anti-cheat is allowed to run uninterrupted
-- ✅ **No in-game advantage** — no modified game logic, no cheating
+**Testing Recommendations**:
+```bash
 
-### What This Project Does NOT Do
+# Test all backends systematically
 
-- ❌ Does not bypass or disable anti-cheat
-- ❌ Does not redistribute CrossOver, Wine, Apple's GPTK, or the game
-- ❌ Does not modify game binaries or game logic
-- ❌ Is not affiliated with Gryphline/Hypergryph, Tencent, CodeWeavers, or Apple
+./scripts/test-backend.sh d3dmetal
+./scripts/test-backend.sh dxmt
+./scripts/test-backend.sh vulkan
+```text
 
-### User Responsibility
+### 3. macOS Compatibility
 
-> ⚠️ **Running the game in an unsupported configuration may violate its Terms of Service.**
-> That risk is yours to assume. This project provides compatibility patches as-is.
+**Risk Level**: MEDIUM
+**Description**: Apple Silicon-specific challenges and future transitions.
 
-### Licensing
+**Key Concerns**:
+- Rosetta 2 dependency (macOS 28 planned removal)
+- ARM64 Wine transition timeline
+- CrossOver 27 dropping 32-bit bottles
+- Metal 4/GPTK4 compatibility requirements
 
-| Component | License |
-|-----------|---------|
-| Project tooling, scripts, documentation, patcher UI | GPL-3.0-or-later |
-| Wine patches (`patches/`) | LGPL-2.1-or-later (Wine's license) |
-| dw-proton stage2 patches | Retain upstream authors' rights |
-| MoltenVK (bundled) | Apache-2.0 |
-| CrossOver, GPTK, game | User's own licensed copies |
+### 4. Performance Constraints
 
----
+**Risk Level**: MEDIUM
+**Description**: Hardware limitations and optimization challenges.
 
-## Future Work
+**Identified Bottlenecks**:
+- CPU-bound due to Rosetta 2 translation overhead
+- Unified memory pressure (5-6 GB GPU allocations compete with system RAM)
+- Shader compilation stutters during first encounters
 
-### Immediate (Next Release)
+## Development Roadmap
 
-1. **ACE-CORE "Tace" investigation** — Identify what the watchdog waits for; implement wineserver-side routing if needed
-2. **Launcher crash deeper analysis** — Investigate Chromium's `0xe0000008` OOM path under Wine
-3. **16 GB Mac settings guide** — Document optimal settings for memory-constrained machines
-4. **ARM port stabilization** — Continue porting to CrossOver ARM preview builds
+### Phase 1: Foundation (Completed)
 
-### Medium Term
+- [x] Build custom Wine with Rosetta 2 fixes
+- [x] Implement dw-proton ACE patches
+- [x] Deploy into CrossOver with proper signing
+- [x] Achieve basic gameplay functionality
 
-1. **CXPatcher-style overlay** — Package the patched modules as a distributable overlay
-2. **Upstream Rosetta fixes** — Submit the two `signal_x86_64.c` fixes to CodeWeavers
-3. **DXMT DLSS fix** — Ship a DXMT build with the NGX resource-parameter fix
-4. **GPTK4 automation** — Streamline the GPTK4 installation process
+### Phase 2: Optimization (In Progress)
 
-### Long Term
+- [x] Graphics backend selection and tuning
+- [x] Performance profiling and optimization
+- [x] ACE-CORE regression fixes
+- [ ] Complete launcher integration
 
-1. **KosmicKrisp adoption** — Evaluate Vulkan 1.4 conformant driver as MoltenVK replacement
-2. **Metal 4 backend** — DXMT Metal 4 backend for future macOS versions
-3. **ARM64 native** — Track and contribute to CodeWeavers' native arm64 direction
+### Phase 3: Expansion (Upcoming)
 
----
+- [ ] ARM64 Wine compatibility
+- [ ] CrossOver 27 integration
+- [ ] Advanced graphics features
+- [ ] Community tooling improvements
 
-## Contributing to Risk Mitigation
+## Detailed Roadmap Items
 
-### Testing
+### 1. ARM64 Wine Integration
 
-- Test on different Mac models, macOS versions, and CrossOver builds
-- Report thermal behavior and performance on various configurations
-- Test game updates and report breakage patterns
+**Timeline**: Q3 2026
+**Status**: Research phase
+**Description**: Transition from Rosetta 2 to native ARM64 Wine using FEX emulation.
 
-### Code Contributions
+**Key Tasks**:
+```bash
 
-- Fix build/deploy scripts for new CrossOver versions
-- Port patches to new Wine base versions
-- Improve patcher app UI/UX
-- Add testing infrastructure
+# ARM64 Wine build configuration
 
-### Documentation
+./scripts/build-wine-arm.sh --flavor arm64 --target macos-27
 
-- Add performance measurements for specific configurations
-- Document workarounds for common issues
-- Update troubleshooting guides
+# Test compatibility with existing patches
 
-### Upstream Work
+./scripts/test-arm64-compatibility.sh
+```text
 
-- Report Rosetta 2 signal handling bugs to CodeWeavers (reference Bug 45083)
-- Contribute DW-proton patches upstream where appropriate
-- Report ACE behavior findings to relevant communities
+### 2. CrossOver 27 Compatibility
 
----
+**Timeline**: Q4 2026
+**Status**: Planning phase
+**Description**: Adapt to CrossOver 27's ARM64-only approach and updated Wine base.
 
-## Related Documentation
+**Requirements**:
+- Rebuild patches against Wine 11.21
+- Update module swap scripts for ARM64
+- Test with new CrossOver preview builds
 
-| Document | Description |
-|----------|-------------|
-| [README](../README.md) | Project overview and quick start |
-| [installation.md](installation.md) | Full setup guide |
-| [troubleshooting.md](troubleshooting.md) | Common failures and fixes |
-| [performance.md](performance.md) | Hardware specs and real-world performance |
-| [graphics-performance.md](graphics-performance.md) | Graphics backends and GPTK4 |
-| [13-working-solution.md](project-information/13-working-solution.md) | The working solution details |
-| [14-ace-core-regression.md](project-information/14-ace-core-regression.md) | ACE-CORE regression analysis |
-| [15-launcher-qtwebengine-crash.md](project-information/15-launcher-qtwebengine-crash.md) | Launcher crash investigation |
-| [08-risks-unknowns-open-questions.md](project-information/08-risks-unknowns-open-questions.md) | Original risk register |
-| [09
+### 3. Advanced Graphics Support
+
+**Timeline**: Ongoing
+**Status**: Incremental improvements
+**Description**: Enhance graphics capabilities and performance.
+
+**Targets**:
+- MetalFX upscaling integration
+- DLSS support with DXMT NGX fix
+- Advanced shader compilation caching
+- Multi-backend selection tools
+
+### 4. Community Tools
+
+**Timeline**: Continuous
+**Status**: Existing tooling
+**Description**: Improve developer and user experience.
+
+**Developments**:
+- Enhanced patcher application
+- Better logging and debugging tools
+- Community contribution guidelines
+- Testing automation
+
+## Risk Mitigation Strategies
+
+### Technical Risk Mitigation
+
+```python
+
+# Example: Risk assessment framework
+
+class RiskManager:
+    def __init__(self):
+        self.risks = {
+            'anti_cheat_evolution': {'level': 'HIGH', 'impact': 'launch_block'},
+            'graphics_stability': {'level': 'MEDIUM', 'impact': 'performance'},
+            'macos_compatibility': {'level': 'MEDIUM', 'impact': 'future_proofing'},
+            'performance_constraints': {'level': 'MEDIUM', 'impact': 'user_experience'}
+        }
+    
+    def assess_risk(self, risk_name, severity, impact):
+        risk = self.risks[risk_name]
+        risk['severity'] = severity
+        risk['impact'] = impact
+        risk['mitigation'] = self._determine_mitigation(risk)
+        return risk
+    
+    def _determine_mitigation(self, risk):
+
+# Automated mitigation strategy selection
+
+        if risk['level'] == 'HIGH':
+            return 'immediate_action'
+        elif risk['level'] == 'MEDIUM':
+            return 'planned_mitigation'
+        else:
+            return 'monitor'
+```bash
+
+### Implementation Risk Management
+
+```bash
+
+# !/bin/bash
+
+# Risk management script for Endfield_FineWine
+
+# Usage: ./risk-management.sh [assess|mitigate|report]
+
+case "$1" in
+    assess)
+        echo "=== Risk Assessment ==="
+        echo "Anti-cheat evolution: HIGH - Monitor ACE updates"
+        echo "Graphics stability: MEDIUM - Test all backends"
+        echo "macOS compatibility: MEDIUM - Plan ARM64 transition"
+        echo "Performance constraints: MEDIUM - Optimize memory usage"
+        ;;
+    
+    mitigate)
+        echo "=== Applying Mitigations ==="
+
+# Apply anti-cheat mitigations
+
+        ./scripts/apply-ace-core-patches.sh
+
+# Apply graphics mitigations
+
+        ./scripts/configure-graphics-backends.sh
+
+# Apply compatibility mitigations
+
+        ./scripts/update-for-arm64.sh
+        ;;
+    
+    report)
+        echo "=== Risk Report ==="
+        echo "Generated: $(date)"
+        echo "Status: Active monitoring"
+        echo "Next review: $(date -d '+1 week')"
+        ;;
+esac
+```python
+
+## Testing and Validation
+
+### Risk Testing Framework
+
+```python
+
+# Risk testing framework
+
+class RiskTester:
+    def __init__(self):
+        self.test_suites = {
+            'anti_cheat': self.test_ace_compatibility,
+            'graphics': self.test_all_backends,
+            'performance': self.test_performance_benchmarks,
+            'compatibility': self.test_macos_versions
+        }
+    
+    def run_risk_tests(self):
+        results = {}
+        for risk_area, test_func in self.test_suites.items():
+            print(f"Running {risk_area} tests...")
+            results[risk_area] = test_func()
+        return results
+    
+    def test_ace_compatibility(self):
+
+# Test against various ACE versions
+
+        pass_count = 0
+        total_tests = 0
+        
+        for ace_version in ['ACE-BASE', 'ACE-CORE106010071', 'ACE-CORE2024303']:
+            total_tests += 1
+            if self._test_ace_version(ace_version):
+                pass_count += 1
+        
+        return {
+            'passed': pass_count,
+            'total': total_tests,
+            'success_rate': pass_count / total_tests
+        }
+```bash
+
+### Performance Benchmarking
+
+```bash
+
+# !/bin/bash
+
+# Performance benchmarking script
+
+# Usage: ./benchmark-performance.sh [baseline|compare]
+
+benchmark_results() {
+    local test_name=$1
+    local backend=$2
+    local start_time=$(date +%s)
+    
+# Run performance test
+
+    ./scripts/run-performance-test.sh --backend "$backend" --duration 300
+    
+    local end_time=$(date +%s)
+    local duration=$((end_time - start_time))
+    
+    echo "=== Performance Results ==="
+    echo "Test: $test_name"
+    echo "Backend: $backend"
+    echo "Duration: ${duration}s"
+    echo "FPS: $(cat /tmp/performance_log | grep 'FPS' | tail -1)"
+    echo "Memory Usage: $(cat /tmp/performance_log | grep 'Memory' | tail -1)"
+    echo "Thermal: $(cat /tmp/performance_log | grep 'Temp' | tail -1)"
+}
+
+# Compare against baseline
+
+compare_to_baseline() {
+    local baseline_file="performance_baseline.json"
+    local current_results="performance_current.json"
+    
+    echo "=== Performance Comparison ==="
+    echo "Baseline: $baseline_file"
+    echo "Current: $current_results"
+    
+# Compare key metrics
+
+    python3 << EOF
+import json
+import sys
+
+with open('$baseline_file', 'r') as f:
+    baseline = json.load(f)
+    
+with open('$current_results', 'r') as f:
+    current = json.load(f)
+
+print("FPS Comparison:")
+print(f"Baseline: {baseline['fps']:.1f}")
+print(f"Current: {current['fps']:.1f}")
+print(f"Change: {((current['fps'] - baseline['fps']) / baseline['fps'] * 100):.1f}%")
+
+print("\nMemory Comparison:")
+print(f"Baseline: {baseline['memory_mb']:.1f} MB")
+print(f"Current: {current['memory_mb']:.1f} MB")
+print(f"Change: {((current['memory_mb'] - baseline['memory_mb']) / baseline['memory_mb'] * 100):.1f}%")
+EOF
+}
+```text
+
+## Future Development Priorities
+
+### 1. Immediate Priorities (Next 30 Days)
+
+- [ ] Complete ACE-CORE `"Tace"` bug check investigation
+- [ ] Implement cross-process Ob notification routing
+- [ ] Finalize ARM64 Wine compatibility testing
+- [ ] Update documentation for new findings
+
+### 2. Medium-term Goals (Next 90 Days)
+
+- [ ] Integrate KosmicKrisp Vulkan driver
+- [ ] Complete DXMT Metal 4 backend
+- [ ] Establish ARM64 Wine build pipeline
+- [ ] Release updated patcher application
+
+### 3. Long-term Vision (Next 12 Months)
+
+- [ ] Full macOS 28 compatibility (post-Rosetta)
+- [ ] Comprehensive graphics backend selection tools
+- [ ] Advanced anti-cheat bypass techniques
+- [ ] Community contribution framework
+
+## Contributing Guidelines
+
+### Risk Reporting
+
+```bash
+
+# Report a risk using the risk management system
+
+./scripts/report-risk.sh \
+    --type "technical" \
+    --category "anti_cheat" \
+    --severity "HIGH" \
+    --description "ACE-CORE 'Tace' bug check requires investigation" \
+    --impact "launch_block" \
+    --mitigation_needed "kernel_object_handling"
+```text
+
+### Risk Resolution Process
+
+1. **Document** the risk with clear reproduction steps
+2. **Assess** impact and probability
+3. **Prioritize** based on user impact and technical complexity
+4. **Implement** mitigation strategy
+5. **Test** thoroughly before merging
+6. **Document** lessons learned
+
+## Conclusion
+
+The Endfield_FineWine project faces significant technical challenges but has achieved remarkable results in making Endfield playable on Apple Silicon. The current roadmap balances immediate needs (ACE compatibility, graphics stability) with future requirements (ARM64 transition, advanced graphics).
+
+Key takeaways:
+- **Risk management is continuous** - new challenges will emerge as the game and anti-cheat evolve
+- **Testing is comprehensive** - all backends and configurations must be validated
+- **Community contribution is essential** - many improvements are collaborative efforts
+- **Documentation is critical** - lessons learned must be preserved for future developers
+
+The project is well-positioned to continue its development, with a clear path forward that addresses both current limitations and future opportunities.

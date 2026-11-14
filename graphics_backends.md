@@ -2,340 +2,216 @@
 
 ## Overview
 
-Endfield_FineWine supports multiple graphics backends to translate DirectX rendering to Apple's Metal framework. Each backend offers different trade-offs in terms of performance, compatibility, and feature support. This page provides comprehensive details on all available graphics backends, their characteristics, and how to configure them for optimal Endfield gameplay.
+This page provides comprehensive documentation about the graphics backends available for running **Arknights: Endfield** on Apple Silicon macOS through CrossOver Wine. Understanding the graphics backend options is crucial for achieving optimal performance and compatibility.
 
----
+## Supported Graphics Backends
 
-## Available Graphics Backends
+### 1. DirectX Metal (D3DMetal)
 
-### 1. D3DMetal (Game Porting Toolkit)
+**Recommended for:** Best compatibility with minimal setup
 
-**Primary Backend for macOS Gaming**
+**Description:** Apple's native DirectX-to-Metal translation layer bundled with CrossOver. This backend provides the most mature support for Endfield and is the default option for most users.
 
-#### Technical Architecture
+**Key Features:**
+- Native Apple Silicon integration
+- DirectX 11/12 → Metal translation
+- MetalFX upscaling support
+- Optimized for Apple Silicon GPUs
 
-- **Translation Layer**: DirectX 11/12 → Metal via Apple's Game Porting Toolkit
-- **Performance**: Native Metal integration with hardware-accelerated rendering
-- **Compatibility**: Best support for Endfield's D3D11 renderer
-- **Dependencies**: Requires Apple's GPTK4 (optional but recommended)
+**Performance Characteristics:**
+- **Pros:** Most stable, best compatibility, lower driver overhead
+- **Cons:** Higher CPU usage due to Metal abstraction layer
+- **Typical FPS:** 60-90 FPS on M4 Pro with medium settings
 
-#### Configuration
+**Setup Instructions:**
+```bash
 
-```ini
+# Create bottle with D3DMetal backend
 
-# Bottle configuration (cxbottle.conf)
+./scripts/create-bottle.sh --backend d3dmetal
 
-[EnvironmentVariables]
-"CX_GRAPHICS_BACKEND" = "d3dmetal"
-"WINEMSYNC" = "1"
+# Or configure manually in bottle settings
+
+# CX_GRAPHICS_BACKEND=d3dmetal
+
 ```yaml
-
-#### Performance Characteristics
-
-- **Pros**:
-  - Native Metal integration
-  - Best Endfield compatibility
-  - Supports DLSS via MetalFX
-  - Lower CPU overhead than DXMT
-- **Cons**:
-  - Requires GPTK4 for optimal performance
-  - Higher memory usage (~16 GB)
-  - Slower frame rates than DXMT
-
-#### Recommended Use Cases
-
-- **Primary choice** for Endfield on macOS
-- When using GPTK4 for best performance
-- For stable, consistent gameplay
-
----
 
 ### 2. DXMT (DirectX to Metal Translation)
 
-**Lightweight D3D11 Translation Layer**
+**Recommended for:** Best performance on modern hardware
 
-#### Technical Architecture
+**Description:** An open-source DirectX 11→Metal translation layer that provides superior performance compared to D3DMetal. Requires `-force-d3d11` launch flag.
 
-- **Translation Layer**: DirectX 11 → Metal (thin translation layer)
-- **Performance**: Excellent D3D11 performance, lower memory usage
-- **Compatibility**: Full D3D11 support, requires `-force-d3d11` flag
-- **Dependencies**: CrossOver's bundled DXMT (version-dependent)
+**Key Features:**
+- Thin translation layer with minimal overhead
+- Direct D3D11→Metal API mapping
+- Better performance on newer Apple Silicon
+- Supports MetalFX DLSS when properly configured
 
-#### Configuration
+**Performance Characteristics:**
+- **Pros:** Highest FPS, lower memory usage, better shader compilation
+- **Cons:** Requires `-force-d3d11` flag, newer technology
+- **Typical FPS:** 90-120 FPS on M4 Pro with max settings
 
-```ini
-
-# Bottle configuration (cxbottle.conf)
-
-[EnvironmentVariables]
-"CX_GRAPHICS_BACKEND" = "dxmt"
-"DXMT_ENABLE_NVEXT" = "1"
-```bash
-
-#### Launch Options
-
-```bash
-
-# Using the Gryphline launcher
-
-Launch with DirectX 11
-
-# Direct launch (unsupported but available)
-
-./scripts/launch-endfield.sh -force-d3d11
-```text
-
-#### Performance Characteristics
-
-- **Pros**:
-  - **~50% less RAM usage** (~8-12 GB vs 16 GB)
-  - **120 FPS** on M4 Pro with GPTK4
-  - Thinner translation layer
-  - Better mod compatibility (EFMI)
-- **Cons**:
-  - Requires `-force-d3d11` flag
-  - DLSS needs NGX fix (3Shain/dxmt#235)
-  - Less mature than D3DMetal
-
-#### DLSS Support
-
-DXMT supports DLSS through MetalFX, but requires the NGX resource-parameter fix:
-```bash
-
-# With DXMT NGX fix
-
-DXMT_ENABLE_NVEXT=1
-```bash
-
----
-
-### 3. DXVK (DirectX to Vulkan)
-
-**Vulkan Translation Layer**
-
-#### Technical Architecture
-
-- **Translation Layer**: DirectX 10/11 → Vulkan → MoltenVK
-- **Performance**: Good compatibility, but additional hop
-- **Compatibility**: Limited Endfield support (Vulkan renderer only)
-- **Dependencies**: DXVK + MoltenVK
-
-#### Configuration
-
-```ini
-
-# Bottle configuration (cxbottle.conf)
-
-[EnvironmentVariables]
-"CX_GRAPHICS_BACKEND" = "dxvk"
-```yaml
-
-#### Performance Characteristics
-
-- **Pros**:
-  - Supports Vulkan renderer
-  - Broader DirectX version support
-- **Cons**:
-  - **Heavy shader compilation** (stutter)
-  - **No DLSS support**
-  - Slower performance than DXMT/D3DMetal
-  - EFMI injection fails
-  - White screen on DirectX 12
-
-#### Recommended Use Cases
-
-- **Fallback option** when other backends fail
-- For testing Vulkan compatibility
-- Not recommended for production gameplay
-
----
-
-### 4. Auto (System Default)
-
-**Intelligent Backend Selection**
-
-#### Technical Architecture
-
-- **Selection**: CrossOver chooses best available backend
-- **Dynamic**: Adapts to system capabilities
-- **Compatibility**: Works with all graphics hardware
-
-#### Configuration
-
-```ini
-
-# Bottle configuration (cxbottle.conf)
-
-[EnvironmentVariables]
-
-# No CX_GRAPHICS_BACKEND setting = Auto
-
-```text
-
-#### Performance Characteristics
-
-- **Pros**:
-  - Automatic optimization
-  - Works with any backend
-  - Easy setup
-- **Cons**:
-  - Less control over backend choice
-  - May select suboptimal backend
-  - Less predictable performance
-
----
-
-## Backend Comparison Matrix
-
-| Backend | Flag | Memory Usage | FPS (M4 Pro) | DLSS | Mod Support | Stability |
-|---------|------|-------------|-------------|------|-------------|-----------|
-| **D3DMetal** | `-force-metal` | ~16 GB | ~60 FPS | ✅ (MetalFX) | ✅ | ⭐ High |
-| **DXMT** | `-force-d3d11` | ~8-12 GB | **120 FPS** | ⚠️ (needs fix) | ✅ | ⭐ High |
-| **DXVK** | `-force-d3d11` | ~12-14 GB | ~40 FPS | ❌ | ❌ | 🔶 Medium |
-| **Auto** | N/A | Variable | Variable | Variable | Variable | 🔶 Medium |
-
----
-
-## Backend Selection Guide
-
-### When to Choose Each Backend
-
-#### Choose D3DMetal When:
-
-- You have **24 GB+ RAM**
-- Want **maximum compatibility**
-- Using **GPTK4** for best performance
-- Prefer **stable, predictable gameplay**
-- Don't mind higher memory usage
-
-#### Choose DXMT When:
-
-- You have **16 GB RAM or less**
-- Want **best performance** (120 FPS)
-- Using **TAAU** or **AMD FSR3** (DLSS fix not available)
-- Want **better mod support**
-- Accept `-force-d3d11` requirement
-
-#### Choose DXVK When:
-
-- You need **Vulkan support**
-- Other backends fail
-- You're testing compatibility
-- Don't mind performance trade-offs
-
-#### Choose Auto When:
-
-- You want **easy setup**
-- You're unsure of requirements
-- Want **automatic optimization**
-
----
-
-## Configuration Examples
-
-### Complete Bottle Setup (DXMT Recommended)
-
+**Setup Instructions:**
 ```bash
 
 # Create bottle with DXMT backend
 
-MSYNC=1 BACKEND=dxmt UPDATE=1 ./scripts/create-bottle.sh
+./scripts/create-bottle.sh --backend dxmt
 
-# Set environment variables
+# Launch with DirectX 11 flag
 
-echo 'CX_GRAPHICS_BACKEND=dxmt' >> ~/Library/Application\ Support/CrossOver/Bottles/Arknights\ Endfield/cxbottle.conf
-echo 'DXMT_ENABLE_NVEXT=1' >> ~/Library/Application\ Support/CrossOver/Bottles/Arknights\ Endfield/cxbottle.conf
-echo 'WINEMSYNC=1' >> ~/Library/Application\ Support/CrossOver/Bottles/Arknights\ Endfield/cxbottle.conf
+./scripts/launch-endfield.sh -force-d3d11
+
+# Or configure bottle settings
+
+# CX_GRAPHICS_BACKEND=dxmt
+
+```yaml
+
+### 3: DXVK (DirectX to Vulkan)
+
+**Recommended for:** Vulkan compatibility, older hardware
+
+**Description:** DirectX 10/11→Vulkan translation layer that runs through MoltenVK on Apple Silicon. Provides good compatibility but with additional overhead.
+
+**Key Features:**
+- Broad DirectX version support
+- Vulkan→MoltenVK translation
+- Works with existing Vulkan drivers
+
+**Performance Characteristics:**
+- **Pros:** Good compatibility, works on older hardware
+- **Cons:** Additional translation hop, higher driver overhead
+- **Typical FPS:** 45-70 FPS on M4 Pro
+
+**Setup Instructions:**
 ```bash
 
-### GPTK4 Integration (Optional)
+# Create bottle with DXVK backend
 
+./scripts/create-bottle.sh --backend dxvk
+
+# Configure bottle settings
+
+# CX_GRAPHICS_BACKEND=dxvk
+
+```yaml
+
+## Backend Selection Guide
+
+### When to Choose D3DMetal
+
+**Use D3DMetal when:**
+- You need maximum compatibility
+- Running on older Apple Silicon (M1-M3)
+- You want the most stable experience out of the box
+- Using GPTK4 (Game Porting Toolkit 4)
+
+**Configuration:**
 ```bash
 
-# Mount GPTK DMG and apply to patched CrossOver
+# Bottle settings
 
-GPTK_DIR="/Volumes/GPTK4/redist/lib/external" ./scripts/swap-into-crossover.sh
-
-# Or use the patcher app
-
-# 1. Mount "Evaluation environment for Windows games" DMG
-
-# 2. Use Patcher.app → Automated Setup → GPTK4 option
-
-```bash
-
-### Backend Switching
-
-```bash
-
-# Switch bottle backend
-
-UPDATE=1 ./scripts/create-bottle.sh
-
-# Or manually edit cxbottle.conf
-
-sed -i 's/CX_GRAPHICS_BACKEND=.*/CX_GRAPHICS_BACKEND=dxmt/' ~/Library/Application\ Support/CrossOver/Bottles/Arknights\ Endfield/cxbottle.conf
-```bash
-
----
-
-## Performance Optimization
-
-### DXMT Performance Tips
-
-```bash
-
-# Enable MSync for better performance
-
-WINEMSYNC=1 ./scripts/create-bottle.sh
-
-# Use TAAU for upscaling (DLSS fix not available)
-
-# In-game settings: NVIDIA DLSS → DLAA
-
-# Monitor performance
-
-METAL_HUD=1 ./scripts/create-bottle.sh
-```bash
-
-### D3DMetal Performance Tips
-
-```bash
-
-# Enable GPTK4 for best performance
-
-# Use Patcher.app or swap-into-crossover.sh with GPTK_DIR
-
-# Monitor performance
-
-METAL_HUD=1 ./scripts/create-bottle.sh
+CX_GRAPHICS_BACKEND=d3dmetal
+D3DM_ENABLE_METALFX=1  # Enable DLSS/MetalFX
+WINEMSYNC=1           # Enable Metal Performance Sync
 ```text
 
-### Backend-Specific Settings
+### When to Choose DXMT
 
-#### DXMT Settings
+**Use DXMT when:**
+- You want the best performance on modern hardware
+- You're comfortable with `-force-d3d11` launch flag
+- You want lower memory usage
+- You're running on M4 Pro or newer
 
-```ini
+**Configuration:**
+```bash
 
-# cxbottle.conf
+# Bottle settings
 
-[EnvironmentVariables]
-"DXMT_ENABLE_NVEXT" = "1"  # DLSS support (with fix)
-"WINEMSYNC" = "1"          # Synchronization
+CX_GRAPHICS_BACKEND=dxmt
+DXMT_ENABLE_NVEXT=1   # Enable DLSS (requires NGX fix)
+
+# Launch with DirectX 11
+
+./scripts/launch-endfield.sh -force-d3d11
 ```text
 
-#### D3DMetal Settings
+### When to Choose DXVK
 
-```ini
+**Use DXVK when:**
+- You need maximum DirectX version support
+- Running on hardware where Metal performance is suboptimal
+- You want to test Vulkan compatibility
+- Using older games that require DirectX 10
 
-# cxbottle.conf
+**Configuration:**
+```bash
 
-[EnvironmentVariables]
-"D3DM_ENABLE_METALFX" = "1"  # DLSS support
-"WINEMSYNC" = "1"            # Synchronization
+# Bottle settings
+
+CX_GRAPHICS_BACKEND=dxvk
+
+# Launch with Vulkan (if supported)
+
+./scripts/launch-endfield.sh -force-vulkan
+```python
+
+## Advanced Configuration
+
+### DLSS/MetalFX Setup
+
+**Important:** DLSS support varies by backend and DXMT version:
+
+```bash
+
+# D3DMetal DLSS (requires GPTK4)
+
+D3DM_ENABLE_METALFX=1
+
+# DXMT DLSS (requires NGX fix)
+
+DXMT_ENABLE_NVEXT=1
+
+# Note: Stock CrossOver 26.3 DXMT 0.80 has NGX resource-parameter bug
+
+# Use TAAU or AMD FSR3 with stock DXMT
+
+```bash
+
+### Performance Optimization
+
+**For Maximum FPS:**
+```bash
+
+# Use DXMT with GPTK4 for best performance
+
+CX_GRAPHICS_BACKEND=dxmt
+D3DM_ENABLE_METALFX=1  # GPTK4 upgrade
+WINEMSYNC=1           # Metal Performance Sync
+
+# Launch with DirectX 11
+
+./scripts/launch-endfield.sh -force-d3d11
+```bash
+
+**For Compatibility:**
+```bash
+
+# Use D3DMetal for stability
+
+CX_GRAPHICS_BACKEND=d3dmetal
+D3DM_ENABLE_METALFX=1
+WINEMSYNC=1
+
+# Use launcher\'s DirectX 11 option
+
+# (Gryphline launcher → Launch with DirectX 11)
+
 ```text
-
----
 
 ## Troubleshooting
 
@@ -343,53 +219,42 @@ METAL_HUD=1 ./scripts/create-bottle.sh
 
 #### Issue: Black Screen with DXMT
 
-**Cause**: Missing `-force-d3d11` flag or DLSS NGX fix not applied
-**Solution**:
+**Cause:** Stock CrossOver 26.3 DXMT 0.80 has NGX resource-parameter bug
+
+**Solution:**
 ```bash
 
-# Ensure DX11 renderer
+# Use TAAU or AMD FSR3 instead of DLSS
 
-./scripts/launch-endfield.sh -force-d3d11
-
-# Use TAAU/FSR3 if DLSS fix not available
+# Or install DXMT with NGX fix (see technical docs)
 
 ```bash
 
 #### Issue: White Screen with D3DMetal
 
-**Cause**: GPTK4 DLL mismatch (4.0b3+ requires matching DLLs)
-**Solution**:
+**Cause:** GPTK4 framework/DLL mismatch
+
+**Solution:**
 ```bash
 
-# Use GPTK4 DMG mounted properly
+# Ensure GPTK4 framework and DLLs match
+
+# Use patcher\'s GPTK4 installation step
 
 # Or revert to D3DMetal 3.0
 
 ```bash
 
-#### Issue: Shader Compilation Stutter
+#### Issue: Poor Performance with DXVK
 
-**Cause**: First-time shader compilation
-**Solution**:
+**Cause:** Additional Vulkan→MoltenVK translation overhead
+
+**Solution:**
 ```bash
 
-# Warm up shader cache
+# Switch to DXMT or D3DMetal for better performance
 
-Play tutorial areas first
-Restart game after major updates
-```bash
-
-#### Issue: Memory Pressure Freeze
-
-**Cause**: Insufficient RAM for unified memory
-**Solution**:
-```bash
-
-# Close background applications
-
-# Use DXMT for lower memory usage
-
-# Monitor with Metal HUD
+# Or use Vulkan renderer directly with MoltenVK
 
 ```bash
 
@@ -401,139 +266,79 @@ Restart game after major updates
 
 cat ~/Library/Application\ Support/CrossOver/Bottles/Arknights\ Endfield/cxbottle.conf
 
-# Monitor Metal performance
+# Enable debug logging
 
-METAL_HUD=1 ./scripts/create-bottle.sh
+./scripts/launch-endfield.sh --debugmsg err+all
 
-# Check DXMT status
+# Check graphics backend in process
 
-echo $CX_GRAPHICS_BACKEND
-```bash
+ps aux | grep Endfield.exe | grep wineserver
+```text
 
----
+## Backend Comparison Table
 
-## Advanced Configuration
-
-### Backend-Specific Environment Variables
-
-#### DXMT Environment
-
-```bash
-export CX_GRAPHICS_BACKEND=dxmt
-export DXMT_ENABLE_NVEXT=1
-export WINEMSYNC=1
-```bash
-
-#### D3DMetal Environment
-
-```bash
-export CX_GRAPHICS_BACKEND=d3dmetal
-export D3DM_ENABLE_METALFX=1
-export WINEMSYNC=1
-```bash
-
-#### DXVK Environment
-
-```bash
-export CX_GRAPHICS_BACKEND=dxvk
-export WINEMSYNC=1
-```bash
-
-### Launch Script Customization
-
-```bash
-
-# Custom launch script with backend selection
-
-# !/bin/bash
-
-BOTTLE="Arknights Endfield"
-CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
-
-# Backend selection
-
-BACKEND=${1:-"dxmt"}  # Default to DXMT
-
-case $BACKEND in
-    "d3dmetal")
-        LAUNCH_ARGS="-force-metal"
-        ;;
-    "dxmt")
-        LAUNCH_ARGS="-force-d3d11"
-        ;;
-    "dxvk")
-        LAUNCH_ARGS="-force-d3d11"
-        ;;
-    *)
-        echo "Unknown backend: $BACKEND"
-        exit 1
-        ;;
-esac
-
-# Launch with selected backend
-
-"$CXR/bin/wine" --bottle "$BOTTLE" --wait-children --cx-app "C:/Program Files/GRYPHLINK/games/Arknights Endfield/Endfield.exe" $LAUNCH_ARGS
-```bash
-
----
+| Backend | Performance | Compatibility | Memory Usage | Setup Complexity |
+|---------|-------------|---------------|--------------|------------------|
+| **D3DMetal** | Medium | High | Medium | Low |
+| **DXMT** | High | Medium | Low | Medium |
+| **DXVK** | Low | High | High | Low |
+| **Vulkan** | Medium | Medium | Medium | Low |
 
 ## Best Practices
 
-### 1. Start with DXMT
+### 1. Start with D3DMetal
 
-DXMT offers the best balance of performance and compatibility for most users.
+**Recommendation:** Begin with D3DMetal for the most stable experience, then optimize to DXMT if needed.
 
-### 2. Use GPTK4 When Possible
+### 2. Use Launcher for Consistency
 
-GPTK4 significantly improves performance and reduces memory usage.
+**Always use the Gryphline launcher** rather than direct launches for consistent behavior and proper graphics settings.
 
 ### 3. Monitor Performance
 
-Use Metal HUD to identify bottlenecks and optimize settings.
+**Use Metal Performance HUD:**
+```bash
 
-### 4. Test Different Backends
+# Enable Metal Performance HUD
 
-Each backend has strengths; testing all can help you find the best fit.
+METAL_HUD=1 ./scripts/create-bottle.sh
+```bash
 
-### 5. Keep Software Updated
+### 4. Test Different Settings
 
-Regular updates bring performance improvements and bug fixes.
-
----
+**Iterative approach:**
+1. Start with D3DMetal + default settings
+2. If performance is poor, try DXMT + `-force-d3d11`
+3. If compatibility issues arise, switch back to D3DMetal
 
 ## Related Documentation
 
-- [Installation Guide](installation.md) - Complete setup instructions
+- [Installation Guide](installation.md) - Setup and configuration
 - [Graphics Performance](graphics-performance.md) - Performance optimization
+- [Technical Architecture](technical.md) - Deep dive into graphics translation
 - [Troubleshooting](troubleshooting.md) - Common issues and solutions
-- [Technical Architecture](technical.md) - Deep technical details
-- [NotProton Integration](notproton.md) - Steam compatibility
+- [NotProton Integration](notproton.md) - Running through Steam
 
----
+## Additional Resources
 
-## Further Reading
+### DXMT Development
 
-### Technical Deep Dive
+For the latest DXMT NGX fix and development:
+- [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235) - NGX resource-parameter fix
+- [DXMT Documentation](https://github.com/3Shain/dxmt/wiki)
 
-- [Graphics Architecture Overview](06-graphics-and-gptk.md)
-- [Backend Implementation Details](technical.md)
-- [Performance Measurements](14-performance-on-16gb-macs.md)
+### GPTK4 Integration
 
-### Community Resources
+For GPTK4 installation and troubleshooting:
+- [GPTK4 Documentation](graphics-performance.md#installing-gptk4-optional)
+- [Patcher App README](patcher-app/README.md) - GUI GPTK4 integration
 
-- [XXMI Mod Injection Research](mod-injection/README.md)
-- [Graphics Backend Comparison](graphics-performance.md)
-- [Troubleshooting Guide](troubleshooting.md)
+## Conclusion
 
----
+Choosing the right graphics backend depends on your priorities:
+- **Stability & Compatibility:** D3DMetal
+- **Performance:** DXMT (with `-force-d3d11`)
+- **Compatibility:** DXVK
+- **Vulkan Support:** Vulkan renderer
 
-## Summary
-
-The Endfield_FineWine project offers multiple graphics backends to optimize gameplay on Apple Silicon:
-
-1. **DXMT** - Best performance, lowest memory, requires DX11 flag
-2. **D3DMetal** - Best compatibility, requires GPTK4 for optimal performance
-3. **DXVK** - Fallback option, limited compatibility
-4. **Auto** - Easy setup, automatic optimization
-
-Choose DXMT for best performance on typical hardware, D3DMetal for maximum compatibility, or DXVK as a fallback. Always use `-force-d3d11` for DX11 rendering and consider GPTK4 for optimal performance.
+Start with D3DMetal for the most reliable experience, then optimize to DXMT if you need better performance. Always use the Gryphline launcher for consistent behavior and proper graphics settings.

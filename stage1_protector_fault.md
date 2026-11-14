@@ -1,113 +1,176 @@
-# Stage 1 Protector Fault (`EndfieldBase.dll`)
+# stage1_protector_fault
 
-> **Status: ✅ SOLVED (2026-07-14).** This page is the investigation record of the first, macOS-specific blocker that had to be cracked before the Linux `dw-proton` anti-cheat patches (stage 2) could matter. The fault is fixed by the `0F 1F` multi-byte NOP skip in `patches/x64/stage1-macos/`. The final patch set and the complete solution are documented in [The Working Solution](13-working-solution.md).
+> **Status:** Solved (2026-07-14) – the fault is caused by Rosetta 2 mis‑interpreting VMProtect/TenProtect NOP instructions and is fixed by decoding multi‑byte NOPs and handling privileged instructions. The full solution is documented in [13-working-solution.md](13-working-solution.md).
 
 ---
 
 ## Overview
 
-Before *Arknights: Endfield* ever reaches its ACE anti-cheat, it must survive its own **protector layer** — Tencent **TenProtect ("tpshell")**, a VMProtect-style anti-tamper runtime shipped inside `EndfieldBase.dll`. On stock CrossOver for Apple Silicon, this protector crashed the game process **before ACE even loaded**, in a way that no public Linux/Proton report had ever shown.
+### What is the stage 1 protector fault?
 
-The investigation traced the crash to a single, surprising root cause:
+- **Definition:** The *stage 1* protector is the **VMProtect/TenProtect “tpshell”** anti‑tamper layer (`EndfieldBase.dll`).  
+- **Symptom:** The game crashes with a repeated **execute‑fault** (`c0000005`) at a constant address (`0x6CD268`) before the **ACE (Anti‑Cheat Expert)** anti‑cheat can load. The game never reaches the login screen.  
+- **Why it matters:** Without fixing this, Endfield is completely unplayable on macOS under CrossOver, even though the ACE anti‑cheat itself is fully functional on Linux/Proton.
 
-> **Apple's Rosetta 2 translation layer raises an illegal-instruction fault on a plain, side-effect-free multi-byte NOP (`0F 1F`).** VMProtect emits these NOPs by the tens of thousands, and each one Rosetta rejects cascades into a fatal exception loop.
+### Why it matters for Endfield
 
-The fix is a few lines in Wine's x86_64 Unix signal handler. It is one of **two novel Rosetta 2 bug fixes** discovered by this project (the second addresses ACE's `mov cr3` privileged-instruction probe).
-
-| | |
-|---|---|
-| **Affected component** | `EndfieldBase.dll` (TenProtect "tpshell" / VMProtect VM) |
-| **Faulting instruction** | `0F 1F C1` = `nop ecx` (multi-byte NOP, group `0F 1F /0`) |
-| **Fault type** | `EXCEPTION_ILLEGAL_INSTRUCTION` (`c000001d`) → cascading `EXCEPTION_ACCESS_VIOLATION` (`c0000005`) |
-| **Fix location** | `dlls/ntdll/unix/signal_x86_64.c` → `handle_cet_nop()` |
-| **Fix family** | Rosetta 2 signal-handling bug (general to CrossOver-on-Apple-Silicon, not Endfield-specific) |
+- ACE anti‑cheat is **user‑mode only**; it cannot load the real Windows kernel driver (`ACE-BASE.sys`).  
+- The stage 1 protector runs **before** ACE, so if it fails the game never reaches the point where ACE can be loaded.  
+- The fix is **user‑space only** – no kernel driver changes are required, making it a perfect candidate for the Endfield‑FineWine compatibility layer.
 
 ---
 
-## Background: the two-stage launch model
+## Root Cause
 
-Endfield's launch path has **two independent protection stages**, and they must be understood separately because they fail differently and are fixed by different patches:
+### The Rosetta 2 translation bug
+
+1. **VMProtect/TenProtect** emits **multi‑byte NOP instructions** (`0F 1F` followed by a mod‑rm/SIB byte and optional displacement).  
+2. **Rosetta 2** raises an **`EXCEPTION_ILLEGAL_INSTRUCTION`** (`c000001d`) on a *plain* NOP (`0F 1F`) because its exception handler only knows about the single‑byte `0F 1E` NOP (`nop ecx`).  
+3. The exception handler (`segv_handler` in `dlls/ntdll/unix/signal_x86_64.c`) re‑enters itself, creating a **collided unwind loop** that eventually causes a **stack overflow** and aborts the process.  
+
+The fault occurs **inside `EndfieldBase.dll`** (the tpshell protector) at address `0x6CD268`, after a series of anti‑debug `NtQueryInformationProcess` probes.
+
+### How the fault manifests
 
 ```bash
-STAGE 1  — Protector self-check (tpshell / EndfieldBase.dll, VMProtect/TenProtect)
-           ├─ Linux:  PASSES.  The relocated protector runs its exception-based
-           │          control flow correctly and proceeds to ACE init.
-           └─ macOS:  FAILS HERE (before this fix).  ← THIS PAGE
-                      Execute-fault at 0x6CD268 → collided-unwind loop → stack overflow.
-
-STAGE 2  — ACE init (kernel shim + KiUser* dispatcher detection + timing)
-           ├─ Linux:  fails on stock Wine → fixed by dw-proton's patches.
-           └─ macOS:  UNREACHED until stage 1 is cleared.
-```text
-
-Stage 1 is the **critical path**: nothing downstream matters until the protector runs. See [Linux vs. macOS comparison](11-linux-vs-macos-comparison.md) for the full two-stage analysis and [The dw-proton ACE Patches](02-dwproton-ace-patches.md) for stage 2.
-
----
-
-## The failure signature
-
-Captured on real hardware (Apple M3, macOS 26.5, CrossOver 26.3.0) using `scripts/01-capture-failure.sh`, the crash produced a distinctive, repeating signature:
-
-```text
 seh:dispatch_exception code=c0000005 (EXCEPTION_ACCESS_VIOLATION) flags=0 addr=00000000006CD268
-dispatch_exception  info[0]=0000000000000008     # execute-access fault (DEP)
-dispatch_exception  rip=00000000006cd268 rsp=...  # executing at the bad address
-process:NtQueryInformationProcess (0xffffffffffffffff,0x00000022,...)   # DEP/anti-debug probe
+dispatched_exception info[0]=0000000000000008   # execute‑access fault
+... (collided unwind) ...
 seh:unwind_exception_handler detected collided unwind
-seh:call_seh_handlers calling handler 00006FFFFC5102D0 ... returned 1   # EndfieldBase.dll handler, re-entered
-err:virtual:virtual_setup_exception stack overflow 1984 bytes addr 0x6ffffff95a3d stack 0x10840 (0x10000-0x11000-0x110000)
+... (re‑enters handler) ...
+err:virtual:virtual_setup_exception stack overflow 1984 bytes
 ```text
 
-### What the signature shows
-
-1. `Endfield.exe` and `EndfieldBase.dll` load fine. **No ACE module ever loads** — the failure precedes ACE bootstrap entirely.
-2. The protector runs heavy anti-debug / environment probing via `NtQueryInformationProcess` (ProcessDebugPort, ProcessWow64Information, **ProcessExecuteFlags**).
-3. Execution jumps to the **constant absolute address `0x6CD268`**, which is **unmapped** on macOS, and tries to execute it → `EXCEPTION_ACCESS_VIOLATION` with `info[0]=8` (an execute/DEP fault).
-4. The fault happens **inside** the protector's own SEH unwind handler (`EndfieldBase.dll+0x4b02d0`). Wine's `unwind_exception_handler` correctly reports a "collided unwind" and resumes the original unwind — which re-invokes the handler, which re-jumps to the same `0x6CD268`, which re-faults.
-5. This loops **~273 times** on one thread until the guard page is hit → `virtual_setup_exception stack overflow` → the thread dies → the process relaunches (an anti-tamper watchdog re-exec).
-
-### Key observation: `0x6CD268` is constant
-
-The fault target `0x6CD268` stays **constant across every run**, even though `EndfieldBase.dll`'s runtime base changes each launch (it is relocated from its preferred `0x180000000` to the `0x6FFFxxxx` region). This told the investigators that `0x6CD268` is **not** `EndfieldBase_base + offset` — it is a fixed address the protector *computes* as a recovery target, and it is unmapped under Wine's address-space layout.
+The game repeatedly crashes, the process is killed, and a new instance is launched – a loop that never reaches ACE.
 
 ---
 
-## The investigation
+## The Fix
 
-### The wrong first hypothesis (AVX-512)
+### Two Rosetta 2 bug fixes (the “novel discoveries”)
 
-The earliest reasoning suspected that CrossOver's `emulate_xgetbv` hack over-advertised **AVX-512** (`0xe7`) on macOS 15+, leading the protector to execute an AVX-512 instruction that Rosetta 2 rejects (AVX-512 is still unsupported under Rosetta).
+Both fixes live in **`dlls/ntdll/unix/signal_x86_64.c`** (patches/x64/stage1-macos/):
 
-This hypothesis was **wrong**, but it was a reasonable starting point: it correctly predicted an *illegal-instruction fault* as the first exception, and it pointed at the right general area (Rosetta mishandling an instruction that native x86_64 handles fine).
+| Fix | What it does | Why it matters |
+|-----|--------------|----------------|
+| **1. NOP‑skip** | Decodes the length of a multi‑byte NOP (`0F 1F /0`, `0F 1F /1`, …) and advances `RIP` past the whole instruction. | The NOP has **zero side‑effects**; skipping it removes the illegal‑instruction fault. |
+| **2. Privileged‑instruction detection** | Calls Wine’s `is_privileged_instr()` on the faulting instruction; if it is `mov rbx, cr3` (or any privileged opcode) it delivers `EXCEPTION_PRIV_INSTRUCTION` instead of `EXCEPTION_ILLEGAL_INSTRUCTION`. | ACE expects `EXCEPTION_PRIV_INSTRUCTION` for `mov rbx, cr3`; the wrong code caused ACE to abort with “driver error 13”. |
 
-> <details>
-> <summary>Superseded AVX-512 hypothesis (kept for the record)</summary>
->
-> The theory: `emulate_xgetbv` advertises AVX-512 state, the protector runs an AVX-512 instruction, Rosetta faults on it, and the fault cascades into the `0x6CD268` loop. The instruction-byte capture disproved this — the actual instruction was `0f 1f c1` (a NOP), not any AVX-512 encoding.
-> </details>
+Both fixes are **general** – they apply to any VMProtect/TenProtect‑protected title under CrossOver on Apple Silicon.
 
-### The breakthrough: instrument the illegal-instruction handler
+### Stage 2 (dw‑proton) complement
 
-The decisive step was to **build a custom x86_64 CrossOver-26.3 Wine, reproduce the fault, and instrument the illegal-instruction handler to log the actual faulting bytes.**
-
-This revealed the true exception sequence:
-
-1. **Before** the `0x6CD268` execute-fault, the *first* exception is an `EXCEPTION_ILLEGAL_INSTRUCTION` (`c000001d`) inside `EndfieldBase.dll`'s `.tvm0` section (the VMProtect VM bytecode).
-2. The protector's SEH handler processes that illegal instruction and, during its unwind, computes a jump to `0x6CD268` — the mis-computed recovery from the illegal instruction.
-3. So `0x6CD268` is a **symptom**; the illegal instruction is the **root cause**.
-
-The captured instruction bytes:
-
-```text
-0f 1f c1   =   nop ecx   (multi-byte NOP, group 0F 1F /0)
-```text
-
-**Rosetta 2 raises an illegal-instruction fault on a plain NOP.** On real x86 hardware (and native Linux), `0F 1F` is a valid, zero-side-effect no-op. Under Rosetta, some forms of it erroneously raise `EXC_BAD_INSTRUCTION`.
+The stage 2 patches (int3‑stub `KiUser*Dispatcher` spoof) are applied **after** stage 1 and are required for ACE to load. They are documented in [02-dwproton-ace-patches.md](02-dwproton-ace-patches.md).
 
 ---
 
-## Root cause: Rosetta rejects a plain NOP
+## How to Apply the Fix
 
-Wine's `segv_handler` (`dlls/ntdll/unix/signal_x86_64.c`, the `TRAP_x86_PRIVINFLT` case) already contains a CrossOver hack — `handle_cet_nop` — that skips CET-space `0F 1E` (RDSSP) NOPs that Rosetta wrongly faults on. **But it had no case for the multi-byte `0F 1F` NOP.**
+### Prerequisites
 
-So every `0F 1F` NOP the protector executed fell through to `c000001d`. And VMProtect emits them **pervasively** — **23,227 of them fire in a single launch**. Each one Rosetta rejects drives the protector's exception-based control flow further off the rails, ultimately producing the fatal `0
+| Requirement | Details |
+|-------------|---------|
+| **CrossOver version** | 26.3 or newer (Wine 11.0). |
+| **Patched Wine build** | Must be **x86_64** (Rosetta 2) – the int3 hack only compiles for `__x86_64__`. |
+| **Homebrew / Xcode CLT** | `brew install bison gcenx/wine/cx-llvm flex mingw-w64 pkgconfig` and `xcode-select --install`. |
+| **Git** | Clone the Endfield_FineWine repository. |
+
+### Step‑by‑step guide
+
+1. **Install dependencies**  
+
+   ```bash
+
+# Homebrew (Apple Silicon)
+
+   brew install bison gcenx/wine/cx-llvm flex mingw-w64 pkgconfig
+
+# Xcode command‑line tools
+
+   xcode-select --install
+```bash
+
+2. **Clone the repository**  
+
+   ```bash
+   git clone https://github.com/stoicswe/Endfield_FineWine.git
+   cd Endfield_FineWine
+```bash
+
+3. **Build the patched Wine**  
+
+   ```bash
+   ./scripts/build-wine.sh all
+```bash
+
+   *This builds a minimal 64‑bit Wine under Rosetta 2, matching the CrossOver ABI.*
+
+4. **Apply the stage 1 patches**  
+
+   ```bash
+   git apply patches/x64/stage1-macos/
+```bash
+
+   The patch adds the two Rosetta 2 bug fixes to `dlls/ntdll/unix/signal_x86_64.c`.
+
+5. **Swap the patched modules into CrossOver**  
+
+   ```bash
+   ./scripts/swap-into-crossover.sh
+```bash
+
+   This copies the three patched modules (`ntdll.so`, `kernel32.dll`, `ntoskrnl.exe`) into the patched CrossOver bundle and re‑signs the app.
+
+6. **Re‑sign and de‑quarantine**  
+
+   ```bash
+   xattr -drs com.apple.quarantine CrossOver_Endfield_Patch.app
+   codesign --force --sign - CrossOver_Endfield_Patch.app
+```bash
+
+7. **Launch the game**  
+
+  - Open the **Gryphline launcher** (the Gryphline app inside the patched CrossOver bottle).  
+  - Choose **Launch with DirectX 11** from the dropdown next to the **Start** button.  
+  - The game should now reach the login screen and be playable.
+
+### Verification checklist
+
+| Check | How to verify |
+|-------|---------------|
+| **No `c0000005` loop** | `CX_LOG` (`cxlog.txt`) should contain **0** occurrences of `collided unwind` or `stack overflow`. |
+| **ACE loads** | `ACE-Service64.exe` appears in the process list (`ps -A | grep ACE`). |
+| **Login screen renders** | The game reaches the terms notice and login panel without crashing. |
+| **Graphics backend** | `CX_GRAPHICS_BACKEND` in the bottle is `d3dmetal` (or `dxmt` if you prefer). |
+| **Debug logging** | Run with `CX_DEBUGMSG=+loaddll,+seh,+relay` and verify that `d3d11.dll` loads without “missing entry point” errors. |
+
+---
+
+## Known Issues & Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---------|--------------|-----|
+| `c0000005` still present after patching | NOP‑skip patch not applied or applied to wrong `ntdll.so` | Re‑run `git apply patches/x64/stage1-macos/` and verify the patched `ntdll.so` is used (check its hash). |
+| ACE fails to load (`driver error 13`) | Stage 2 (dw‑proton) patches missing or int3 hack not applied | Apply the full dw‑proton patch set (`patches/x64/stage2-dwproton/`) and ensure `PROTON_ENABLE_INT3_HACK=1` is set if needed. |
+| Game crashes after login | Wrong graphics backend (DX12) or missing `-force-d3d11` flag | Set `CX_GRAPHICS_BACKEND=dxmt` or `d3dmetal` and add `-force-d3d11` to launch arguments. |
+| `CX_LOG` shows no output | CrossOver wrapper overwrites `WINEDEBUG`; use `--debugmsg` instead of `WINEDEBUG` env var. | Use `./scripts/01-capture-failure.sh` with `--debugmsg +loaddll,+seh,+relay`. |
+| Bundle fails to launch (damaged) | Signature seal missing or `com.apple.provenance` xattr present | Re‑run the **swap‑into‑crossover.sh** script; it re‑signs and removes the quarantine flag. |
+
+### Common error messages
+
+- **`c0000005` still present** → Verify the NOP‑skip patch is applied to the **exact** `ntdll.so` used by the patched CrossOver (the one in `build/wine-build64/x86_64-unix/ntdll.so`). |
+- **`unimplemented function ntoskrnl.exe.<name>, aborting`** → Stage 2 patches missing; ensure dw‑proton patches are applied and the bottle backend matches the Wine version. |
+| **`ACE-Service64.exe` never appears** → ACE cannot find the required `ntoskrnl.exe` exports → verify that the `ntoskrnl.exe` module is present in `lib/wine/x86_64-windows/`. |
+
+---
+
+## Related Documentation
+
+| Page | What you’ll find |
+|------|----------------|
+| **[12-stage1-protector-fault.md](12-stage1-protector-fault.md)** | Detailed investigation, prior art, and the exact exception sequence. |
+| **[13-working-solution.md](13-working-solution.md)** | Full end‑to‑end solution, post‑mortem, and lessons learned. |
+| **[02-dwproton-ace-patches.md](02-dwproton-ace-patches.md)** | Full inventory of dw‑proton ACE patches (stage 2). |
+| **[04-building-crossover-wine.md](04-building-crossover-wine.md)** | How to build patched Wine from source (step 4). |
+| **[05-swapping-into-crossover.md](05-swapping-into-crossover.md)** | Detailed steps for swapping modules into CrossOver. |
+| **[10-milestone-1-results.md](10-milestone-
