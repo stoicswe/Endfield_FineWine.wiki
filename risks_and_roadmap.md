@@ -1,412 +1,66 @@
-# Risks and Roadmap
+# Endfield_FineWine — Arknights: Endfield on Apple Silicon  
+**Risks & Roadmap**
 
-## Overview
+---
 
-This document outlines the current risks, challenges, and future development roadmap for the Endfield_FineWine project. It serves as a living document that tracks the project's evolution, identifies potential obstacles, and provides a clear path forward for contributors and stakeholders.
+## 1. Project Overview
 
-## Current Project Status
+Arknights: **Endfield** runs on Apple Silicon macOS via a custom‑patched **CrossOver Wine**.  
+The goal is to make the game feel “near‑native” – past the VMProtect/TenProtect *tpshell* guard, past the **ACE Anti‑Cheat**, and running cleanly through Apple’s **D3DMetal** graphics translation layer.
 
-### Key Achievements
+> ⚠️ This project provides **compatibility patches** only. It does **not** bypass anti‑cheat or circumvent DRM. Running an unsupported configuration may violate the game’s Terms of Service – take your own risks.
 
-- ✅ **Stage 1 Complete**: VMProtect/TenProtect "tpshell" protector bypass
-- ✅ **Stage 2 Complete**: ACE anti-cheat fully passes with dw-proton patches
-- ✅ **Stage 3 Complete**: Graphics rendering through Apple D3DMetal working
-- ✅ **Stage 4 Complete**: Login screen and gameplay functional
+**Key sources:**  
+- Patches: `patches/x64/stage1-macos/…`, `patches/x64/stage2-dwproton/…`  
+- Scripts: `scripts/build-wine.sh`, `swap-into-crossover.sh`, `create-bottle.sh`, `launch-endfield.sh`  
+- Documentation: [installation.md](installation.md), [graphics-performance.md](graphics-performance.md), [13-working-solution.md](13-working-solution.md), [10-milestone-1-results.md](10-milestone-1-results.md)
 
-### Current Limitations
+---
 
-- ⚠️ **ACE-CORE Regression**: New driver version requires additional patches
-- ⚠️ **Launcher Issues**: QtWebEngine renderer crashes in GUI path
-- ⚠️ **Performance**: Memory usage and thermal constraints on base M-series Macs
-- ⚠️ **Graphics Backend**: DXMT + Vulkan path still experimental
+## 2. Major Risks Identified
 
-## Technical Risks
+### 2.1 Anti‑Cheat (ACE) Blocker – Kernel Driver Wall
 
-### 1. Anti-Cheat Evolution
+- **Problem**: ACE’s kernel driver `ACE‑BASE.sys` (CVE‑2024‑22830) probes system APIs and calls functions like `PsGetProcessExitStatus`. Stock Wine cannot load a real Windows kernel driver.
+- **MacOS twist**: A late‑2026 update switched `ACE‑BASE.sys` to **`ACE‑CORE*.sys`** (e.g., `ACE‑CORE1024303.sys`). These new drivers perform **additional integrity checks** (`KeBugCheckEx 0x65636154` = “Tace”, `MmGetVirtualForPhysical`, IDT entries, etc.) **before** returning from `DriverEntry`.
+- **Result**: Game aborts immediately with exit code `1067` (“ERROR_PROCESS_ABORTED”) – **before any ACE user‑mode component even loads**.
+- **Why unfixable?** No public fix exists yet. It looks like a *deliberate* “Neac” generation check.  
+- **Evidence**: Captured trace shows `KeBugCheckEx 0x65636157` (the original “Wace” wall) and the newer `KeBugCheckEx 0x65636154` (“Tace”).  
+- **Downstream fork**: `mary-ext/crossover-wine-endfield` already ported the fix (see §11).
 
-**Risk Level**: HIGH
-**Description**: Endfield's ACE anti-cheat continues to evolve with new kernel drivers and detection mechanisms.
+### 2.2 Rosetta 2 Translation Issues
 
-**Current Impact**:
-- ACE-CORE driver requires additional patches for `DriverInit` return address validation
-- New `"Tace"` bug check from background watchdog thread
-- Kernel object handling for tokens and directories still incomplete
+- CrossOver Wine is built as **x86_64** and translated by **Rosetta 2** onto Apple Silicon.  
+- Known bugs fixed in `dlls/ntdll/unix/signal_x86_64.c`:  
+  - Skip multi‑byte `0F 1F` NOP instructions (`handle_cet_nop`).  
+  - Deliver `EXCEPTION_PRIV_INSTRUCTION` for privileged `mov cr3` instead of `EXCEPTION_ILLEGAL_INSTRUCTION`.  
+- **Risk**: If CrossOver moves to **native arm64** (expected before macOS 28, 2027), these fixes **won’t compile** because they’re guarded by `#ifdef __x86_64__`.
 
-**Mitigation Strategy**:
-```bash
+### 2.3 Build‑Toolchain Unavailability
 
-# Monitor ACE updates and maintain patch compatibility
+- Building `win32on64` (32‑bit guest code inside a 64‑bit process) requires **CodeWeavers’ patched clang/LLVM**.  
+- Homebrew’s `bison` is 2.3 (needs ≥3.0); `mingw-w64`, `meson` missing.  
+- **Issue #51** (GabLeRoux): `cx-llvm` bottle removed from tap.  
 
-./scripts/build-wine.sh all
-./scripts/apply-ace-core-patches.sh
-```javascript
+### 2.4 GPU Backend Selection & Rendering
 
-### 2. Graphics Backend Stability
+- Endfield defaults to **Vulkan** (via MoltenVK). CrossOver 26.3’s bundled MoltenVK 1.2.10 causes a **black window after an FPS change** (`KhronosGroup/MoltenVK#2722`).  
+- **Recommended backend**: `CX_GRAPHICS_BACKEND=dxmt` with `-force-d3d11` (DirectX 11 → Metal).  
+- **DLSS**: Works via MetalFX when the **NGX resource‑parameter fix** (`3Shain/dxmt#235`) is present; otherwise fall back to TAAU/FSR3.  
+- **D3DMetal** is heavier (CPU sync overhead) and can cause crashes if mixed with wrong DLLs (see §18).  
+- **Vulkan path**: Uses patched MoltenVK 1.4.2; still has known issues (stale cache, sampler attribute out‑of‑bounds).  
 
-**Risk Level**: MEDIUM
-**Description**: Multiple graphics backends with varying stability and performance.
+### 2.5 Memory Pressure Freeze on 16 GB Macs
 
-**Current State**:
-- **DXMT + `-force-d3d11`**: Best performance (~120 FPS on M4 Pro)
-- **D3DMetal**: Functional but lower FPS, higher RAM usage
-- **Vulkan**: Working but with MoltenVK swapchain recreation issues
-- **DLSS**: Requires DXMT NGX resource-parameter fix
+- When **free memory drops below ~150 MB** while ~9 GB sits in the compressor, macOS constantly compresses/pages → **game freezes while sound keeps playing**.  
+- **Root causes**:  
+  - Shader compilation stutter (main thread at ~100% CPU).  
+  - High unified memory contention (GPU VRAM shares pool with OS).  
+  - Low texture quality increases draw calls (main thread bottleneck).  
+- **Mitigations**: Cap frame rate (60 FPS), lower resolution/texture quality, close background apps, disable MSync, prefer DXMT over D3DMetal.  
 
-**Testing Recommendations**:
-```bash
+### 2.6 Launcher Crash (QtWebEngine Process.exe)
 
-# Test all backends systematically
-
-./scripts/test-backend.sh d3dmetal
-./scripts/test-backend.sh dxmt
-./scripts/test-backend.sh vulkan
-```text
-
-### 3. macOS Compatibility
-
-**Risk Level**: MEDIUM
-**Description**: Apple Silicon-specific challenges and future transitions.
-
-**Key Concerns**:
-- Rosetta 2 dependency (macOS 28 planned removal)
-- ARM64 Wine transition timeline
-- CrossOver 27 dropping 32-bit bottles
-- Metal 4/GPTK4 compatibility requirements
-
-### 4. Performance Constraints
-
-**Risk Level**: MEDIUM
-**Description**: Hardware limitations and optimization challenges.
-
-**Identified Bottlenecks**:
-- CPU-bound due to Rosetta 2 translation overhead
-- Unified memory pressure (5-6 GB GPU allocations compete with system RAM)
-- Shader compilation stutters during first encounters
-
-## Development Roadmap
-
-### Phase 1: Foundation (Completed)
-
-- [x] Build custom Wine with Rosetta 2 fixes
-- [x] Implement dw-proton ACE patches
-- [x] Deploy into CrossOver with proper signing
-- [x] Achieve basic gameplay functionality
-
-### Phase 2: Optimization (In Progress)
-
-- [x] Graphics backend selection and tuning
-- [x] Performance profiling and optimization
-- [x] ACE-CORE regression fixes
-- [ ] Complete launcher integration
-
-### Phase 3: Expansion (Upcoming)
-
-- [ ] ARM64 Wine compatibility
-- [ ] CrossOver 27 integration
-- [ ] Advanced graphics features
-- [ ] Community tooling improvements
-
-## Detailed Roadmap Items
-
-### 1. ARM64 Wine Integration
-
-**Timeline**: Q3 2026
-**Status**: Research phase
-**Description**: Transition from Rosetta 2 to native ARM64 Wine using FEX emulation.
-
-**Key Tasks**:
-```bash
-
-# ARM64 Wine build configuration
-
-./scripts/build-wine-arm.sh --flavor arm64 --target macos-27
-
-# Test compatibility with existing patches
-
-./scripts/test-arm64-compatibility.sh
-```text
-
-### 2. CrossOver 27 Compatibility
-
-**Timeline**: Q4 2026
-**Status**: Planning phase
-**Description**: Adapt to CrossOver 27's ARM64-only approach and updated Wine base.
-
-**Requirements**:
-- Rebuild patches against Wine 11.21
-- Update module swap scripts for ARM64
-- Test with new CrossOver preview builds
-
-### 3. Advanced Graphics Support
-
-**Timeline**: Ongoing
-**Status**: Incremental improvements
-**Description**: Enhance graphics capabilities and performance.
-
-**Targets**:
-- MetalFX upscaling integration
-- DLSS support with DXMT NGX fix
-- Advanced shader compilation caching
-- Multi-backend selection tools
-
-### 4. Community Tools
-
-**Timeline**: Continuous
-**Status**: Existing tooling
-**Description**: Improve developer and user experience.
-
-**Developments**:
-- Enhanced patcher application
-- Better logging and debugging tools
-- Community contribution guidelines
-- Testing automation
-
-## Risk Mitigation Strategies
-
-### Technical Risk Mitigation
-
-```python
-
-# Example: Risk assessment framework
-
-class RiskManager:
-    def __init__(self):
-        self.risks = {
-            'anti_cheat_evolution': {'level': 'HIGH', 'impact': 'launch_block'},
-            'graphics_stability': {'level': 'MEDIUM', 'impact': 'performance'},
-            'macos_compatibility': {'level': 'MEDIUM', 'impact': 'future_proofing'},
-            'performance_constraints': {'level': 'MEDIUM', 'impact': 'user_experience'}
-        }
-    
-    def assess_risk(self, risk_name, severity, impact):
-        risk = self.risks[risk_name]
-        risk['severity'] = severity
-        risk['impact'] = impact
-        risk['mitigation'] = self._determine_mitigation(risk)
-        return risk
-    
-    def _determine_mitigation(self, risk):
-
-# Automated mitigation strategy selection
-
-        if risk['level'] == 'HIGH':
-            return 'immediate_action'
-        elif risk['level'] == 'MEDIUM':
-            return 'planned_mitigation'
-        else:
-            return 'monitor'
-```bash
-
-### Implementation Risk Management
-
-```bash
-
-# !/bin/bash
-
-# Risk management script for Endfield_FineWine
-
-# Usage: ./risk-management.sh [assess|mitigate|report]
-
-case "$1" in
-    assess)
-        echo "=== Risk Assessment ==="
-        echo "Anti-cheat evolution: HIGH - Monitor ACE updates"
-        echo "Graphics stability: MEDIUM - Test all backends"
-        echo "macOS compatibility: MEDIUM - Plan ARM64 transition"
-        echo "Performance constraints: MEDIUM - Optimize memory usage"
-        ;;
-    
-    mitigate)
-        echo "=== Applying Mitigations ==="
-
-# Apply anti-cheat mitigations
-
-        ./scripts/apply-ace-core-patches.sh
-
-# Apply graphics mitigations
-
-        ./scripts/configure-graphics-backends.sh
-
-# Apply compatibility mitigations
-
-        ./scripts/update-for-arm64.sh
-        ;;
-    
-    report)
-        echo "=== Risk Report ==="
-        echo "Generated: $(date)"
-        echo "Status: Active monitoring"
-        echo "Next review: $(date -d '+1 week')"
-        ;;
-esac
-```python
-
-## Testing and Validation
-
-### Risk Testing Framework
-
-```python
-
-# Risk testing framework
-
-class RiskTester:
-    def __init__(self):
-        self.test_suites = {
-            'anti_cheat': self.test_ace_compatibility,
-            'graphics': self.test_all_backends,
-            'performance': self.test_performance_benchmarks,
-            'compatibility': self.test_macos_versions
-        }
-    
-    def run_risk_tests(self):
-        results = {}
-        for risk_area, test_func in self.test_suites.items():
-            print(f"Running {risk_area} tests...")
-            results[risk_area] = test_func()
-        return results
-    
-    def test_ace_compatibility(self):
-
-# Test against various ACE versions
-
-        pass_count = 0
-        total_tests = 0
-        
-        for ace_version in ['ACE-BASE', 'ACE-CORE106010071', 'ACE-CORE2024303']:
-            total_tests += 1
-            if self._test_ace_version(ace_version):
-                pass_count += 1
-        
-        return {
-            'passed': pass_count,
-            'total': total_tests,
-            'success_rate': pass_count / total_tests
-        }
-```bash
-
-### Performance Benchmarking
-
-```bash
-
-# !/bin/bash
-
-# Performance benchmarking script
-
-# Usage: ./benchmark-performance.sh [baseline|compare]
-
-benchmark_results() {
-    local test_name=$1
-    local backend=$2
-    local start_time=$(date +%s)
-    
-# Run performance test
-
-    ./scripts/run-performance-test.sh --backend "$backend" --duration 300
-    
-    local end_time=$(date +%s)
-    local duration=$((end_time - start_time))
-    
-    echo "=== Performance Results ==="
-    echo "Test: $test_name"
-    echo "Backend: $backend"
-    echo "Duration: ${duration}s"
-    echo "FPS: $(cat /tmp/performance_log | grep 'FPS' | tail -1)"
-    echo "Memory Usage: $(cat /tmp/performance_log | grep 'Memory' | tail -1)"
-    echo "Thermal: $(cat /tmp/performance_log | grep 'Temp' | tail -1)"
-}
-
-# Compare against baseline
-
-compare_to_baseline() {
-    local baseline_file="performance_baseline.json"
-    local current_results="performance_current.json"
-    
-    echo "=== Performance Comparison ==="
-    echo "Baseline: $baseline_file"
-    echo "Current: $current_results"
-    
-# Compare key metrics
-
-    python3 << EOF
-import json
-import sys
-
-with open('$baseline_file', 'r') as f:
-    baseline = json.load(f)
-    
-with open('$current_results', 'r') as f:
-    current = json.load(f)
-
-print("FPS Comparison:")
-print(f"Baseline: {baseline['fps']:.1f}")
-print(f"Current: {current['fps']:.1f}")
-print(f"Change: {((current['fps'] - baseline['fps']) / baseline['fps'] * 100):.1f}%")
-
-print("\nMemory Comparison:")
-print(f"Baseline: {baseline['memory_mb']:.1f} MB")
-print(f"Current: {current['memory_mb']:.1f} MB")
-print(f"Change: {((current['memory_mb'] - baseline['memory_mb']) / baseline['memory_mb'] * 100):.1f}%")
-EOF
-}
-```text
-
-## Future Development Priorities
-
-### 1. Immediate Priorities (Next 30 Days)
-
-- [ ] Complete ACE-CORE `"Tace"` bug check investigation
-- [ ] Implement cross-process Ob notification routing
-- [ ] Finalize ARM64 Wine compatibility testing
-- [ ] Update documentation for new findings
-
-### 2. Medium-term Goals (Next 90 Days)
-
-- [ ] Integrate KosmicKrisp Vulkan driver
-- [ ] Complete DXMT Metal 4 backend
-- [ ] Establish ARM64 Wine build pipeline
-- [ ] Release updated patcher application
-
-### 3. Long-term Vision (Next 12 Months)
-
-- [ ] Full macOS 28 compatibility (post-Rosetta)
-- [ ] Comprehensive graphics backend selection tools
-- [ ] Advanced anti-cheat bypass techniques
-- [ ] Community contribution framework
-
-## Contributing Guidelines
-
-### Risk Reporting
-
-```bash
-
-# Report a risk using the risk management system
-
-./scripts/report-risk.sh \
-    --type "technical" \
-    --category "anti_cheat" \
-    --severity "HIGH" \
-    --description "ACE-CORE 'Tace' bug check requires investigation" \
-    --impact "launch_block" \
-    --mitigation_needed "kernel_object_handling"
-```text
-
-### Risk Resolution Process
-
-1. **Document** the risk with clear reproduction steps
-2. **Assess** impact and probability
-3. **Prioritize** based on user impact and technical complexity
-4. **Implement** mitigation strategy
-5. **Test** thoroughly before merging
-6. **Document** lessons learned
-
-## Conclusion
-
-The Endfield_FineWine project faces significant technical challenges but has achieved remarkable results in making Endfield playable on Apple Silicon. The current roadmap balances immediate needs (ACE compatibility, graphics stability) with future requirements (ARM64 transition, advanced graphics).
-
-Key takeaways:
-- **Risk management is continuous** - new challenges will emerge as the game and anti-cheat evolve
-- **Testing is comprehensive** - all backends and configurations must be validated
-- **Community contribution is essential** - many improvements are collaborative efforts
-- **Documentation is critical** - lessons learned must be preserved for future developers
-
-The project is well-positioned to continue its development, with a clear path forward that addresses both current limitations and future opportunities.
+- **Symptom**: GRYPHLINK launcher starts Chromium/QtWebEngine → crashes with OOM fatal `0xe0000008` (Chromium’s “out of memory” fatal) right after starting the compositor tile workers.  
+- **Workaround**: Run `Launcher.exe` **directly** via `wine --bottle "Arknights Endfield" --cx-app "C:/Program Files/GRYPHLINK/Launcher.exe"` instead of clicking **Start** in the GUI.  
+- Instrumented Wine
