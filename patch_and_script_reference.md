@@ -1,162 +1,114 @@
 # Patch & Script Reference
 
-Complete reference for all patches, scripts, and build artifacts in the Endfield_FineWine project. This document serves as the technical index for the compatibility layer that enables **Arknights: Endfield** on Apple Silicon macOS via CrossOver Wine.
+This page is the complete reference for everything in `patches/` and `scripts/` — what each patch changes, what each script does, which environment variables they read, and how to run them. It is the companion to the narrative explanations in [Technical Architecture](technical.md) and the step-by-step [Installation & setup](installation.md).
+
+If you only want to *use* FineWine, read [Installation](installation.md) instead. Come here when you need to know **which patch does what**, **which script to run for a given job**, or **what a script's flags and environment variables are**.
 
 ---
 
-## Table of Contents
+## Contents
 
-- [Patch Inventory](#patch-inventory)
-- [Script Reference](#script-reference)
-- [Build Artifacts](#build-artifacts)
-- [Module Swap Architecture](#module-swap-architecture)
-- [Patch Application Order](#patch-application-order)
-- [Cross-Reference Index](#cross-reference-index)
-
----
-
-## Patch Inventory
-
-All patches are organized by stage and target module. Patches in `patches/x64/` target the x86_64 Wine build (CrossOver 26.3, Wine 11.0). Patches in `patches/ARM/` target the ARM64 CrossOver Preview build.
-
-### Stage 1 — macOS/Rosetta Fixes (`patches/x64/stage1-macos/`)
-
-These are **novel discoveries** fixing Rosetta 2 CPU exception handling bugs. Both reside in `dlls/ntdll/unix/signal_x86_64.c`.
-
-| Patch File | Function | Description |
-|------------|----------|-------------|
-| `0001-ntdll-Add-0F-1F-NOP-skip-in-handle_cet_nop.patch` | `handle_cet_nop()` | Decodes and skips multi-byte `0F 1F` NOP instructions that Rosetta 2 incorrectly faults on (EXC_BAD_INSTRUCTION). VMProtect/TenProtect emits these pervasively (100k+ per launch). |
-| `0002-ntdll-Deliver-PRIV_INSTRUCTION-for-mov-cr3.patch` | `segv_handler()` | When a privileged instruction (`mov reg, cr3`) faults, delivers `EXCEPTION_PRIV_INSTRUCTION` instead of `EXCEPTION_ILLEGAL_INSTRUCTION`. ACE kernel driver uses `mov rbx, cr3` as anti-VM probe; Rosetta mis-classifies the fault. |
-| `0003-ntdll-Add-debug-trace-for-illegal-instruction.patch` | `segv_handler()` | Optional debug `ERR` line logging illegal instruction faults (fires 0× in production). Remove for release builds. |
-| `0004-ntdll-Fix-RIP-advance-for-0F-1F-with-SIB.patch` | `handle_cet_nop()` | Correctly decodes SIB byte and displacement for `0F 1F` NOP length calculation. |
-| `0005-ntdll-Handle-0F-1F-in-segv_handler-directly.patch` | `segv_handler()` | Fast-path check for `0F 1F` before falling through to CET NOP handler. |
-| `0006-ntdll-Add-is_privileged_instr-check.patch` | `segv_handler()` | Uses Wine's existing `is_privileged_instr()` to detect `mov cr3` and other privileged opcodes. |
-| `0007-ntdll-Fix-exception-code-for-privileged-fault.patch` | `segv_handler()` | Maps privileged instruction faults to `STATUS_PRIVILEGED_INSTRUCTION` (0xC0000096). |
-| `0008-ntdll-Add-Rosetta-specific-fault-path.patch` | `segv_handler()` | Guards both fixes under `#ifdef __x86_64__` — only active on x86_64 builds (Rosetta). |
-| `0009-winemac-Add-DwmEnableBlurBehindWindow-support.patch` | `macdrv_SetLayeredWindowAttributes()` | Enables per-pixel alpha for QtWebEngine launcher windows (fixes black margin). |
-| `0010-winemac-Make-WineMetalView-non-opaque.patch` | `WineMetalView` | Sets `wantsLayer=YES`, `layerContentsRedrawPolicy=onSetNeedsDisplay`, clears `opaque`. |
-| `0011-win32u-Reuse-client-surfaces-on-swapchain-recreation.patch` | `NtUserCreateWindowEx()` | Prevents white screen on DXMT when resolution/V-Sync changes by reusing client surfaces. |
-
-> **Source:** [12-stage1-protector-fault.md](project-information/12-stage1-protector-fault.md) · [13-working-solution.md](project-information/13-working-solution.md) · [16-launcher-black-margin.md](project-information/16-launcher-black-margin.md)
+| Section | Covers |
+|---|---|
+| [1. How the pieces fit together](#1-how-the-pieces-fit-together) | The build → patch → swap → bottle → launch pipeline |
+| [2. Patch layout and conventions](#2-patch-layout-and-conventions) | Directory structure, naming, licensing |
+| [3. x64 patches — stage 1 (macOS)](#3-x64-patches--stage-1-macos) | Rosetta 2 signal fixes and macOS-specific Wine changes |
+| [4. x64 patches — stage 2 (dw-proton port)](#4-x64-patches--stage-2-dw-proton-port) | Anti-cheat patches ported from Linux |
+| [5. x64 patches — `ace-core` series](#5-x64-patches--ace-core-series) | The late-2026 `ACE-CORE*.sys` driver work |
+| [6. Graphics patches](#6-graphics-patches) | MoltenVK, DXMT, FEX |
+| [7. ARM patches](#7-arm-patches) | CrossOver ARM (experimental) |
+| [8. FineWine runtime patches](#8-finewine-runtime-patches) | The standalone runtime (`patches/runtime`) |
+| [9. Build scripts](#9-build-scripts) | `build-wine.sh`, `build-wine-arm.sh`, `build-moltenvk.sh`, … |
+| [10. Deploy scripts](#10-deploy-scripts) | `swap-into-crossover.sh`, `create-bottle.sh`, `apply-modules.sh` |
+| [11. Launch and integration scripts](#11-launch-and-integration-scripts) | `launch-endfield.sh`, `notproton-register.sh` |
+| [12. Diagnostics and capture](#12-diagnostics-and-capture) | `01-capture-failure.sh`, `diagnose-vulkan.sh` |
+| [13. Runtime build and test scripts](#13-runtime-build-and-test-scripts) | `build-finewine-runtime.sh`, `test-finewine-runtime.sh`, … |
+| [14. Helper libraries](#14-helper-libraries) | `scripts/lib/*` |
+| [15. CI and wiki scripts](#15-ci-and-wiki-scripts) | `.github/scripts/*` |
+| [16. Environment variable reference](#16-environment-variable-reference) | Every variable, in one table |
+| [17. Troubleshooting the tooling](#17-troubleshooting-the-tooling) | When a script fails |
 
 ---
 
-### Stage 2 — dw-proton ACE Port (`patches/x64/stage2-dwproton/`)
+## 1. How the pieces fit together
 
-Ported from **dw-proton (Dawn Winery)** release `11.0-7` (commit `b816be489`). These enable the ACE anti-cheat to initialize under Wine.
+FineWine does **not** ship a whole Wine. It builds a minimal 64-bit Wine, applies a patch series, and then **surgically swaps a handful of modules** into a copy of your licensed CrossOver. Everything else — graphics runtimes, fonts, TLS — stays CodeWeavers' own.
 
-#### em-backports (`em-backports/`) — `ntoskrnl.exe` Kernel Stubs
+```mermaid
+flowchart LR
+    SRC["CrossOver 26.3 source<br/>(crossover-sources-26.3.0.tar.gz)"] --> FETCH["build-wine.sh fetch"]
+    FETCH --> APPLY["build-wine.sh apply<br/>(patches/x64/stage1-macos + stage2-dwproton)"]
+    APPLY --> BUILD["build-wine.sh build"]
+    BUILD --> MODS["build/wine-build64<br/>ntdll.so · kernel32.dll · ntoskrnl.exe · …"]
+    MODS --> SWAP["swap-into-crossover.sh"]
+    CX["/Applications/CrossOver.app"] --> SWAP
+    SWAP --> PATCHED["/Applications/CrossOver_Endfield_Patch.app"]
+    PATCHED --> BOTTLE["create-bottle.sh"]
+    BOTTLE --> LAUNCH["Gryphline launcher<br/>→ Launch with DirectX 11"]
+```html
 
-| Patch | Function | Type | Purpose |
-|-------|----------|------|---------|
-| `0001` | `KeAcquireGuardedMutex` | Implement | Guarded mutex acquire for ACE driver synchronization |
-| `0002` | `KeReleaseGuardedMutex` | Implement | Guarded mutex release |
-| `0003` | `PsGetProcessSessionId` | Implement | Process session ID query |
-| `0004` | `PsGetProcessCreateTimeQuadPart` | Implement | Process creation time (high-res) |
-| `0005` | `PsGetThreadProcess` | Implement | Thread → owning process |
-| `0006` | `KeRegisterBugCheckCallback` | Stub | Bug check callback registration |
-| `0007` | `KeRegisterBugCheckReasonCallback` | Stub | Bug check reason callback |
-| `0008` | `KeDeregisterBugCheckReasonCallback` | Stub | Deregister reason callback |
-| `0009` | `MmGetVirtualForPhysical` | Semi-stub | Physical → virtual address translation |
-| `0010` | `PsGetProcessImageFileName` | Implement | Process image path query |
-| `0011` | `SeLocateProcessImageName` | Implement | Locate process image name |
-| `0012` | `PsReferencePrimaryToken` | Implement | Primary token reference |
-| `0013` | `PsGetContextThread` | Implement | Thread context capture (no arch guard) |
-| `0014` | `create_process_object` fix | Fix | Process object creation in `ntoskrnl.c` |
-| `0015` | `SeLocateProcessImageName` follow-up | Fix | Additional fix for image name lookup |
-| `0016` | `KeCapturePersistentThreadState` | Stub | Persistent thread state capture |
-| `0017` | `MmGetPhysicalMemoryRanges` | Implement | Physical memory range enumeration |
-| `0018` | `PsGetProcessPeb` | Implement | Process PEB pointer |
+The three load-bearing modules are:
 
-#### misc-dw (`misc/`) — Anti-Cheat Workarounds
+| Module | Installed to | Contains |
+|---|---|---|
+| `ntdll.so` | `lib/wine/x86_64-unix/` | The two Rosetta 2 signal fixes, `NtDelayExecution` QPC timing, the `lib64` rpath |
+| `kernel32.dll` | `lib/wine/x86_64-windows/` | The `KiUser*Dispatcher` int3 spoof |
+| `ntoskrnl.exe` | `lib/wine/x86_64-windows/` | The `ntoskrnl.exe` backports and ACE-CORE support |
 
-| Patch | File | Purpose | Arch Guard |
-|-------|------|---------|------------|
-| `0001` | `mmdevapi` | Allow winealsa under `PROTON_USE_WINEALSA` | Portable |
-| `0002` | `kernel32/module.c` | **int3-stub spoof** for `KiUserApcDispatcher` / `KiUserCallbackDispatcher` | `#ifdef __x86_64__` |
-| `0003` | `kernel32/module.c` | **Gate** the int3 hack via `needs_int3_hack()` (process name + env) | `#ifdef __x86_64__` |
-| `0004` | `ntdll/unix/sync.c` | **`NtDelayExecution` via QPC** — relative waits use high-res timing loop | Portable |
-| `0005` | `wdfldr.sys` | Add stub DLL | Portable |
-| `0006` | `wdfldr.sys` | Semi-implement `WdfVersionBind` | Portable |
-| `0007` | `wdfldr.sys` | Populate `WdfDriverMiniportUnload` table | Portable |
-| `0008` | `ntoskrnl.exe` | Stub `KeGetCurrentIrql` | Portable |
-| `0009` | `win32u` | Fix `NtUserEnableMouseInPointer` | Portable |
-| `0010` | `kernelbase` | Delay return for `VersionService.exe` (process-gated timing hack) | Portable |
-| `0011` | `ntdll` | Stop unwinding on access violation | Portable |
-| `0012` | `winex11` | Skip overlay windows (X11-only, macOS-irrelevant) | Portable |
-
-> **Source:** [02-dwproton-ace-patches.md](project-information/02-dwproton-ace-patches.md) · [13-working-solution.md](project-information/13-working-solution.md)
+Later releases added `lsass.exe`, `wineboot.exe`, `wineserver`, `rundll32.exe`, `wdfldr.sys` and `nsi.dll` — see [§10](#10-deploy-scripts) for the current module list.
 
 ---
 
-### ACE-CORE Regression Fixes (`patches/x64/stage2-dwproton/ace-core/`)
+## 2. Patch layout and conventions
 
-Added October 2026 to support the new `ACE-CORE*.sys` kernel driver (replaced `ACE-BASE.sys`). Ported from `mary-ext/crossover-wine-endfield`.
+```text
+patches/
+├── README.md                     ← inventory + licensing (read this first)
+├── x64/
+│   ├── stage1-macos/             ← our own macOS/Rosetta fixes
+│   ├── stage2-dwproton/          ← ported from dw-proton (Dawn Winery)
+│   │   ├── misc/                 ← int3 hack, QPC timing, wdfldr stubs
+│   │   ├── em-backports/         ← ntoskrnl.exe implementations
+│   │   └── ace-core/             ← ACE-CORE*.sys support (0001–0019)
+│   └── moltenvk/                 ← patched MoltenVK for the x64 payload
+├── ARM/
+│   ├── stage1-macos/             ← ARM equivalents (0010–0014)
+│   └── winemac-shim/             ← fwalpha.m runtime library
+├── runtime/                      ← FineWine's own runtime (0001–0025)
+├── fex/                          ← FEX x18 fix
+├── dxmt/                         ← DXGI passthrough, NGX, MetalFX
+└── moltenvk/                     ← ray tracing, DLSS-as-MetalFX
+```python
 
-| Patch | Origin | Purpose |
-|-------|--------|---------|
-| `0001` | Local | Implement 7 new `ntoskrnl.exe` imports (`PsGetCurrentThreadTeb`, `KeIpiGenericCall`, `KeTryToAcquireGuardedMutex`, `KeSetSystemGroupAffinityThread`, `KeRevertToUserGroupAffinityThread`, `KeGetProcessorNumberFromIndex`, `ObDereferenceObjectDeferDelete`) |
-| `0002` | `upstream/0006` | Update driver security cookie post-relocation |
-| `0003` | `dwproton/0004` (`09a9cb034e`) | **Call `DriverInit` with kernel return-address bits (48–63) set** — defeats ACE-CORE entry check |
-| `0004` | `dwproton/0005` (`593daa15ba`) | `MmCopyMemory` stub + `MM_COPY_ADDRESS` |
-| `0005` | `dwproton/0006` (`4acd1acf8a`) | `DriverExtension->ServiceKeyName` = bare service name |
-| `0006` | `macos/0005` | Real `PsGetProcessExitStatus` (was `@ stub`) |
-| `0007` | `macos/0007` | **Add `lsass.exe` stub + start from `wineboot`** — ACE-CORE scans process list for `lsass.exe` |
-| `0008` | `upstream/0024` | Kernel object constructor for `Token` type |
-| `0009` | `upstream/0002` | Kernel object constructor for `Directory` type |
-| `0010` | `dwproton/0007` (`84407729bf`) + `upstream/0037–0042` | **MDL implementations** (`MmProbeAndLockPages`, `MmMapLockedPagesSpecifyCache`, `MmUnlockPages`, `MmUnmapLockedPages`, `MmBuildMdlForNonPagedPool`) + section-view deferral |
-| `0011` | Downstream parity | `FsRtlGetFileSize`, `PsGetProcessPeb`, `PsDereferencePrimaryToken`, `KdChangeOption` |
-| `0012` | Downstream parity | `Inbv*` family, `PsGetProcessExitProcessCalled`, `SeQueryInformationToken`, `IoGetBaseFileSystemDeviceObject` |
-| `0013` | Downstream parity | Align em-backports to current upstream (FASTCALL, 3-arg `PsGetContextThread`, etc.) |
-| `0014` | Local | `IoThreadToProcess` (required by `ObRegisterCallbacks` dispatch) |
-| `0015` | Local | Real `ObRegisterCallbacks` / `ObUnRegisterCallbacks` (in-process dispatch) |
-| `0016` | Local | Cross-process `ObRegisterCallbacks` routing via wineserver (`IRP_CALL_OB`) |
-| `0017` | Local | Process/thread create notify routines (real dispatch from `create_process_object`) |
-| `0018` | Local | Cross-process load-image notify (`IRP_CALL_IMG` + replay) |
-| `0019` | Local | User-mode load-image notify for registered drivers |
+### Naming
 
-> **Source:** [14-ace-core-regression.md](project-information/14-ace-core-regression.md) · [patches/README.md](../patches/README.md)
+- Patches are numbered `NNNN-short-description.patch` and are applied **in numeric order** within a directory.
+- The number is part of the *apply order*, not a stable ID. When a patch is rebased or renumbered, the description stays the same.
+- `stage1-macos` and `stage2-dwproton` are applied as two separate series; `ace-core` is applied between `misc` and `stage1-macos` by `build-wine.sh`.
 
----
+### Licensing — important
 
-### MoltenVK Patches (`patches/x64/moltenvk/`)
+| Path | License | Why |
+|---|---|---|
+| `patches/x64/stage1-macos/`, `patches/ARM/`, `patches/runtime/`, `patches/fex/`, `patches/dxmt/`, `patches/moltenvk/` | **GPL-3.0-or-later** (project tooling) | Original work |
+| `patches/x64/stage2-dwproton/` | **LGPL-2.1-or-later** | Modifications to Wine; retain upstream authors' rights |
+| `patches/x64/moltenvk/` | **Apache-2.0** | MoltenVK's license |
 
-Ported from `mary-ext/crossover-wine-endfield` (based on MoltenVK 1.4.2). Fixes Vulkan renderer issues.
+The `stage2-dwproton/` patches originate from the [dw-proton (Dawn Winery)](https://dawn.wine/) project. They cannot be relicensed by this project. See [`patches/README.md`](../patches/README.md) for the full provenance table.
 
-| Patch | Issue Fixed |
-|-------|-------------|
-| `0001` | Swapchain recreation black screen ([KhronosGroup/MoltenVK#2722](https://github.com/KhronosGroup/MoltenVK/pull/2722)) |
-| `0002` | GPU hang on teleport to Snowy Forest (macOS kills WindowServer) |
-| `0003` | TAAU/FSR3 artifacts near Recycling Stations |
-| `0004` | Stutter until Metal pipeline cache builds |
-
-> **Source:** [graphics-performance.md](graphics-performance.md#the-vulkan-renderer) · [patches/README.md](../patches/README.md)
+> [!NOTE]
+> Do **not** upstream Endfield-specific work to dw-proton. Their `AGENTS.md` is explicit that anti-cheat research belongs to the other project.
 
 ---
 
-### ARM64 Patches (`patches/ARM/`)
+## 3. x64 patches — stage 1 (macOS)
 
-For CrossOver ARM Preview (Wine 11.17 → 11.21). These patch **CrossOver ARM's binaries directly** (source not published).
+These are the fixes that make CrossOver-on-Apple-Silicon behave like Linux Wine for protected games. They live in `patches/x64/stage1-macos/` and are the project's original contribution.
 
-| Patch | Target | Purpose |
-|-------|--------|---------|
-| `stage1-macos/0000` | `ntdll.dll` | Clamp `RtlIsEcCode` bitmap index (fixes logo freeze) |
-| `stage1-macos/0008` | `ntdll.dll` | Add `!func` check to `RtlWalkFrameChain` (fixes world-load crash) |
-| `stage1-macos/0010` | `configure` | Rebase for 11.21 configure drift |
-| `stage1-macos/0011` | `ntoskrnl.exe` | Implement `KeCapturePersistentThreadState` |
-| `stage1-macos/0012` | `ntoskrnl.exe` | `PsGetProcessPeb` (now identical upstream) |
-| `stage1-macos/0013` | `ntoskrnl.exe` | Kernel shared page reads (emulated only on x86) |
-| `stage1-macos/0014` | `nsi.dll` | Wait for cancelled `NotifyAddrChange` to complete (fixes adapter-list crash) |
-| `winemac-shim/fwalpha.m` | `winemac.so` | Runtime library for launcher transparency (injected via `LC_LOAD_DYLIB`) |
-| `ace-core/0003–0006` | `ntoskrnl.exe` | ACE-CORE driver support (ported from x64) |
-| `ace-core/0015` | `ntoskrnl.exe` | `PsGetContextThread` thunk |
-| `misc/0008–0011` | Various | Em-backports now upstream in 11.21 |
-| `misc/0010` | `kernel32` | Depends on `misc/0009` |
+### 3.1 The two Rosetta 2 signal fixes
 
-> **Source:** [17-arm-logo-freeze.md](project-information/17-arm-logo-freeze.md) · [19-arm-wine-11.21.md](project-information/19-arm-wine-11.21.md) · [16-launcher-black-margin.md](project-information/16-launcher-black-margin.md#crossover-arm)
+Both are in `dlls/ntdll/unix/signal_x86_64.c`, in the `segv_handler` / `TRAP_x86_PRIVINFLT` path, alongside CrossOver's existing `handle_cet_nop` and `emulate_xgetbv` hacks.
 
----
-
-### DXMT Patches (`patches/dxmt/`)
-
-For FineWine runtime's DXMT
+| Fix | Problem | Change |
+|---|---|---|
+| **`0F 1F` NOP skip** | VMProtect emits multi-byte `0F 1F` NOPs by the hundred-thousand. Rosetta 2 raises `EXC_BAD_INSTRUCTION` on some forms; Wine turned that into `EXCEPTION_ILLEGAL_INSTRUCTION`, and the protector's SEH handler looped ("coll
