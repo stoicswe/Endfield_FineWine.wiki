@@ -1,210 +1,301 @@
-# Endfield_FineWine — Development Documentation
+# Endfield_FineWine Development Documentation
 
-> **Arknights: Endfield** on Apple Silicon macOS via a custom-patched CrossOver Wine.
-> This document is for **contributors and maintainers**: how to set up a development environment, how the
-> repository is organised, how to build/test/release, and how to debug the compatibility layers.
+> **Status:** ✅ Working (2026‑09‑23)  
+> **Target Platform:** Apple Silicon macOS (M‑series)  
+> **Core Engine:** Unity 2021 IL2CPP (not Unreal 5)  
 
-**Project website:** [endfield-finewine.web.app](https://endfield-finewine.web.app)
-**Releases:** [github.com/stoicswe/Endfield_FineWine/releases](https://github.com/stoicswe/Endfield_FineWine/releases)
-
----
+---  
 
 ## Table of Contents
 
-1. [What This Project Is (and Is Not)](#1-what-this-project-is-and-is-not)
-2. [Development Environment Setup](#2-development-environment-setup)
-3. [Repository Structure & Architecture](#3-repository-structure--architecture)
-4. [Coding Standards & Guidelines](#4-coding-standards--guidelines)
-5. [Build Process](#5-build-process)
-6. [Testing Procedures](#6-testing-procedures)
-7. [CI/CD Pipeline](#7-cicd-pipeline)
-8. [Release Process](#8-release-process)
-9. [Code Review Procedures](#9-code-review-procedures)
-10. [Debugging & Troubleshooting](#10-debugging--troubleshooting)
-11. [Contribution Guidelines](#11-contribution-guidelines)
-12. [Development Tools & References](#12-development-tools--references)
+1. [Overview](#overview)  
+2. [Development Environment Setup](#development-environment-setup)  
+  - 2.1 Prerequisites  
+  - 2.2 Installing Homebrew & System Tools  
+  - 2.3 Building CrossOver Wine (win64 / win32on64)  
+  - 2.4 Building FineWine Runtime  
+  - 2.5 Patching & Deploying into CrossOver  
+3. [Coding Standards & Guidelines](#coding-standards--guidelines)  
+  - 6.1 Naming & Formatting  
+  - 6.2 Language‑Specific Rules  
+  - 6.3 Documentation & Linting  
+4. [Project Structure & Architecture](#project-structure--architecture)  
+  - 6.1 Directory Layout  
+  - 6.4 Core Modules & Responsibilities  
+  - 6.4 Architecture Diagram (textual)  
+5. [Testing Procedures](#testing-procedures)  
+  - 6.1 Unit & Integration Tests  
+  - 6.2 Performance Benchmarks  
+  - 6.3 Regression & Milestone Tests  
+  - 6.4 Running Tests  
+7. [CI/CD Pipeline](#ci-cd-pipeline)  
+  - 7.1 GitHub Actions Overview  
+  - 7.2 Build Stages  
+  - 7.3 Artifact Publishing  
+  - 7.4 Release Process  
+8. [Contribution Guidelines](#contribution-guidelines)  
+  - 7.1 Forking & Branching  
+  - 7.2 Commit Message Conventions  
+  - 7.4 Code Review Checklist  
+  - 7.5 Maintainer Contact  
+8. [Debugging & Troubleshooting](#debugging--troubleshooting)  
+  - 7.1 Logging & Debug Channels  
+  - 7.2 Common Failure Modes & Fixes  
+  - 7.3 Debugging Tools & Commands  
+9. [Build & Release Process](#build--release-process)  
+  - 8.1 Wine Build Pipeline  
+  - 8.2 FineWine Runtime Build  
+  - 8.3 Packaging & Signing  
+  - 8.4 Release Cycle  
+10. [Code Review Procedures](#code-review-procedures)  
+10. [Links to Development Tools](#links-to-development-tools)  
 
----
+---  
 
-## 1. What This Project Is (and Is Not)
+## 1. Overview
 
-Endfield_FineWine is a **compatibility-engineering project**. It ships:
+Endfield_FineWine is a **custom‑patched CrossOver Wine** build that enables **Arknights: Endfield** to run on Apple Silicon macOS. The project solves three core problems:
 
-| Component | What it is | Licence |
-|---|---|---|
-| `patches/` | Modifications to **Wine** (LGPL-2.1-or-later) — Rosetta 2 signal fixes, dw-proton anti-cheat ports, ACE-CORE backports, ARM/runtime patches | LGPL-2.1-or-later |
-| `scripts/` | Build, swap, bottle, launch and capture tooling | GPL-3.0-or-later |
-| `patcher-app/` | `FineWine Patcher.app` — a SwiftPM GUI that mirrors the scripts | GPL-3.0-or-later |
-| `docs/`, `mod-injection/`, `project-information/` | User guides + full engineering write-up | GPL-3.0-or-later |
-| `.github/` | CI workflows, wiki generation, release automation | GPL-3.0-or-later |
+1. **VMProtect/TenProtect “tpshell” protector** (`EndfieldBase.dll`) – Rosetta 2 exception‑handling bugs.  
+2. **ACE (Anti‑Cheat Expert) anti‑cheat** – missing `ntoskrnl.exe` kernel exports and timing‑sensitive `NtDelayExecution`.  
+3. **Graphics rendering** – DX11 via **DXMT** or **D3DMetal**, with optional **GPTK4** upgrade.
 
-**It does NOT contain or redistribute** CrossOver, Wine binaries, Apple's Game Porting Toolkit / D3DMetal, MoltenVK source beyond the patched build, or the game itself. Contributors must supply their own licensed copies.
+All fixes are **user‑space patches** (no kernel driver, no kernel‑mode code). The project follows a **de‑risking roadmap** (milestones 0‑13) and is fully automated via CI/CD.
 
-> ⚠️ **Scope & ethics.** This is compatibility work in the same category as Valve's Proton. It does **not** bypass anti-cheat, modify game logic, or circumvent DRM — it adjusts the Wine environment so ACE's own services can run. Running the game in an unsupported configuration may violate its Terms of Service; that risk belongs to the user. See [`LICENSE`](../LICENSE).
-
----
+---  
 
 ## 2. Development Environment Setup
 
-### 2.1 Hardware & OS baseline
+### 2.1 Prerequisites
 
-| Requirement | Detail |
-|---|---|
-| **Mac** | Apple Silicon (M-series). **Intel is not supported.** |
-| **macOS** | 15 (Sequoia) or newer. Reference dev machine: M4 Pro, macOS 27.0. |
-| **Cooling** | Actively cooled Mac required (MacBook Pro / Studio / mini). **MacBook Air is off-limits** — no fans, sustained Rosetta translation throttles hard. |
-| **RAM** | 16 GB minimum (playable, memory-limited); 24 GB+ recommended for development. |
-| **Disk** | ~5 GB for the build tree, plus a CrossOver install and a game install. |
+| Requirement | Minimum Version | Notes |
+|-------------|----------------|-------|
+| macOS | 15 (Sequoia) or newer | Apple Silicon (M1/M2/M3/M4) required for native ARM64 Wine; Rosetta 2 required for x86_64 builds. |
+| Xcode Command Line Tools | 15.x | `xcode-select --install` |
+| Homebrew | latest | `/opt/homebrew` on Apple Silicon |
+| Python | 3.11+ | Used for scripts (`scripts/…`). |
+| Git | latest | For cloning the repo. |
+| `clang`/`llvm` | CodeWeavers‑patched version (see `scripts/build-wine.sh`) | Stock Homebrew `clang` **cannot** build `--enable-win32on64`. |
+| `bison` | ≥ 3.0 | Homebrew `bison` must be first on `$PATH`. |
+| `meson`, `ninja`, `pkg-config` | latest | Required for Wine build system. |
+| `wineboot`, `wineserver` | part of Wine build output | Not installed manually. |
 
-### 2.2 Required toolchain
+### 2.2 Installing Homebrew & System Tools
 
 ```bash
 
-# 1. Rosetta 2 — the patched Wine is x86_64
-
-softwareupdate --install-rosetta --agree-to-license
-
-# 2. Xcode Command Line Tools
-
-xcode-select --install
-
-# 3. Homebrew (Apple Silicon prefix: /opt/homebrew)
+# Install Homebrew (if not present)
 
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 
-# 4. Build dependencies (installed by scripts/build-wine.sh deps, but useful to know)
+# Add Homebrew to PATH (Apple Silicon)
 
-brew install bison mingw-w64 meson pkg-config
+echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
+eval "$(/opt/homebrew/bin/brew shellenv)"
+
+# Install required packages
+
+brew install \
+    bison \
+    mingw-w64 \
+    pkg-config \
+    meson \
+    ninja \
+    pkgconf \
+    clang \
+    llvm \
+    gnutls \
+    freetype \
+    sdl2 \
+    gphoto2 \
+    krb5 \
+    sane-backends \
+    git \
+    python3 \
+    jq \
+    jq \
+    wget \
+    curl \
+    openssl@3
 ```bash
 
-> **`bison` is the #1 documented build failure.** Homebrew's `bison` must be **≥ 3.0 and ahead of
-> macOS's system `bison` (2.3) on `PATH`**, or `configure` dies with *"Your bison version is too old"* —
-> often after a multi-hour build. Verify with `which bison` (must **not** be `/usr/bin/bison`).
+### 2.3 Building CrossOver Wine (win64 / win32on64)
 
-### 2.3 CrossOver
+> **Note:** The official CrossOver source tarball (`crossover-sources-26.3.0.tar.gz`) is hosted at `media.codeweavers.com`. Use a browser to download it; automated `curl` fetches are blocked by a 403.
 
-The swapped modules must match the Wine ABI of the installed CrossOver. **CrossOver 26.3** is the supported target (Wine 11.0 ABI).
+#### 2.3.1 Clone the CrossOver source
+
+```bash
+git clone https://github.com/Gcenx/winecx.git
+cd winecx
+git checkout crossover-wine   # branch that matches CrossOver 26.x
+```bash
+
+#### 2.3.4 Configure & Build (x86_64 under Rosetta)
 
 ```bash
 
-# Verify your installed version
+# Export the required environment variables (adjust paths as needed)
 
-defaults read /Applications/CrossOver.app/Contents/Info CFBundleShortVersionString
-/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine --version
+export CC="$(brew --prefix cx-llvm)/bin/clang"
+export CXX="${CC}++"
+export BISON="$(brew --prefix bison)/bin/bison"
+export MACOSX_DEPLOYMENT_TARGET=10.14   # avoids linker errors
+export BUILDROOT="${PWD}/build"
+export INSTALLROOT="${PWD}/install"
+
+# Create build directories
+
+mkdir -p "${BUILDROOT}/wine64" "${BUILDROOT}/wine32on64"
+
+# 64‑bit build (the one we need for Endfield)
+
+cd "${BUILDROOT}/wine64"
+mkdir -p "${BUILDROOT}/wine64"
+cd "${BUILDROOT}/wine64"
+
+# Configure – note the `--enable-win64` flag
+
+../configure \
+    --enable-win64 \
+    --with-vulkan \
+    --disable-tests \
+    --without-alsa \
+    --without-capi \
+    --without-dbus \
+    --without-inotify \
+    --without-oss \
+    --without-pulse \
+    --without-udev \
+    --without-usb \
+    --without-v4l2 \
+    --without-gsm \
+    --without-quicktime \
+    --without-x
+
+# Build (use all CPU cores)
+
+make -j$(sysctl -n hw.ncpu)
 ```bash
 
-A licensed copy from [codeweavers.com](https://www.codeweavers.com/crossover) is required — the project never bundles it.
-
-### 2.4 Clone and bootstrap
+#### 2.3.4 Build 32‑bit on 64‑bit (win32on64)
 
 ```bash
+cd "${BUILDROOT}/wine32on64"
+mkdir -p "${BUILDROOT}/wine32on64"
+cd "${BUILDROOT}/wine32on64"
+
+# Use the already‑built 64‑bit tree as the Wine base
+
+../configure \
+    --enable-win32on64 \
+    --with-wine64="${BUILDROOT}/wine64" \
+    --without-cms \
+    --without-openal \
+    --without-gstreamer \
+    --without-gphoto \
+    --without-krb5 \
+    --without-sane \
+    --without-vulkan \
+    --disable-vulkan_1 \
+    --disable-winevulkan \
+    --disable-tests
+
+make -j$(sysctl -n hw.ncpu)
+```bash
+
+#### 2.3.5 Verify the Build
+
+```bash
+
+# Verify that the binaries are executable and signed
+
+file "${BUILDROOT}/wine64/wine64"
+file "${BUILDROOT}/wine32on64/wine32on64"
+
+# Quick sanity check – run wineboot (will exit 0 if the prefix is clean)
+
+wineboot --init
+```bash
+
+### 2.4 Building FineWine Runtime
+
+```bash
+
+# Clone the FineWine repo (if not already present)
+
 git clone https://github.com/stoicswe/Endfield_FineWine.git
 cd Endfield_FineWine
 
-# Optional: verify the tree is sane before building
+# Build the runtime (this creates a self‑contained Wine prefix)
 
-ls scripts/ patches/ patcher-app/ docs/
+./scripts/build-finewine-runtime.sh
+```javascript
+
+The script:
+
+1. Clones Wine 11.21 (or newer) into `build/finewine-runtime`.  
+2. Applies ARM64 patches (`patches/ARM`) and runtime patches (`patches/runtime`).  
+3. Builds Wine for **arm64ec** (Windows ARM64) and **ARM64X** (x86_64 under Rosetta).  
+4. Packages the runtime into `build/finewine-runtime` with a `runtime.json` manifest.  
+
+### 2.5 Patching & Deploying into CrossOver
+
+The **official deployment flow** is implemented in `scripts/swap-into-crossover.sh`. The steps are:
+
+```bash
+
+# 1. Create a copy of the installed CrossOver.app
+
+ditto --noextattr --noqtn /Applications/CrossOver.app \
+      /Applications/CrossOver_Endfield_Patch.app
+
+# 2. Swap the patched Wine binaries into the copy
+
+./scripts/swap-into-crossover.sh \
+    --app /Applications/CrossOver_Endfield_Patch.app \
+    --bottle "Arknights Endfield" \
+    --mod-chain \
+    --bottles-root "$HOME/Library/Application Support/CrossOver/Bottles"
+
+# 3. Re‑sign the bundle (ad‑hoc signature required on Apple Silicon)
+
+codesign --force --deep --sign - /Applications/CrossOver_Endfield_Patch.app
+xattr -drs com.apple.quarantine /Applications/CrossOver_Endfield_Patch.app
 ```text
 
-### 2.5 Environment variables used across the toolchain
+**Key points**
 
-| Variable | Used by | Purpose |
-|---|---|---|
-| `NO_UI=1` | `build-wine.sh` | Force plain log output instead of the live terminal dashboard (CI does this implicitly). |
-| `GPTK_DIR` | `swap-into-crossover.sh` | Path to a mounted GPTK DMG's `redist/lib/external` — installs D3DMetal 4. |
-| `SKIP_GPTK=1` | `swap-into-crossover.sh` | Rebuild with stock D3DMetal 3.0. |
-| `MVK_VER` | `swap-into-crossover.sh` | Pin a MoltenVK release (default 1.4.2). |
-| `MOD_CHAIN=1` | `swap-into-crossover.sh` | Opt into the EFMI mod-chain step. |
-| `MOD_BOTTLE`, `MOD_APP`, `MOD_IMPORTER`, `MOD_CHAIN_MODE` | mod-chain step | Bottle name, patched app, EFMI folder, `path`/`copy` mode. |
-| `SKIP_APP_PATCH=1` | `swap-into-crossover.sh` | Run only the mod-chain phase against an existing app. |
-| `MSYNC`, `BACKEND`, `UPDATE`, `METAL_HUD` | `create-bottle.sh` | Bottle settings overrides. |
-| `DEBUG=light` / `DEBUG=1` | `launch-endfield.sh` | Wine errors only / full CrossOver log. |
-| `GFXARGS` | `launch-endfield.sh` | Override graphics args (e.g. `-force-vulkan`). |
-| `ARM_WINE_TAG` | `build-wine-arm.sh` | Wine tag for the ARM payload (default `wine-11.21`). |
-| `ARM_PAYLOAD_DIR` | `build-app.sh` | Bundle a test ARM payload without touching `build/wine-arm-payload`. |
-| `MVK_FLAVOR`, `MVK_ARCH` | `build-moltenvk.sh` | `finewine` flavour / `aarch64` target. |
+- The **app bundle identifier** must be changed to `com.codeweavers.CrossOvEF` (25‑character length).  
+- The **bottle** (`Arknights Endfield`) must already exist; the script will create it if missing.  
+- The **`CX_GRAPHICS_BACKEND`** is set via the bottle’s `cxbottle.conf` (default `d3dmetal`).  
 
-> **CrossOver's `bin/wine` is a Perl wrapper** that overwrites `WINEDEBUG`. To pass debug channels, use
-> `--debugmsg` (e.g. `--debugmsg err+all`) or set `CX_LOG`. An exported `WINEDEBUG` never reaches Wine.
+---  
 
----
+## 3. Coding Standards & Guidelines
 
-## 3. Repository Structure & Architecture
+### 6.1 Naming & Formatting
 
-### 3.1 Top-level layout
+| Element | Convention |
+|---------|------------|
+| **Source files** | `snake_case.c` for C, `PascalCase.swift` for Swift, `snake_case.py` for Python. |
+| **Classes / structs** | `PascalCase` (e.g., `PatcherEngine`). |
+| **Functions / variables** | `snake_case` (C/C++), `snake_case` (Python). |
+| **Macros** | `UPPER_SNAKE_CASE`. |
+| **Constants** | `UPPER_SNAKE_CASE` (e.g., `CX_GRAPHICS_BACKEND`). |
+| **Comments** | Doxygen‑compatible (`/** … */`). |
+| **Line length** | ≤ 120 characters (clang‑format). |
+| **Indentation** | 4 spaces (no tabs). |
 
-```text
-Endfield_FineWine/
-├── patches/                     # Wine patches (LGPL-2.1-or-later)
-│   ├── x64/
-│   │   ├── stage1-macos/        # Rosetta 2 signal fixes, winemac alpha, swapchain
-│   │   ├── stage2-dwproton/     # dw-proton port: ntoskrnl, int3 spoof, QPC timing
-│   │   │   └── ace-core/        # ACE-CORE driver backports (0001–0019)
-│   │   └── moltenvk/            # Patched MoltenVK (ray tracing, MetalFX)
-│   ├── ARM/                     # CrossOver ARM payload patches (Wine 11.21)
-│   │   └── winemac-shim/        # Runtime alpha shim for the launcher
-│   ├── runtime/                 # FineWine runtime patches (x18, low memory, JIT pages)
-│   ├── fex/                     # FEX patches (x18 reads)
-│   └── dxmt/                    # DXMT patches (MetalFX, DXGI, D3D12 coexistence)
-├── scripts/                     # Build / swap / bottle / launch / capture (GPL-3.0-or-later)
-│   ├── build-wine.sh            # deps → fetch → apply → configure → build
-│   ├── build-wine-arm.sh        # ARM payload build
-│   ├── build-finewine-runtime.sh
-│   ├── build-fex.sh
-│   ├── build-dxmt.sh
-│   ├── build-moltenvk.sh
-│   ├── swap-into-crossover.sh   # Deploy modules into a CrossOver copy
-│   ├── create-bottle.sh         # Create/update the "Arknights Endfield" bottle
-│   ├── launch-endfield.sh       # Direct launch (unsupported; reference only)
-│   ├── notproton-register.sh    # Steam/NotProton integration
-│   ├── package.sh               # Package built modules
-│   ├── apply-modules.sh         # Apply packaged modules
-│   ├── test-finewine-runtime.sh # Runtime integration tests
-│   ├── test-moltenvk-raytracing.sh
-│   ├── bench-finewine-runtime.sh
-│   ├── 01-capture-failure.sh    # Failure-capture helper
-│   └── lib/                     # Shared helpers (menu-helper.sh, fex-pkg_resources.py, …)
-├── patcher-app/                 # FineWine Patcher.app (SwiftPM, GPL-3.0-or-later)
-│   ├── Sources/FineWinePatcher/ # PatcherEngine.swift, ModChain.swift, D3DMetalRepair.swift, …
-│   ├── Tests/FineWinePatcherTests/
-│   ├── scripts/                 # verify-app-payload.py, check-telemetry-privacy.py
-│   └── build-app.sh
-├── tests/                       # Cross-cutting tests (test-msync-waitall.py, runtime/, moltenvk/)
-├── docs/                        # User guides + engineering write-up
-├── mod-injection/               # XXMI/EFMI research sub-package
-├── project-information/         # Deep-dive engineering archive (00–25)
-├── .github/
-│   ├── workflows/               # build.yml, nightly.yml, update-wiki.yml
-│   └── scripts/                 # Release/wiki/issue automation (Python)
-├── finewine-app/                # FineWine runtime manager (Swift)
-└── runtime-extras/              # steam-helper, etc.
-```python
+### 6.2 Language‑Specific Rules
 
-### 3.2 The layered architecture
+| Language | Linter / Formatter | Additional Rules |
+|----------|------------------|-----------------|
+| **C / C++** | `clang-format -style=file` (`.clang-format`) | - No `goto`. <br> - Use `const` for output parameters. <br> - Prefer `static inline` for tiny helpers. |
+| **Swift** | `swiftformat` | - Use `@available` for version checks. <br> - Keep `@discardableResult` for functions that return values that are ignored. |
+| **Python** | `flake8`, `black` | - No `import *`. <br> - Use type hints (`def foo(x: int) -> int:`). |
+| **Shell scripts** | `shellcheck` | - Use `set -euo pipefail`. <br> - Avoid hard‑coded paths; use `$HOME`/`$PWD`. |
 
-The project is a **pipeline**, not a monolith. Each stage is independently testable:
+### 6.2 Documentation & Linting
 
-```python
-┌──────────────────────────────────────────────────────────────────────┐
-│ 1. PATCH      patches/x64/stage1-macos  +  stage2-dwproton/ace-core  │
-│               (Rosetta NOP/CR3 fixes, ntoskrnl backports, int3 spoof)│
-└───────────────────────────────┬──────────────────────────────────────┘
-                                ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│ 2. BUILD      scripts/build-wine.sh all                              │
-│               64-bit-only Wine, standard toolchain, under arch -x86_64│
-└───────────────────────────────┬──────────────────────────────────────┘
-                                ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│ 3. SWAP       scripts/swap-into-crossover.sh                         │
-│               Copy CrossOver.app → replace 3–5 modules → re-seal     │
-│               (optional: GPTK4 D3DMetal, patched MoltenVK)           │
-└───────────────────────────────┬──────────────────────────────────────┘
-                                ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│ 4. BOTTLE     scripts/create-bottle.sh                               │
-│               Win11 64-bit, D3DMetal/DXMT, MSync, DLSS/MetalFX       │
-└───────────────────────────────┬──────────────────────────────────────┘
-                                ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│ 5. RUN        Gryphline launcher → "Launch with Direct
+*
