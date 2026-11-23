@@ -1,241 +1,240 @@
-# the_working_solution
+# The Working Solution
 
-> **Status:** ✅ Working (2026‑07‑14) – Endfield: Endfield reaches the login screen on Apple Silicon macOS under a custom‑patched CrossOver Wine build.
+> **Status:** ✅ **Working** — Arknights: Endfield runs on Apple Silicon macOS under a custom-patched CrossOver Wine, past the VMProtect/TenProtect protector, past the ACE anti-cheat, rendering through Apple's D3DMetal, to the login screen and gameplay.
 
----
-
-## Overview
-
-The **the_working_solution** page documents the complete workflow that makes **Arknights: Endfield** runnable on Apple Silicon macOS using a **custom‑patched CrossOver Wine** build.
-
-- **FineWine** – a standalone menu‑bar app that creates its own Wine prefixes and runs Windows programs without any CrossOver installation.  
-- **FineWine Patcher** – a SwiftUI app that patches a copy of **CrossOver** (the CodeWeavers Wine distribution) so that the anti‑cheat (ACE) and the VMProtect/TenProtect protector (`EndfieldBase.dll`) can be bypassed.
-
-The two components work together:
-
-1. **FineWine** creates a Wine prefix, installs the game, and launches it.  
-2. **FineWine Patcher** patches the CrossOver app, swaps the required Wine modules, re‑signs the bundle and removes quarantine so the patched CrossOver can be launched.
-
-Together they give a **fully functional, playable** Endfield experience on Apple Silicon macOS.
+**Verified on:** Apple M4 Pro (24 GB, macOS 27.0, CrossOver 26.3.0), M3 / macOS 26.5, and base M4 with 16 GB (playable, memory-limited — see [Performance on 16 GB Macs](14-performance-on-16gb-macs.md)).
 
 ---
 
-## Table of Contents
+## What Works
 
-1. [Overview](#overview)  
-2. [FineWine (standalone)](#finewine-standalone)  
-3. [FineWine Patcher](#finewine-patcher)  
-4. [Building the patched CrossOver](#building-the-patched-crossover)  
-5. [Deploying the patched app](#deploying-the-patched-app)  
-6. [Using the solution](#using-the-solution)  
-7. [Troubleshooting](#troubleshooting)  
-8. [References & further reading](#references--further-reading)  
-
----
-
-## Overview
-
-Arknights: Endfield was originally marked **“Installs, Will Not Run”** on macOS because:
-
-- The **VMProtect/TenProtect** anti‑tamper (`EndfieldBase.dll`) raises execute‑fault exceptions that Wine on macOS cannot handle.  
-- The **ACE** (Anti‑Cheat Expert) kernel driver (`ACE‑BASE.sys`) cannot load under Wine.
-
-The solution consists of two complementary fixes:
-
-| Component | What it does | Where it lives |
-|-----------|--------------|----------------|
-| **FineWine** (standalone) | Creates a Wine prefix, installs Endfield, runs the game. | `finewine-app/` (SwiftUI app) |
-| **FineWine Patcher** | Patches a copy of **CrossOver**, swaps the required Wine modules, re‑signs the bundle and removes quarantine. | `patcher-app/` (SwiftUI app) + `scripts/` (build & swap scripts) |
-
-The workflow is:
-
-```text
-FineWine → creates a Wine prefix → installs Endfield → launches via its menu bar
-FineWine Patcher → patches CrossOver → swaps Wine modules → re‑signs → removes quarantine
-FineWine → launches the patched CrossOver → Endfield runs under the patched Wine
-```text
+| Component | Status | Notes |
+|-----------|--------|-------|
+| VMProtect/TenProtect "tpshell" protector (`EndfieldBase.dll`) | ✅ | Cleared by Rosetta 2 NOP-skip fix |
+| ACE anti-cheat (full stack) | ✅ | `ACE-Base64.dll`, `ACE-Service64.exe`, kernel driver `ACE-BASE.sys` — no more driver-error-13 |
+| Unity engine (`unityplayer.dll`, `GameAssembly.dll`) | ✅ | Loads and initializes (Unity IL2CPP, not Unreal Engine 5) |
+| Graphics via Apple D3DMetal | ✅ | `using d3dmetal as the graphics backend` |
+| Login screen & gameplay | ✅ | Fully playable to account login and beyond |
+| Residual ACE thread abort | ⚠️ Non-fatal | `ntoskrnl.exe.PsGetProcessExitStatus` — dw-proton maintainer notes this "isn't really related" to the blocker; game reaches login regardless |
 
 ---
 
-## FineWine (standalone)
+## The Two Novel Discoveries
 
-### What it is
+Both are **Rosetta 2 bugs** in how it delivers CPU faults for x86 instructions, fixed in `dlls/ntdll/unix/signal_x86_64.c` (`segv_handler`, the `TRAP_x86_PRIVINFLT` case), alongside CrossOver's existing `handle_cet_nop`/`emulate_xgetbv` hacks:
 
-FineWine is a **stand‑alone menu‑bar app** that:
+### 1. Rosetta Faults on a Plain NOP
 
-- Manages **Wine prefixes** (similar to CrossOver bottles).  
-- Installs Windows programs (including Endfield) into those prefixes.  
-- Provides a **menu‑bar UI** to create, run, and manage prefixes.  
+**Problem:** VMProtect emits multi-byte `0F 1F` NOPs pervasively (100k+ per launch); Rosetta raises an illegal-instruction fault on them and CrossOver's `handle_cet_nop` had no `0F 1F` case.
 
-FineWine does **not** require a pre‑installed CrossOver installation; it bundles its own minimal Wine build (x86_64 under Rosetta 2) and uses the same patches that the Patcher applies to CrossOver.
+**Fix:** Decode the NOP length and skip it (it has no side effects).
 
-### Quick start
+**Result:** Cleared stage 1 — the protector runs and ACE loads.
+
+### 2. Rosetta Mis-classifies a Privileged Instruction
+
+**Problem:** ACE's driver reads `mov rbx, cr3` (CR3, ring-0 only) as an anti-VM probe. On Linux this is a `#GP` → Wine reports `EXCEPTION_PRIV_INSTRUCTION`, which ACE's SEH expects; under Rosetta it arrives as an *invalid-opcode* fault, so Wine reported `EXCEPTION_ILLEGAL_INSTRUCTION` and ACE failed with driver-error-13.
+
+**Fix:** On the Rosetta path, call Wine's existing `is_privileged_instr()` and deliver `EXCEPTION_PRIV_INSTRUCTION` (matching Linux).
+
+**Result:** Cleared the ACE driver check.
+
+> **Both are general CrossOver-on-Apple-Silicon bugs** (they affect any VMProtect/TenProtect/kernel-anti-cheat title, cf. WineHQ Bug 45083) and are worth upstreaming to CodeWeavers.
+
+---
+
+## The Complete Patch Set
+
+Applied to CrossOver 26.3's Wine 11.0 (`build/wine-src`):
+
+| File | Origin | Purpose |
+|------|--------|---------|
+| `dlls/ntdll/unix/signal_x86_64.c` | **NEW — our fixes** ([patches/x64/stage1-macos/](../patches/x64/stage1-macos/)) | `0F 1F` NOP-skip **+** privileged-instruction (`mov cr3`) → `PRIV_INSTRUCTION`. The two Rosetta fixes. |
+| `dlls/kernel32/module.c` | dw-proton | int3-stub `KiUser*Dispatcher` spoof (fired 2×). |
+| `dlls/ntdll/unix/sync.c` | dw-proton | `NtDelayExecution` via QPC (timing). |
+| `dlls/ntoskrnl.exe/{ntoskrnl.c,.spec,_private.h,sync.c}` | dw-proton | 17 `ntoskrnl.exe` em-backports ACE's driver calls. |
+| `dlls/win32u/vulkan.c` | build fix | `SONAME_LIBVULKAN` fallback (minimal build compiles). |
+
+**Patches:** [patches/x64/stage1-macos/](../patches/x64/stage1-macos/) (our Rosetta fixes) + [patches/x64/stage2-dwproton/](../patches/x64/stage2-dwproton/) (dw-proton set). The `signal_x86_64.c` patch also contains an optional `CWC-ILLEGAL-INSTR` debug `ERR` line — harmless (fires 0×), remove for production.
+
+---
+
+## How It's Deployed (The Swap into CrossOver)
+
+The custom Wine is built minimal (no graphics libs), so we **surgically swap only the patched modules** into a copy of `CrossOver.app` and let CrossOver provide D3DMetal/Metal + fonts/TLS. This is automated in [scripts/swap-into-crossover.sh](../scripts/swap-into-crossover.sh):
 
 ```bash
 
-# 1. Download the latest FineWine zip from the releases page
+# 1. Copy CrossOver (must be 26.3, matching the build)
 
-# 2. Unzip and move FineWine.app to /Applications
+cp -a /Applications/CrossOver.app build/CrossOver_patched.app
 
-# 3. Open FineWine.app → “New Prefix” → give it a name (e.g. “Endfield”) → “Standard” profile
+# 2. Copy 3 patched modules into Contents/SharedSupport/CrossOver/lib/wine/
 
-# 4. Right‑click the prefix → “Run Installer…” → select the Endfield Windows installer
+# - x86_64-unix/ntdll.so          (both Rosetta fixes + NtDelayExecution)
 
-# 5. When the game appears in the prefix list, click “Launch” from the menu bar.
+# - x86_64-windows/kernel32.dll   (int3 hack)
 
-```sql
+# - x86_64-windows/ntoskrnl.exe   (em-backports)
 
-FineWine automatically sets the correct graphics backend (`d3dmetal` by default) and applies the required launch flags (`-force-d3d11`).
+# 3. Patch bundle identifier (CFBundleIdentifier -> com.codeweavers.CrossOvEF)
 
-### Key features
+# and seed launcher archives (Menu Helper.cpbz2, Bottle Helper.cpbz2)
 
-| Feature | Description |
-|---------|-------------|
-| **Prefix management** | Create, rename, delete, and switch between Wine prefixes. |
-| **Built‑in installer** | Runs the official Endfield Windows installer inside the prefix. |
-| **Menu‑bar UI** | All actions are reachable from the macOS menu bar. |
-| **No CrossOver required** | Works on a fresh macOS install; only the Apple‑silicon hardware and macOS 15+ are needed. |
-| **Supports DirectX 11** | Endfield defaults to Vulkan; FineWine forces `-force-d3d11` so the game uses the mature D3DMetal/DXMT path. |
+# so bottle launchers always route to the patched CrossOver.
 
----
+# 4. codesign --force --sign - swapped Mach-O files
 
-## FineWine Patcher
+# re-seal the outer bundle with ad-hoc signature
 
-### What it is
+# xattr -drs com.apple.quarantine
 
-FineWine Patcher is a **SwiftUI app** that:
-
-- Copies a **licensed CrossOver** installation (the user must own a licensed copy).  
-- Patches the **Wine modules** required for the anti‑cheat bypass (`ntdll.so`, `kernel32.dll`, `ntoskrnl.exe`).  
-- Re‑signs the bundle and removes the quarantine flag so macOS will allow it to launch.  
-- Optionally patches the **GPTK4** graphics stack for better performance.
-
-The patched CrossOver can then be launched **exactly like a normal CrossOver bottle**, but with the anti‑cheat and protector issues resolved.
-
-### Quick start (using the Patcher app)
+# 5. Run the game through CrossOver_Endfield_Patch.app against the bottle → login screen
 
 ```bash
 
-# 1. Install CrossOver 26.3 (or newer) – licensed copy.
+---
 
-# 2. Download the latest FineWine Patcher zip from the releases page.
+## Reproduce from Scratch
 
-# 3. Unzip and move FineWine Patcher.app to /Applications.
+```bash
 
-# 4. Open FineWine Patcher.app → “Patch CrossOver”.
+# Build the patched Wine
 
-# 5. Choose the CrossOver.app you own (e.g. /Applications/CrossOver.app).
+./scripts/build-wine.sh all   # deps → fetch → apply patches → configure → build (~20-60 min)
 
-# 6. The app creates /Applications/CrossOver_Endfield_Patch.app.
+# Deploy into CrossOver
 
-# 7. Launch the patched app → it appears in the menu bar.
+./scripts/swap-into-crossover.sh
 
-# 8. Open the patched CrossOver → create a new bottle (or use an existing one) → install Endfield.
+# Create the bottle and install the game
 
-# 8. Launch Endfield from the patched CrossOver → login screen appears.
+./scripts/create-bottle.sh    # "Arknights Endfield": Windows 11 64-bit, D3DMetal + DLSS + MSync
+
+# Then install the Gryphline launcher into it via the patched CrossOver's bottle page
+
+# Start the game from the launcher → "Launch with DirectX 11"
 
 ```text
 
-The Patcher app also offers an **Automated Setup** button that performs steps 4‑6 automatically (creates the patched app, patches CrossOver, and creates a ready‑to‑use bottle).
-
-### Key features
-
-| Feature | Description |
-|---------|-------------|
-| **CrossOver patching** | Swaps the three core Wine modules (`ntdll.so`, `kernel32.dll`, `ntoskrnl.exe`) with patched versions that contain the Rosetta‑2 and ACE fixes. |
-| **Code‑signing & quarantine removal** | Uses `codesign --force --sign -` and `xattr -drs com.apple.quarantine` so macOS treats the bundle as trusted. |
-| **GPTK4 optional** | If enabled, the Patcher also installs Apple’s Game Porting Toolkit 4 (D3DMetal 4) for better performance. |
-| **Cross‑platform** | Works on Apple Silicon (M1‑M4) and Intel Macs (via Rosetta 2). |
-| **No CrossOver source required** | Only a **licensed** CrossOver installation is needed; the Patcher does not redistribute any proprietary binaries. |
+**Full build details:** [04-building-crossover-wine.md](04-building-crossover-wine.md)
 
 ---
 
-## Building the patched CrossOver
+## Operational Notes: Graphics Renderer & Game Updates
 
-The patched CrossOver is built from the **CrossOver source** (v26.3) with a **custom Wine build** that includes the required patches. The steps are:
+After the anti-cheat is solved, the remaining day-to-day gotcha is the **graphics renderer**, and game updates make it recur:
 
-1. **Clone the CrossOver source** (v26.3) and the **Wine source** (v11.0).  
-2. **Apply the patch set** (`patches/x64/stage1-macos/`, `patches/x64/stage2-dwproton/`, `patches/runtime/`).  
-3. **Build Wine** with the required compiler flags (`-arch arm64`, `-enable-win64`, `-enable-win32on64`, `-enable-archs=arm64ec,aarch64`).  
-4. **Compile the patched Wine binaries** (`wine64`, `wine32on64`, `wineserver`).  
-5. **Patch the CrossOver bundle** (swap the binaries, copy the `lib64/apple_gptk` payload, adjust `cxbottle.conf`).  
-6. **Re‑sign the bundle** (`codesign --force --sign -`) and remove the quarantine flag (`xattr -drs com.apple.quarantine`).  
+### Renderer Selection
 
-Full details are in **[04‑building-crossover-wine.md](04-building-crossover-wine.md)** and the **`scripts/`** directory.
+- **Endfield runs on DirectX 11 or Vulkan.** It defaults to Vulkan/DX12.
+- **DX12 fails under CrossOver 26.3** → white/blank screen (`vkd3d` errors `Cannot load DXIL conversion library`; its DXIL/SM6 shaders never compile).
+- **Native Vulkan** renders through MoltenVK, and the patched app bundles a patched MoltenVK ([graphics-performance.md#the-vulkan-renderer](graphics-performance.md#the-vulkan-renderer)).
+- **DX11** uses the mature D3DMetal/DXMT path and is the most-tested choice.
+- Set the renderer in the launcher's / in-game graphics settings (persists in the game's prefs / `Software\Gryphline\Endfield`).
 
----
+### Game Updates Reset the Renderer
 
-## Deploying the patched app
+- A game update can reset the renderer back to **DirectX 12** → white screen returns.
+- **Fix:** Re-select DirectX 11 (or Vulkan) in the launcher.
 
-1. **Patch CrossOver** with FineWine Patcher (see above).  
-2. **Create a bottle** in the patched CrossOver (`CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/Bottles/Arknights Endfield`).  
-3. **Launch the patched CrossOver** → the game’s installer runs inside the patched Wine prefix.  
-4. **Launch Endfield** from the patched CrossOver → the login screen appears and the game is playable.
+### CrossOver Backend ≠ Game Renderer
 
-> **Note:** The patched CrossOver **must** be launched from the **menu bar** (the Patcher app creates a new app bundle with the correct bundle identifier). Launching the original CrossOver.app will bypass the patches and the game will still fail.
+- Setting the CrossOver backend to D3DMetal (`CX_ACTIVE_GRAPHICS_BACKEND=d3dmetal`) does **NOT** reroute the game's DX12 off `vkd3d` — verified.
+- It helps DX11 go to D3DMetal, but will not save you from the game choosing DX12.
+- **The game-side DX11 setting is the fix.**
 
----
+### Don't Swap D3D DLLs Manually
 
-## Using the solution
+> **Do NOT "fix" the white screen by overwriting `lib/wine/x86_64-windows/{d3d11,d3d12,dxgi}.dll` with the `apple_gptk` (D3DMetal) copies.**
 
-### 1. Launch via FineWine (standalone)
+Those are only meant to load through CrossOver's own D3DMetal backend path; dropping them in as the defaults makes `unityplayer.dll` fail to initialize (**Windows error 1114**, "missing or corrupt"). If you did this, restore the defaults from a stock `CrossOver.app` (`lib/wine/x86_64-windows/`).
 
-*Open FineWine → New Prefix → “Endfield” → “Standard” → “Run Installer” → “Launch”.*  
-FineWine automatically applies the required graphics backend (`d3dmetal`) and the `-force-d3d11` flag, so the game runs under the mature D3DMetal/DXMT path.
+### Launcher vs. Direct Launch
 
-### 2. Launch via FineWine Patcher (patched CrossOver)
-
-1. Launch **FineWine Patcher.app** → “Patch CrossOver”.  
-2. Choose the **licensed** CrossOver.app → the patched app is created.  
-3. Launch **CrossOver_Endfield_Patch.app** → the patched CrossOver appears in the menu bar.  
-4. Create a **new bottle** (or reuse an existing one) → install Endfield → launch.
-
-### 5. Common launch flags
-
-| Flag | Meaning |
-|------|---------|
-| `-force-d3d11` | Forces DirectX 11 (the recommended backend). |
-| `-dxmt` | Uses DXMT (D3D11 → Metal) backend – works with the patched modules. |
-| `-dxvk` | Uses DXVK (Vulkan → MoltenVK) – not recommended for Endfield. |
-| `-force-metal` | Forces D3DMetal (DX12) – not needed for Endfield. |
+- The Gryphline launcher sets up the game's working directory (and session); launching `Endfield.exe` directly can hit the same 1114 on `unityplayer.dll`.
+- **Use the launcher:** direct launches are not supported and can stop at a black window on recent game builds.
 
 ---
 
-## Troubleshooting
+## The 2026-07-16 Regression: ntdll.so rpath → cxcompatdb → no D3DMetal (SOLVED)
 
-| Symptom | Likely cause | Fix |
-|---------|--------------|-----|
-| **“CrossOver is damaged and can’t be opened”** | Quarantine flag still present or bundle not re‑signed. | Run `xattr -drs com.apple.quarantine /Applications/CrossOver_Endfield_Patch.app` and re‑sign with `codesign --force --sign -`. |
-| **Game crashes immediately after launch** | Missing or mismatched Wine modules (`ntdll.so`, `kernel32.dll`, `ntoskrnl.exe`). | Re‑run the Patcher → ensure “Patch CrossOver” completes without errors. |
-| **White/blank screen** | Wrong graphics backend (e.g., DX12 instead of DX11). | In the game’s graphics settings, select **DirectX 11** (or use the launcher’s “Launch with DirectX 11”). |
-| **Game launches but ACE shows “driver error 13”** | Anti‑cheat still sees the original Wine modules. | Verify that the patched `ntdll.so`, `kernel32.dll`, and `ntoskrnl.exe` are present in `lib/wine/...` and that the bundle is re‑signed. |
-| **Launcher window disappears instantly** | The Gryphline launcher’s Chromium renderer crashes under Wine. | Use the **direct `wine` command** launch path (see [installation.md §5](installation.md#5-run-the-game)). |
-| **Performance is low (≤30 FPS)** | Memory pressure on a 16 GB Mac. | Close browsers, Discord, and other heavy apps; lower texture/render‑scale settings; enable **MSync** in the bottle’s Advanced Settings. |
-| **“EndfieldBase.dll” crashes with execute‑fault** | Rosetta 2 NOP‑handling bug (plain `0F 1F` NOP). | Ensure the **stage‑1 patch** (`patches/x64/stage1-macos/`) is applied to the Wine build; rebuild Wine and re‑patch CrossOver. |
+After a clean rebuild of the patch app, the game (set to DX11) failed with `d3d11: failed to create device and context (80004005)` and fell back to wined3d (which then served D3D11 through its Vulkan renderer) — easily misread as "Vulkan is broken". That fallback was the *symptom*; the DX11 device-create failure was the disease.
 
-### Common log locations
+### Diagnosis Chain
 
-- **`~/endfield-debug/<timestamp>/cxlog.txt`** – full Wine debug log (use `CX_LOG` env var).  
-- **`~/Library/Application Support/CrossOver/Bottles/<bottle>/finewine-run.log`** – Patcher‑specific logs.  
-- **`~/Library/Logs/DiagnosticReports/`** – system crash reports (if the process is killed).
+1. `WINEDEBUG=+process` showed `err:winediag:wined3d_adapter_create Using the Vulkan renderer for d3d10/11 applications` in the game's process — **wined3d**, not D3DMetal, was serving d3d11, and wined3d's Vulkan renderer can't provide the feature levels Unity asks for → `80004005`.
+2. CrossOver applies the bottle's `CX_GRAPHICS_BACKEND=d3dmetal` **per process** via `lib/wine/x86_64-unix/cxcompatdb.so`, which stock `ntdll.so` dlopens at process start (CW Hack 24067, `start_main_thread` in `dlls/ntdll/unix/loader.c`).
+3. The log's smoking gun: `warn:module:start_main_thread error loading cxcompatdb.so: … Library not loaded: @rpath/libgnutls.30.dylib`. dyld resolves a dlopen'd library's `@rpath` dependencies through the **calling image's** `LC_RPATH` — the caller is ntdll.so. CodeWeavers' ntdll.so carries `@loader_path/../../../lib64` (where `libgnutls.30.dylib` lives); **our minimal Wine build's ntdll.so only had `@loader_path/`**. So cxcompatdb silently failed to load in every process, no backend was ever applied, and d3d11 fell through to wined3d.
+4. **Fix (one command, now automated in `swap-into-crossover.sh`):**
+   ```bash
+   install_name_tool -add_rpath "@loader_path/../../../lib64" …/x86_64-unix/ntdll.so
+```bash
+   then ad-hoc re-`codesign`. Verified: every process logs `set_graphics_backend using d3dmetal as the graphics backend`, DX11 device creation succeeds, the game renders.
 
----
+### Adjacent Findings
 
-## References & further reading
-
-| Document | What it covers |
-|----------|----------------|
-| **[installation.md](installation.md)** | Full requirements, building the patched Wine, creating bottles, and running the game. |
-| **[graphics-performance.md](graphics-performance.md)** | Backend selection, performance targets, and tuning notes. |
-| **[14‑performance-on-16gb-macs.md](14-performance-on-16gb-macs.md)** | Measured memory/CPU/GPU behaviour on 16 GB Macs and the memory‑pressure freeze. |
-| **[12-stage1-protector-fault.md](12-stage1-protector-fault.md)** | Detailed analysis of the VMProtect/TenProtect protector fault and its fix. |
-| **[14-ace-core-regression.md](14-ace-core-regression.md)** | The ACE‑Core regression (Oct 2026) and its fix. |
-| **[13-working-solution.md](13-working-solution.md)** | The complete, step‑by‑step solution that got Endfield to the login screen. |
-| **[04-building-crossover-wine.md](04-building-crossover-wine.md)** | Detailed build instructions for the patched Wine. |
-| **[05-swapping-into-crossover.md](05-swapping-into-crossover.md)** | How to patch CrossOver, re‑sign, and remove quarantine. |
-| **[07-load-ordering-and-chaining.md](07-load-ordering-and-chaining.md)** | How Wine resolves DLL loads and why the `proxy_d3d11` chain works. |
-| **[08-patcher-integration-plan.md](08-patcher-integration-plan.md)** | How the mod‑chain support is wired into the patcher tools. |
+- **A direct `Endfield.exe` launch does not inherit the launcher's DirectX-11 setting** — the launcher passes it at spawn. Without `-force-d3d11` Unity defaults to Vulkan. `launch-endfield.sh` now appends `-force-d3d11` (override with `GFXARGS`).
+- The base `/Applications/CrossOver.app` had GPTK4 (D3DMetal **4.0b1**) manually installed during the working period, and is now back to stock 3.0; the rebuilt patch app therefore had 3.0 until GPTK4 was reinstalled from `~/Downloads/GPTK_4/redist/lib/external`. The 80004005 was *not* a 3.0-vs-4.0b1 issue (it was the rpath), but the proven-good configuration is 4.0b1, which is what the patch app now carries. (D3DMetal reports an NVIDIA-spoofed adapter — `vendorID=10de` — so the DLSS/streamline path can bind to MetalFX; this is expected.)
+- CodeWeavers' compat database (`~/Library/Application Support/CrossOver/compatdb-26.dat`, auto-downloaded) was investigated and is **innocent** — no need to touch it.
 
 ---
 
-*All information on this page reflects the state of the project as of **2026‑09‑23**. Future updates may modify steps or requirements.*
+## Follow-ups (Polish, Not Blockers)
+
+- [ ] Add `PsGetProcessExitStatus` as an em-backport stub to silence the one residual ACE-thread abort.
+- [ ] Play-test past login (combat/rendering stability, the QPC-timing × D3DMetal interaction, DLSS fallback since it's NVIDIA-only).
+- [ ] **Upstream the two Rosetta signal fixes to CodeWeavers** (with Bug 45083 as reference) — they fix a whole class of protected games on Apple Silicon.
+- [ ] A distributable: bundle the patched modules as a CXPatcher-style overlay so others can apply it to their own CrossOver 26.3.
+
+---
+
+## Related Documentation
+
+| Document | Description |
+|----------|-------------|
+| [installation.md](installation.md) | Full requirements, building, deploying, bottle creation, launching |
+| [graphics-performance.md](graphics-performance.md) | Backend selection, GPTK4, DXMT, Vulkan, performance tuning |
+| [troubleshooting.md](troubleshooting.md) | Common failures and fixes |
+| [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md) | Memory-constrained Macs, settings, freeze diagnosis |
+| [technical.md](technical.md) | Deep technical architecture, Rosetta fixes, anti-cheat port, graphics pipeline |
+| [14-ace-core-regression.md](14-ace-core-regression.md) | Oct 2026 ACE-CORE driver regression analysis and fix |
+| [patches/README.md](../patches/README.md) | Every patch and its provenance |
+| [scripts/README.md](../scripts/README.md) | Build, swap, bottle, launch, and capture scripts |
+
+---
+
+## Quick Reference: Key Commands
+
+```bash
+
+# Build everything
+
+./scripts/build-wine.sh all
+
+# Deploy patched modules into CrossOver copy
+
+./scripts/swap-into-crossover.sh
+
+# Create/update the bottle with optimal settings
+
+./scripts/create-bottle.sh
+
+# Launch the game (via launcher, DX11)
+
+./scripts/launch-endfield.sh
+
+# Capture a failure log for debugging
+
+./scripts/01-capture-failure.sh
+
+# Register with NotProton for Steam integration
+
+./scripts/notproton-register.sh
+```text
+
+---
+
+## Architecture Diagram
+
+```mermaid
