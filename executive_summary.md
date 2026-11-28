@@ -1,103 +1,207 @@
 # Executive Summary
 
-> ⚠️ **Historical document — the 2026-07-14 research phase, written before implementation.** The project has since **succeeded**; what actually worked is in [13-working-solution.md](13-working-solution.md), and the observed failure signature is in [10-milestone-1-results.md](10-milestone-1-results.md). Known correction: Endfield is **Unity IL2CPP**, not Unreal Engine 5 as stated below.
+> **Status:** ✅ **Project Successful** — Arknights: Endfield runs on Apple Silicon macOS through a custom-patched CrossOver Wine build. This document provides a high-level overview of the project, its goals, achievements, and current state.
 
 ---
 
-## 1. Project Overview
+## Project Overview
 
-**Endfield_FineWine** is a repository that enables **Arknights: Endfield** (a Tencent game developed by Gryphline) to run on **Apple Silicon macOS** via Wine and CrossOver. It contains two projects sharing the goal:
+**Endfield_FineWine** enables running **Arknights: Endfield** (and other Windows games) on Apple Silicon Macs by providing two complementary solutions:
 
-- **FineWine (standalone)** – a menu-bar app with its own Wine runtime; needs no CrossOver and no Rosetta 2.
-- **FineWine Patcher** – patches a licensed CrossOver copy so the game’s protection and the **ACE anti-cheat** run uninterrupted on macOS as they do on Windows.
+| Solution | Description | CrossOver Required | Rosetta 2 Required |
+|----------|-------------|-------------------|-------------------|
+| **FineWine (Standalone)** | A standalone menu bar app with its own Wine runtime (native ARM64 Wine + FEX for x64/32-bit) | No | No |
+| **FineWine Patcher** | Patches a licensed copy of CrossOver 26.3 to run Endfield with ACE anti-cheat support | Yes (26.3 or ARM preview) | Yes (for x64 variant) |
 
-Both are provided as-is. Neither bypasses anti-cheat: they change the Wine environment so that the game's own anti-cheat services run uninterrupted. Running them is your choice and carries risk.
-
-> 🔗 Project website: [endfield-finewine.web.app](https://endfield-finewine.web.app)
-
-| Feature | FineWine (standalone) | FineWine Patcher |
-|---|---|---|
-| What it is | Its own app and Wine runtime | Patches for a CrossOver you own |
-| Needs CrossOver | No | Yes, 26.3 (or ARM preview), licensed |
-| Needs Rosetta 2 | No (x64 code runs through FEX) | Yes for x64 variant |
-| macOS requirement | 26+ | 15+ |
-| State | Beta | Established way to play Endfield |
+**Project Website:** [endfield-finewine.web.app](https://endfield-finewine.web.app)
 
 ---
 
-## 2. Why Linux Solved It (and How)
+## The Problem
 
-On **Linux**, Endfield launches because **dw-proton** (Dawn Winery, the Proton fork) carried four Wine patches identified by GE-Proton issue #433:
+Arknights: Endfield uses **ACE (Anti-Cheat Expert)** — Tencent's kernel-level anti-cheat (a rebrand of TenProtect/TP). On macOS through CrossOver, the game was rated **"Installs, Will Not Run"** because:
 
-1. **Int3-stub hack** (`dlls/kernel32/module.c`) – intercepts `GetProcAddress("KiUserApcDispatcher"/"KiUserCallbackDispatcher")` and returns a naked `int3` (`0xCC`) stub instead of the real address.  
-   *Guarded by `#ifdef __x86_64__`; gated to processes named `Endfield.exe` or `EM-Win64-Shipping.exe`; force-enable via `PROTON_ENABLE_INT3_HACK=1`.*
-
-2. **`ntoskrnl.exe` em-backports** – implements/stubs 17 kernel functions ACE calls (e.g., `KeAcquireGuardedMutex`, `PsGetProcessSessionId`, `KeRegisterBugCheckReasonCallback`).  
-
-3. **`NtDelayExecution` via QPC** (`dlls/ntdll/unix/sync.c`) – reimplements relative waits using `QueryPerformanceCounter` + busy-select, because “some applications are very timing sensitive.”  
-
-4. **wintrust signature-check bypass** – hides `winex11.drv`/`winewayland.drv` from ACE detection. *(Removed later but historically relevant.)*
-
-**Why it matters:** ACE (Anti-Cheat Expert, Tencent's anti-cheat, rebrand of TenProtect "TP") cannot load a real Windows kernel driver (`ACE-BASE.sys`) under Wine. Endfield gets away with **user-mode-only** execution, but its live ACE still probes kernel APIs (`ntoskrnl.exe`) and detects Wine. The Linux setup lets Endfield reach the login screen and pass ACE.
-
-> 📄 Full patch inventory: [02-dwproton-ace-patches.md](02-dwproton-ace-patches.md)
+1. **VMProtect/TenProtect protector** (`EndfieldBase.dll`) triggered exception-handling loops under Rosetta 2
+2. **ACE kernel driver** (`ACE-BASE.sys`) could not load (Wine cannot load real Windows kernel drivers)
+3. **ACE user-mode components** called unimplemented `ntoskrnl.exe` functions
+4. **Rosetta 2 translation** misclassified privileged instructions and faulted on valid NOPs
 
 ---
 
-## 3. What Actually Happened (Real Failure Signature)
+## The Solution
 
-### 3.1 The Observed Symptom
+The project combines **two novel Rosetta 2 fixes** with a **port of Linux dw-proton patches**:
 
-CodeWeavers' test reports show Endfield crashes immediately upon launching:
+### 1. Rosetta 2 Signal Handling Fixes (Novel Discoveries)
 
-- A **single ~1 ms frame** then the app is **force-quit** by ACE.
-- CodeWeavers rates it **"Installs, Will Not Run"** and officially does not work on anti-cheat issues.
+| Bug | Root Cause | Fix |
+|-----|------------|-----|
+| **Multi-byte NOP fault** | Rosetta 2 raises `EXC_BAD_INSTRUCTION` on `0F 1F` NOPs emitted by VMProtect | Decode instruction length in `signal_x86_64.c` and skip past it |
+| **Privileged instruction misclassification** | `mov rbx, cr3` (anti-VM probe) raises invalid opcode instead of `#GP` | Inspect faulting opcode via `is_privileged_instr()` and deliver `EXCEPTION_PRIV_INSTRUCTION` |
 
-### 3.2 The Actual Failure (Discovered Milestone 1)
+### 2. Anti-Cheat Patches (Ported from dw-proton)
 
-Capturing logs on stock CrossOver/macOS revealed two distinct layers:
+- **`ntoskrnl.exe` backports** — 17 kernel functions (guarded mutexes, process/thread metadata, bug check callbacks, memory tracking)
+- **`KiUser*Dispatcher` int3 spoof** — Returns `int3` stubs for `KiUserApcDispatcher`/`KiUserCallbackDispatcher` to defeat tpshell probes
+- **`NtDelayExecution` QPC timing** — High-resolution busy-wait for ACE timing sensitivity
 
-#### Layer A – Protector Self-Check (Stage 1)
+### 3. Surgical Module Swap Architecture
 
-Inside `EndfieldBase.dll` (the VMProtect/TenProtect "tpshell" anti-tamper layer):
+Instead of rebuilding all of CrossOver, only **three core modules** are replaced:
 
+| Module | Location | Responsibility |
+|--------|----------|----------------|
+| `ntdll.so` | `lib/wine/x86_64-unix/` | Rosetta fixes, NOP skip, QPC timing |
+| `kernel32.dll` | `lib/wine/x86_64-windows/` | `KiUser*Dispatcher` int3 spoof |
+| `ntoskrnl.exe` | `lib/wine/x86_64-windows/` | 17 backported NT kernel functions |
+
+All other libraries (graphics, audio, fonts, TLS) remain stock CodeWeavers binaries.
+
+---
+
+## Current Status (2026-10-15)
+
+| Component | Status | Notes |
+|-----------|--------|-------|
+| **VMProtect/TenProtect protector** | ✅ Working | Stage 1 cleared |
+| **ACE anti-cheat initialization** | ✅ Working | `ACE-Base64.dll`, `ACE-Service64.exe`, `ACE-BASE.sys` all load |
+| **ACE-CORE driver (Oct 2026 update)** | ✅ Fixed | `DriverInit` return-address check + `lsass.exe` requirement resolved |
+| **Graphics (D3DMetal/DXMT)** | ✅ Working | 120 FPS on M4 Pro (Max settings, DXMT + `-force-d3d11`) |
+| **Unity IL2CPP engine** | ✅ Working | Login screen and gameplay functional |
+| **Launcher (Gryphline)** | ⚠️ Workaround | QtWebEngine renderer crashes via GUI; works via direct `wine` command |
+| **32-bit program support** | ✅ Working | Installers and apps tested; games untested |
+
+---
+
+## Performance Highlights
+
+**Tested on:** Apple M4 Pro (12-core, 24 GB), macOS 27.0, CrossOver 26.3
+
+| Configuration | Expected FPS | RAM Usage |
+|---------------|--------------|-----------|
+| **Max Settings, DXMT + `-force-d3d11` + TAAU** | **~120 FPS** | 8–12 GB |
+| **Medium, D3DMetal fallback** | ~60 FPS | ~16 GB |
+| **Base M1–M4 (16 GB), Medium/Low** | 45–60 FPS | 12–14 GB |
+
+> ⚠️ **MacBook Air not recommended** — no active cooling causes severe thermal throttling.
+
+---
+
+## Architecture Diagram
+
+```mermaid
+flowchart TD
+    Game["Endfield.exe (Unity IL2CPP, 64-bit)"] --> Armor["Protector Armor (VMProtect/TenProtect)"]
+    Armor -->|0F 1F multi-byte NOPs| RosettaFix1["Rosetta Fix 1: Decode & skip NOP faults"]
+    RosettaFix1 --> ACE["ACE Anti-Cheat (ACE-BASE.sys)"]
+    ACE -->|mov cr3 privileged probe| RosettaFix2["Rosetta Fix 2: Deliver EXCEPTION_PRIV_INSTRUCTION"]
+    Armor -->|KiUser*Dispatcher hooking| Spoof["kernel32.dll int3 dispatcher spoof"]
+    ACE -->|Kernel routines| Ntoskrnl["ntoskrnl.exe 17 backported functions"]
+    ACE -->|Timing checks| QPC["ntdll.so NtDelayExecution relative QPC wait"]
+    Game --> Unity["Unity Engine Renderer"]
+    Unity -->|"DirectX 11 (-force-d3d11)"| DXMT["DXMT (D3D11 → Metal translation)"]
+    DXMT --> Metal["Apple Silicon GPU (Metal 3/4)"]
+```javascript
+
+---
+
+## Quick Start
+
+### FineWine Patcher (Recommended for Endfield)
+
+1. **Install CrossOver 26.3** (licensed) and Rosetta 2:
+   ```bash
+   softwareupdate --install-rosetta --agree-to-license
 ```bash
-jmp 0x6CD268 (unmapped) → c0000005 EXECUTE fault (info[0]=8)
-  → the fault happens INSIDE an RtlUnwindEx handler, so Wine's unwind_exception_handler reports it as a
-     "collided unwind" and RESUMES the original unwind (this is correct, Windows-faithful behavior)
-  → the resumed unwind re-invokes the handler continuation → re-jmps to the SAME 0x6CD268 → re-faults
-```python
 
-This loops **~273 times** until `virtual_setup_exception "stack overflow"` aborts the thread. The process relaunches (fresh `Endfield.exe` pid). This is a **user-space exception-handling loop in EndfieldBase.dll**, triggered by a jump to an **unmapped absolute address** `0x6CD268` during SEH/VEH unwinding. It occurs **before ACE ever loads**.
+2. **Download FineWine Patcher** from [releases](https://github.com/stoicswe/Endfield_FineWine/releases)
 
-#### Layer B – ACE Kernel Driver Check (Stage 2)
+3. **Run Automated Setup** — creates patched CrossOver, optionally installs GPTK4, creates bottle, starts game installer
 
-After the protector runs, ACE tries to initialize its kernel driver `ACE-BASE.sys` (`ACE-CORE*.sys`), which imports several functions (`PsGetCurrentThreadTeb`, `KeIpiGenericCall`, etc.). Stock CrossOver 26.3/Wine lacks implementations for these, leading to `KeBugCheckEx 65636157` ("Wace"). On Linux, dw-proton patches fixed this; on macOS, it was never addressed.
+4. **Launch game** from Gryphline launcher in patched app → **Launch with DirectX 11**
 
-### 3.3 The Known Confusion
+### FineWine Standalone
 
-Earlier documents mentioned `msimg32.dll.AlphaBlend` (GE-Proton #433). That is a separate, possibly co-occurring, issue. The **primary documented stock-Proton abort** is `unimplemented function msimg32.dll.AlphaBlend`, but **not** an `ntoskrnl.exe` function. So "nosnkrnl is the blocker" is inference, not established.
+1. Download **FineWine** from releases, move to `/Applications`
+2. Open from menu bar → **New Prefix** → choose profile (Standard or Arknights: Endfield)
+3. **Run Installer…** → select game installer
+4. **Make Shortcut App** → appears in `~/Applications/FineWine`
 
 ---
 
-## 4. Two-Stage Architecture
+## Documentation Index
 
-```bash
-Game (Endfield.exe) ──> VMProtect/TenProtect "tpshell" (EndfieldBase.dll)
-                        │
-                        ▼
-               Rosetta 2 translation (x86_64 → arm64)
-                        │
-                        ▼
-                    ACE Anti-Cheat (ACE-Base64.dll, ACE-Service64.exe, ACE-BASE.sys)
-                        │
-                        ▼
-                    Unity engine (IL2CPP, custom renderer)
-```text
+### User Guides
 
-### Stage 1 – Protector Self-Check (CRITICAL PATH, UNRESOLVED ON MACOS)
+| Document | Purpose |
+|----------|---------|
+| [Installation Guide](installation.md) | Complete setup, build, deploy, bottle creation, launch |
+| [Graphics & Performance](graphics-performance.md) | Backend selection (D3DMetal/DXMT/DXVK), GPTK4 upgrade |
+| [Troubleshooting](troubleshooting.md) | Common failures and fixes |
+| [16 GB Mac Performance](14-performance-on-16gb-macs.md) | Memory-constrained optimization |
 
-- **Problem**: `EndfieldBase.dll` executes a **multi-byte NOP sequence** (`0F 1F C1 = nop ecx`) pervasively (23,227 fires per launch). Under standard hardware these are harmless no-ops. Under **Rosetta 2**, some forms raise an illegal-instruction fault (`EXC_BAD_INSTRUCTION`). CrossOver's `handle_cet_nop` only skips `0F 1E` (RDSSP NOPs) — **not `0F 1F`**. Result: infinite recursive fault loop → stack overflow before ACE loads.
-- **Fix**: Add a `case 0x1F` to `signal_x86_64.c` (`unwind_exception_handler`) that decodes the multi-byte NOP length (modrm + SIB + displacement) and advances `RIP` past it. Zero side effects.
+### Technical Deep Dives
 
-### Stage 2 – ACE Init (DELAYED UNREACHED BY STAGE
+| Document | Purpose |
+|----------|---------|
+| [Working Solution](project-information/13-working-solution.md) | Complete patch set, deployment, lessons learned |
+| [ACE-CORE Regression](project-information/14-ace-core-regression.md) | Oct 2026 driver update analysis and fix |
+| [Technical Architecture](technical.md) | Rosetta fixes, anti-cheat port, module swap, graphics pipeline |
+| [Stage 1 Protector Fault](project-information/12-stage1-protector-fault.md) | Root cause analysis of VMProtect NOP fault |
+
+### Reference
+
+| Document | Purpose |
+|----------|---------|
+| [Project History Index](project-information/README.md) | All engineering write-ups in chronological order |
+| [Patch Inventory](patches/README.md) | Every patch with provenance and licensing |
+| [Scripts Reference](scripts/README.md) | Build, swap, bottle, launch, capture scripts |
+| [FineWine Runtime Format](finewine-runtime-format.md) | Describing custom Wine builds for FineWine app |
+
+---
+
+## Scope & Ethics
+
+> ⚠️ **Important Disclaimers**
+>
+> - **No anti-cheat bypass** — Changes Wine environment so game's own anti-cheat runs uninterrupted
+> - **No in-game advantage** — Pure compatibility work (same category as Valve's Proton on Linux)
+> - **No DRM circumvention** — Requires licensed game and licensed CrossOver (for Patcher)
+> - **Terms of Service risk** — Running in unsupported configuration may violate game ToS
+> - **No affiliation** — Not associated with Gryphline/Hypergryph, Tencent, CodeWeavers, or Apple
+> - **No redistribution** — Repository contains no CrossOver, GPTK, or game files
+
+---
+
+## Contributing
+
+Contributions welcome for:
+- Build/deploy script improvements
+- Testing on more Apple Silicon chips and macOS versions
+- FineWine app enhancements
+- Documentation improvements
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+
+The two Rosetta signal-handling fixes are general CrossOver-on-Apple-Silicon bugs worth reporting to CodeWeavers (WineHQ Bug 45083 is the reference).
+
+---
+
+## License
+
+- **Wine patches:** LGPL-2.1 (upstream Wine license)
+- **dw-proton derived patches:** LGPL-2.1 (per dw-proton licensing)
+- **Application code (FineWine/Patcher):** MIT License
+- **Documentation:** CC-BY-4.0
+
+See individual files for exact licensing.
+
+---
+
+## Links
+
+- **GitHub Repository:** [stoicswe/Endfield_FineWine](https://github.com/stoicswe/Endfield_FineWine)
+- **Releases:** [Latest Downloads](https://github.com/stoicswe/Endfield_FineWine/releases)
+- **Project Website:** [endfield-finewine.web.app](https://endfield-finewine.web.app)
+- **Issues:** [Bug Reports & Feature Requests](https://github.com/stoicswe/Endfield_FineWine/issues)
+- **Discussions:** [Community Discussion](https://github.com/stoicswe/Endfield_FineWine/discussions)

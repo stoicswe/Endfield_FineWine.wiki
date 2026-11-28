@@ -1,599 +1,96 @@
-# Endfield_FineWine Development Documentation
-
-*Version 1.0 – 2026‑11‑23*  
-
----  
+# Endfield_FineWine — Development Documentation
 
 ## Table of Contents
 
-1. [Development Environment Setup](#1-development-environment-setup)  
-2. [Coding Standards and Guidelines](#2-coding-standards-and-guidelines)  
-3. [Project Structure and Architecture](#3-project-structure-and-architecture)  
-4. [Testing Procedures](#4-testing-procedures)  
-5. [CI/CD Pipeline](#5-ci-cd-pipeline)  
-6. [Contribution Guidelines](#6-contribution-guidelines)  
-8. [Debugging and Troubleshooting](#7-debugging-and-troubleshooting)  
-9. [Build and Release Processes](#8-build-and-release-processes)  
-9. [Code Review Procedures](#10-code-review-procedures)  
-10. [Links to Development Tools](#11-links-to-development-tools)  
+1. [Project Overview](#project-overview)
+2. [Development Environment Setup](#development-environment-setup)
+3. [Coding Standards & Guidelines](#coding-standards--guidelines)
+4. [Project Structure & Architecture](#project-structure--architecture)
+5. [Testing Procedures](#testing-procedures)
+6. [CI/CD Pipeline](#ci-cd-pipeline)
+7. [Contribution Guidelines](#contribution-guidelines)
+8. [Debugging & Troubleshooting Tips](#debugging--troubleshooting-tips)
+9. [Build & Release Processes](#build-and-release-processes)
+10. [Code Review Procedures](#code-review-procedures)
+11. [Links to Development Tools](#links-to-development-tools)
 
----  
+---
 
-## 1. Development Environment Setup
+## 1. Project Overview
 
-### 1.1 System Requirements
+**Name:** `Endfield_FineWine`  
+**Description:** Runs *Arknights: Endfield* on Apple Silicon macOS using a custom‑patched CrossOver Wine. The repository contains two intertwined projects:
 
-| Component | Minimum | Recommended |
-|-----------|---------|-------------|
-| **OS** | macOS 15 (Sequoia) or macOS 26 (Tahoe) | macOS 26 (Tahoe) |
-| **CPU** | Apple Silicon (M1/M2/M3/M4) | Apple Silicon M3 (24 GB) |
-| **Memory** | 16 GB | 24 GB |
-| **Disk** | 10 GB free | 30 GB free (for build artefacts) |
-| **Tools** | Homebrew, Xcode Command Line Tools, `git` | Homebrew, Xcode 15+, `git` 2.45+, `clang` 15+, `llvm` 15+, `bison` 3.8+, `meson` 1.2+, `flex` 2.6+, `clang-format`, `clang-tidy`, `swift`, `swiftlint`, `swiftformat` |  
+| Project | What it is | Needs CrossOver |
+|---------|------------|-----------------|
+| **FineWine (standalone)** | Menu‑bar app with its own Wine runtime. No CrossOver required. | None |
+| **FineWine Patcher** | Patches a licensed CrossOver 26.3 so the game’s protection and ACE anti‑cheat run uninterrupted. Your original CrossOver stays untouched. | Yes (CrossOver 26.3 licensed) |
 
-### 1.2 Installing the Toolchain
+Both share the goal of running *Arknights: Endfield* on an Apple Silicon Mac. The full engineering write‑up lives in `docs/` and the detailed guides in `README.md`.
+
+⚠️ **Scope & ethics:** Compatibility work only – no DRM circumvention, no modified game logic. Running in unsupported configurations may violate the game’s Terms of Service. Not affiliated with Gryphline/Hypergryph, Tencent, CodeWeavers, or Apple. Repository does **not** contain CrossOver, Apple’s Game Porting Toolkit, or any game.
+
+[![build](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/build.yml)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/build.yml) · [![nightly](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/nightly.yml)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/nightly.yml) · [![Generate Wiki](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/update-wiki.yml)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/update-wiki.yml)
+
+---
+
+## 2. Development Environment Setup
+
+### 2.1 Hardware Requirements
+
+- **Mac:** Apple Silicon (M‑series). Intel is **not supported**.
+- **Recommended machine:** Actively cooled (e.g., MacBook Pro, Mac Studio, Mac mini). A MacBook Air is **not recommended** – it has no active cooling fans and overheats quickly.
+- **Memory:** At least 16 GB unified memory (24 GB preferred). On 16 GB machines, memory is the primary bottleneck, not the GPU.
+
+### 2.2 macOS Version
+
+Tested on macOS **26.5**, **27.0**. Minimum recommended: **macOS 15 (Sequoia) or newer**.
+
+### 2.3 Rosetta 2
+
+Required because CrossOver Wine is an **x86_64 build translated by Rosetta 2** to ARM64. Install:
+
+```bash
+softwareupdate --install-rosetta --agree-to-license
+```bash
+
+### 2.4 Toolchain & Packages
 
 ```bash
 
-# 1️⃣ Install Homebrew (if not already present)
+# Toolchain
 
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+brew install bison gcenx/wine/cx-llvm flex mingw-w64 pkgconfig
 
-# 2️⃣ Install required Homebrew packages
+# Runtime libraries
 
-brew install \
-    git \
-    clang \
-    clang-format \
-    clang-tidy \
-    bison \
-    meson \
-    flex \
-    python3 \
-    ninja \
-    ninja-build \
-    pkg-config \
-    gnutls \
-    freetype \
-    sdl2 \
-    gnutls \
-    libpng \
-    mpg123 \
-    libcurl \
-    libjpeg-turbo \
-    libwebp \
-    libvpx \
-    libtheora \
-    libx264 \
-    libx265 \
-    libav \
-    libavformat \
-    libavutil \
-    libswscale \
-    libavcodec \
-    libavfilter \
-    libavdevice \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
-    libavfilter \
-    libavresample \
-    libavplay \
-    libavformat \
-    libavdevice \
+brew install freetype gnutls molten-vk sdl2
+
+# Optional (highly recommended for performance)
+
+brew install apple-gaming-toolkit   # Game Porting Toolkit 4 (GPTK4)
+```python
+
+- **Xcode Command Line Tools:** `xcode-select --install`
+- **Python:** Standard library; may need `pip install meson glslang` for DXVK/MoltenVK.
+- **Homebrew:** Apple Silicon (`/opt/homebrew`).
+
+### 2.5 Dependencies
+
+No external dependencies listed; relies on system libraries (`pkg-config`, `git`, `make`, `flex`). Ensure `bison ≥ 3.0` (system `bison` is 2.3).
+
+### 2.6 Disk Space
+
+- Prefer **APFS** or **Mac OS Extended (HFS+)** volumes.
+- Each new prefix needs ~755 MB before installation; leave **≥ 1.5 GB** free on the drive.
+
+---
+
+## 3. Coding Standards & Guidelines
+
+- **Language:** Python (scripts and core logic); C++/Swift for the Patcher GUI.
+- **Guard clauses:** Use `#ifdef __x86_64__` for Rosetta‑specific code (the int3 hack and NOP skips only exist in x86_64 Wine).
+- **File ownership:** Do **not** add CrossOver-owned files to the repository or releases. Only swap the three patched modules inside the bundle.
+- **Signing:** All Mach‑O files require `codesign --force --sign - --preserve-metadata=entitlements <file>`. Ad‑hoc signatures are used for swapped binaries (no Team ID certificate).
+- **Quarantine:** Remove after modification: `xattr -drs com.apple.quarantine <file>`.
+- **Memory

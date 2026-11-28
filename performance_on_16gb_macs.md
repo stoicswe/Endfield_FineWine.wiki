@@ -1,214 +1,203 @@
-# Endfield_FineWine Documentation
+# Performance on 16 GB Macs
 
-> **Endfield_FineWine** is the community‑maintained solution that enables **Arknights: Endfield** (a Unity IL2CPP game) to run on Apple Silicon macOS using a **custom‑patched CrossOver Wine** build.  
-> It bypasses the VMProtect/TenProtect anti‑tamper, the ACE anti‑cheat, and the Windows‑only graphics stack, rendering the game through Apple’s **D3DMetal** (via DXMT) or **Vulkan** (via MoltenVK).  
+Running **Arknights: Endfield** on an Apple Silicon Mac with 16 GB of unified memory is entirely possible, but memory — not the GPU — is the limiting factor. This guide covers what to expect, which settings work, how to avoid the memory-pressure freeze, and how to monitor your system while playing.
 
----
-
-## Table of Contents
-
-1. [Overview](#overview)  
-2. [Prerequisites](#prerequisites)  
-3. [Installation](#installation)  
-  - 3.1 Build the patched Wine  
-  - 3.2 Deploy into CrossOver (swap modules, code‑signing, quarantine removal)  
-  - 3.3 Create the bottle and install the game  
-4. [Configuration](#configuration)  
-  - 6.1 Graphics backend selection  
-  - 6.2 DLSS, MetalFX, and Metal 4  
-  - 6.3 Ray tracing support  
-5. [Running the game](#running-the-game)  
-  - 6.1 Launch options  
-  - 6.2 Using the Gryphline launcher  
-  - 6.3 Direct launch (unsupported)  
-  - 6.4 Debug logging  
-6. [Advanced topics](#advanced-topics)  
-  - 6.5 GPTK4 integration  
-  - 6.3 Ray tracing support  
-  - 6.4 Metal 4 backend  
-7. [Performance analysis](#performance-analysis)  
-8. [Troubleshooting](#troubleshooting)  
-7. [Advanced topics](#advanced-topics)  
-  - 6.5 GPTK4 integration  
-  - 6.6 Ray tracing support  
-  - 6.7 Metal 4 backend  
-8. [Performance analysis](#performance-analysis)  
-9. [Troubleshooting](#troubleshooting)  
-  - 8.1 Common failures  
-  - 8.2 Debug logging  
-  - 8.3 Specific error codes  
-  - 8.5 Known issues & open questions  
-12. [References & related documentation](#references--related-documentation)  
-12. [Appendices](#appendices)  
+> **Tested machine:** Apple **M4** (MacBook Pro 14", 10-core CPU), **16 GB unified memory**, macOS 27.0, CrossOver 26.2.0 with this project's patched Wine modules, Endfield 1.5.3 in DirectX 11 mode.
+>
+> The reference machine for the rest of this project is an M4 Pro with 24 GB. On 16 GB machines the same settings generally apply, but you have less headroom and must close background applications.
 
 ---
 
-## Overview
+## What to Expect
 
-Arknights: Endfield is a Unity IL2CPP game that ships with **ACE (Anti‑Cheat Expert)**, a kernel‑driver‑based anti‑cheat. On macOS, the game cannot run under stock CrossOver because:
+| Item | 16 GB Mac behavior |
+|------|-------------------|
+| **Playable?** | Yes — at Low to Medium settings it is very playable |
+| **Main bottleneck** | **Unified memory** (CPU and RAM), not the GPU |
+| **GPU usage** | Typically 55–65 % busy — the GPU has headroom |
+| **CPU usage** | One core near 100 % (Rosetta 2 translation + Unity main thread) |
+| **Typical FPS** | ~45–60 FPS on Medium/Low with DXMT + `-force-d3d11` + TAAU |
+| **MacBook Air** | ❌ **Not recommended** — no active cooling leads to severe thermal throttling |
 
-- The **VMProtect/TenProtect** anti‑tamper (`EndfieldBase.dll`) raises execute‑fault exceptions that Wine’s exception handler cannot resolve.  
-- ACE’s kernel driver (`ACE‑BASE.sys`) cannot be loaded, but the user‑mode ACE path can run if the required kernel exports are present.  
-- The graphics stack defaults to **Vulkan** (via MoltenVK) or **DirectX 11** (via DXMT). DX12 is unsupported; DX11 is the recommended path.
+### Why memory is the limit
 
-**Endfield_FineWine** solves these problems by:
+On Apple Silicon, the GPU and CPU share the same pool of RAM (**unified memory**). Endfield allocates roughly **5–6 GB of GPU memory** out of that same 16 GB. A Windows PC with 16 GB of system RAM *plus* a dedicated 8 GB graphics card effectively has more memory available to the game than a 16 GB Mac does.
 
-1. **Applying two Rosetta 2 Rosetta‑2 fixes** to `EndfieldBase.dll` (NOP‑skip and privileged‑instruction handling).  
-2. **Swapping three core Wine modules** (`ntdll.so`, `kernel32.dll`, `ntoskrnl.exe`) with patched versions that implement the missing ACE kernel exports and the int3‑dispatch spoof.  
-3. **Deploying the patched Wine into a copy of CrossOver**, re‑signing the bundle, and removing the quarantine flag so the app can launch.  
-4. **Configuring the graphics backend** (DXMT → D3DMetal) and enabling **DLSS/MetalFX** for upscaling.  
-
-The result is a **fully playable** game that reaches the login screen, runs at 60 fps on an M4 Pro, and is memory‑constrained on 16 GB machines.
-
----
-
-## Prerequisites
-
-| Item | Minimum version | Notes |
-|------|----------------|-------|
-| **macOS** | 15 (Sequoia) or newer | Apple Silicon (M1/M2/M3/M4) required. |
-| **CrossOver** | 26.3 (or 27‑Preview) | Must be the same Wine base version as the patched build. |
-| **Homebrew** | ≥ 4.0 | `brew install bison mingw-w64 meson pkg-config freetype gnutls sdl2` |
-| **Xcode Command Line Tools** | latest | `xcode-select --install` |
-| **Git** | any | for cloning the repository |
-| **Python 3.10+** | for the Patcher.app GUI | `brew install python` |
-| **Apple Developer account** (optional) | – | Required only if you want to sign the patched bundle yourself. |
-
-> **Note:** The patched Wine is **x86_64‑only** (run under Rosetta 2). Native arm64 CrossOver is not supported yet.
+When other applications (browsers, Discord, Creative Cloud, AI assistants) are running, they consume gigabytes that the game needs. macOS then compresses memory and swaps to disk, which causes stuttering and, in the worst case, the **memory-pressure freeze** described below.
 
 ---
 
-## Installation
+## Recommended Settings for 16 GB
 
-### 3.1 Build the patched Wine
+This configuration was measured as "seriously very playable" on a 16 GB M4 with browsers and chat closed:
+
+| Setting | Recommended value | Why |
+|---------|------------------|-----|
+| Graphics Quality | **Very Low** (then customise) | Reduces draw calls and memory |
+| Resolution | **1800×1169** fullscreen ("More Space") | Native Retina resolution; avoids soft scaling |
+| FPS cap | **120** (or **60** if pacing feels uneven) | Caps reduce heat and memory-bandwidth contention |
+| V-Sync | **Off** | Lowers input latency and frame-time variance |
+| Global / Teammate Skill Effects | **Low** | Fewer particles and post-processing |
+| Shadow Quality | **Very Low** | Shadows add draw calls for the CPU-bound main thread |
+| **Texture Quality** | **Medium** (drop to **Low** first if hitching) | Textures live in unified memory — this is the main memory lever |
+| Volumetric Fog | **Off** | Expensive GPU effect |
+| Volumetric Cloud | **Very Low** | Expensive GPU effect |
+| Anisotropic Filtering | **×4** | Minor cost |
+| Ambient Occlusion | **Very Low** | Minor cost |
+| Scene / Ambient Details | **Low** | Reduces draw calls |
+| Vegetation Density | **Low** | Reduces draw calls |
+| Screen Space Reflections | **Off** | GPU cost |
+| Image Enhancement | **NVIDIA DLSS → DLAA** (or Quality if you need frames) | DLSS works through MetalFX on D3DMetal |
+| Sharpening | **0** (or 0.3–0.5 with DLSS) | Sharpness for free |
+| NVIDIA Reflex | **On** | Lowers latency |
+| Contact Shadows | **On** | Minor cost |
+
+> **High Resolution Mode** (CrossOver bottle Advanced Settings) causes a white screen — leave it **off**. It would also quadruple the pixel count.
+
+### What each lever costs on a Mac
+
+- **Texture Quality** — the main *memory* lever. Textures occupy unified memory. Lower this first if large areas hitch or freeze.
+- **Shadows, Scene Details, Vegetation Density** — add draw calls, which load the already-bottlenecked Unity main thread under Rosetta 2.
+- **Resolution / anti-aliasing** — GPU work. The GPU usually has headroom on 16 GB Macs, so you can spend spare GPU capacity on image quality rather than draw-call-heavy settings.
+- **Frame cap** — 120 FPS is fine if it holds; a 60 FPS cap gives steadier pacing when the system is under memory pressure.
+
+---
+
+## Graphics Backend Recommendations for 16 GB
+
+### DXMT + DirectX 11 (recommended for memory)
+
+DXMT uses roughly **half the RAM** of the D3DMetal path (~8–12 GB vs ~16 GB), which directly relieves compressor and page-in pressure on 16 GB machines.
+
+- **Backend:** `DXMT` (`CX_GRAPHICS_BACKEND=dxmt`)
+- **Launch flag:** `-force-d3d11` (use the Gryphline launcher's **Launch with DirectX 11**)
+- **Upscaler:** **TAAU** or **AMD FSR3** on CrossOver 26.3's stock DXMT 0.80 (DLSS is broken until the NGX resource-parameter fix is applied)
+- **DLSS:** Only with a DXMT build containing the [NGX fix](https://github.com/3Shain/dxmt/pull/235)
+
+### Vulkan (alternative, lower GPU memory)
+
+Vulkan through MoltenVK uses about **half the GPU memory** of DX11/DXMT and can feel smoother, but there is no DLSS under Vulkan (use TAAU or AMD FSR3 instead).
+
+- Launch with: `GFXARGS=-force-vulkan scripts/launch-endfield.sh`
+- Best settings measured: FPS 60, V-Sync off, Texture Quality **High**, FSR3 → Native AA, Frame Generation off
+
+> DirectX 12 does not work under CrossOver 26.3 (`vkd3d` cannot compile the game's DXIL shaders → white screen). Do not force DX12.
+
+---
+
+## Step-by-Step: Before You Launch
+
+1. **Quit background applications.** Browsers (Chrome, Safari), Discord, Creative Cloud, AI assistants, and any other heavy apps should be closed. In the measured session with other apps open, swap reached 6.8 GB and the game froze; with them closed, the same machine was "seriously very playable."
+2. **Use the patched CrossOver app.** Launch from `/Applications/CrossOver_Endfield_Patch.app`, not the stock CrossOver.
+3. **Select DirectX 11.** In the Gryphline launcher, choose **Launch with DirectX 11** from the dropdown next to Start.
+4. **Enable MSync.** MSync is configured by `scripts/create-bottle.sh` and should be on in the bottle's Advanced Settings.
+5. **Apply the settings above.** Start with Very Low and raise Texture Quality to Medium if memory allows.
+
+---
+
+## Monitoring Your System While Playing
+
+Use these commands in Terminal to check whether you are approaching memory pressure:
 
 ```bash
 
-# 1️⃣ Clone the repository (replace <url> with your fork or the official repo)
+# Swap usage
 
-git clone https://github.com/stoicswe/Endfield_FineWine.git
-cd Endfield_FineWine
+sysctl vm.swapusage
 
-# 2️⃣ Install Homebrew dependencies
+# System-wide free memory percentage
 
-brew install bison mingw-w64 meson pkg-config freetype gnutls sdl2
+memory_pressure | tail -1
 
-# 3️⃣ Build the 64‑bit Wine (x86_64 under Rosetta)
+# Largest memory consumers
 
-./scripts/build-wine.sh all
-```yaml
+top -l 1 -o mem -n 10 -stats command,mem
 
-**What the script does**
+# GPU utilization and memory
 
-| Step | Description |
-|------|-------------|
-| `deps` | Installs Homebrew packages (`bison`, `mingw-w64`, `meson`, …). |
-| `fetch` | Downloads CrossOver 26.3 source tarball (`crossover-sources-26.3.0.tar.gz`). |
-| `apply` | Applies the 24‑patch series (`patches/x64/…`) that implement the Rosetta 2 fixes and the dw‑proton ACE patches. |
-| `configure` | Runs `./configure` with `--enable-win64 --with-vulkan --disable-tests` (no 32‑bit support). |
-| `build` | Compiles `wine64` and `wine32on64` using Apple’s clang (or Homebrew clang). |
+ioreg -r -d 1 -w 0 -c IOAccelerator \
+  | grep -oE '"(Device Utilization %|In use system memory)"=[0-9]+'
 
-**Important notes**
+# Per-thread CPU of the game
 
-- The script forces the compiler to `arch -x86_64` so the `win32on64` modules are built for Rosetta.  
-- The build produces `wine64` (64‑bit) and `wine32on64` (32‑bit under Rosetta).  
-- The output is placed in `build/wine64/` and `build/wine32on64/`.
-
-### 3.2 Deploy into CrossOver
-
+ps -M -p "$(pgrep -f 'Endfield[.]exe' | head -1)"
 ```bash
 
-# 1️⃣ Make a copy of the installed CrossOver.app (must match the Wine base version)
+### What the numbers mean
 
-cp -a /Applications/CrossOver.app /Applications/CrossOver_Endfield_Patch.app
-
-# 2️⃣ Swap the three patched modules into the copy
-
-./scripts/swap-into-crossover.sh
-```text
-
-**What `swap-into-crossover.sh` does**
-
-| Action | Details |
-|--------|---------|
-| **Copy** | `cp -a /Applications/CrossOver.app /Applications/CrossOver_Endfield_Patch.app` |
-| **Patch modules** | Copies `ntdll.so`, `kernel32.dll`, `ntoskrnl.exe` from the Wine build into `Contents/SharedSupport/CrossOver/lib/wine/`. |
-| **Patch bundle identifier** | Changes `CFBundleIdentifier` from `com.codeweavers.CrossOver` to `com.codeweavers.CrossOvEF`. |
-| **Patch launcher archives** | Updates `Menu Helper.cpbz2` and `Bottle Helper.cpbz2` so they always launch the patched CrossOver. |
-| **Code‑sign & quarantine** | `codesign --force --deep --sign - CrossOver_Endfield_Patch.app` <br> `xattr -drs com.apple.quarantine CrossOver_Endfield_Patch.app` |
-| **Verify** | `codesign --verify --deep --strict CrossOver_Endfield_Patch.app` |
-
-> **Important** – The script preserves the original CrossOver.app, so you can keep both versions side‑by‑side.
-
-### 3.3 Create the bottle and install the game
-
-```bash
-
-# 1️⃣ Create a new bottle (Windows 11 64‑bit, D3DMetal backend, DLSS on)
-
-./scripts/create-bottle.sh \
-  --name "Arknights Endfield" \
-  --backend d3dmetal \
-  --dlss on \
-  --msync on
-
-# 2️⃣ Install the Gryphline launcher (download from https://endfield.gryphline.com)
-
-# Use CrossOver → Arknights Endfield → Install Application into Bottle
-
-# 3️⃣ Launch the game from the bottle’s “Start” button (or via the direct wine command)
-
-CX_LOG="$HOME/endfield-debug/$(date +%s)/cxlog.txt"
-"$CXBIN/wine" --bottle "Arknights Endfield" \
-  --debugmsg "+loaddll,+seh,+process,+module,+loaddll" \
-  --wait-children \
-  "C:/Program Files/GRYPHLINK/Launcher.exe"
-```bash
-
-**Key points**
-
-- The bottle’s `cxbottle.conf` will contain `CX_GRAPHICS_BACKEND=d3dmetal`, `DXMT_ENABLE_NVEXT=1`, `WINEMSYNC=0`.  
-- The game’s own graphics settings must be set to **Launch with DirectX 11** (the launcher dropdown).  
-- The game’s own `Endfield.exe` will be launched via the launcher; direct `Endfield.exe` launches are **not supported** and may produce a black screen.
+| Metric | Healthy | Warning |
+|--------|---------|---------|
+| Swap used | Under ~4 GB | Climbing past ~6 GB |
+| Free memory | 20–30 %+ | Near zero |
+| GPU memory in use | 3–6 GB | Approaching 8 GB+ |
+| GPU busy | 50–70 % | Sustained 95–100 % with stutters |
+| Game main thread | ~100 % of one core | Normal under Rosetta 2 |
 
 ---
 
-## Configuration
+## The Memory-Pressure Freeze
 
-### 6.1 Graphics backend selection
+### Symptoms
 
-CrossOver’s **Advanced Settings** expose the `CX_GRAPHICS_BACKEND` key. The recommended values for Endfield are:
+- The **picture freezes** while **the sound keeps playing**
+- The game never recovers on its own
+- GPU memory in use collapses (e.g., from 5.4 GB to 0.4 GB)
+- No new output in `Player.log` after assets finish loading
+- Disk paging has calmed down, but the stall persists
 
-| Backend | When to use | Notes |
-|---------|-------------|-------|
-| `d3dmetal` | Default for Endfield (DX11 → Metal). | Uses the GPTK 4 D3DMetal shim; works with DLSS/MetalFX. |
-| `dxmt` | DirectX 11 → Metal translation layer. | Best performance on M4 Pro; lower RAM usage (~8‑12 GB). |
-| `dxvk` | Vulkan → MoltenVK. | Works but higher memory usage; not recommended unless you prefer Vulkan. |
-| `wined3d` | Wine’s built‑in D3D11 implementation. | Not recommended; slower and higher RAM usage. |
+### What to do
 
-**How to set it**
+1. **Force-quit `Endfield.exe`** — progress is saved server-side, so you will not lose progress.
+2. **Free memory** — quit background applications.
+3. **Relaunch** the game.
 
-*Via the GUI*: **Advanced Settings → Graphics → Backend** → select the desired backend.  
-*Via CLI*: `CX_GRAPHICS_BACKEND=dxmt ./scripts/create-bottle.sh …`  
+### Early warning
 
-### 6.2 DLSS, MetalFX, and Metal 4
+Watch swap climbing past **~6 GB** with free memory near zero. If you see that, lower Texture Quality, close more apps, or cap the frame rate to 60 FPS before a freeze occurs.
 
-| Feature | How to enable | What it does |
-|---------|---------------|--------------|
-| **DLSS (MetalFX)** | Set `DXMT_ENABLE_NVEXT=1` in the bottle’s `cxbottle.conf` (or enable “DLSS through MetalFX” in the GUI). | Upscales the rendered frame using Apple’s MetalFX temporal scaler. |
-| **Metal 4 (GPTK 4)** | Install **Apple’s Game Porting Toolkit 4** (download from Apple’s developer site) and run the **GPTK4 installer** on the patched CrossOver bundle. | Converts DirectX 12 → Metal 4, adds frame‑generation, and improves shader compilation. |
-| **DLSS on DXMT** | `DXMT_ENABLE_NVEXT=1` in `cxbottle.conf`. | Enables DLSS on the DXMT backend (requires the NGX resource‑parameter fix, see §6.2). |
+---
 
-> **Important** – The **DXMT** backend does **not** support Metal 4 directly; you must use the **MetalFX** path (DLSS) for upscaling.
+## Metal Performance HUD (optional)
 
-### 6.3 Ray tracing support
+You can view real-time FPS, frame timing, and Metal memory directly on screen:
 
-| API | Current status | How to enable |
-|-----|----------------|---------------|
-| **Vulkan** | Fully supported via **MoltenVK** (patched 1.4.2). | Use the **Vulkan** backend (`dxvk`) and enable `VK_KHR_acceleration_structure` + `VK_KHR_ray_query` + `VK_KHR_ray_tracing_pipeline`. |
-| **DirectX 12** | Not implemented in the runtime; white‑screen on DX12. | Not recommended. |
-| **DirectX 11** | Fully supported via **DXMT** (preferred) or **D3DMetal** (less efficient). | Set `CX_GRAPHICS_BACKEND=dxmt` and launch with `-force-d3d11`. |
+```bash
+METAL_HUD=1 ./scripts/create-bottle.sh
+```bash
 
-**What is implemented** (as of 2026‑11‑23)
+Or toggle it in the FineWine Patcher app under **Tools → Metal HUD…**. Restart the bottle after toggling.
 
-- `V
+---
+
+## Troubleshooting
+
+| Problem | Likely cause | Fix |
+|---------|--------------|-----|
+| Game freezes, sound continues | Memory-pressure freeze | Force-quit, close background apps, lower Texture Quality, relaunch |
+| Stuttering in large areas | Texture memory pressure | Drop Texture Quality to Low; close browsers and other apps |
+| Uneven frame pacing | GPU saturated / uncapped frame loop | Cap FPS to 60 in-game or with `D3DM_MAX_FPS=60` |
+| White/blank screen after game update | Renderer reset to DirectX 12 | Launch with **DirectX 11** (`-force-d3d11`) |
+| `unityplayer.dll` missing/corrupt (error 1114) | Wrong D3D DLLs overwritten | Restore stock `d3d11/d3d12/dxgi.dll`; launch via the Gryphline launcher |
+| Game won't launch on MacBook Air | Thermal throttling (no fan) | Use an actively cooled Mac (MacBook Pro, Mac mini, Mac Studio) |
+
+---
+
+## Related Documentation
+
+- [Installation & setup](../installation.md) — building the patched Wine, creating the bottle, installing the game
+- [Graphics & performance](../graphics-performance.md) — backend selection (D3DMetal/DXMT/DXVK) and the optional GPTK4 upgrade
+- [Troubleshooting](../troubleshooting.md) — common failures and fixes
+- [Hardware specs & real-world performance](../performance.md) — FPS targets per chip, thermals, and tuning for the patched CrossOver
+- [Technical architecture](../technical.md) — how the CrossOver patches and graphics pipeline work
+
+---
+
+## Quick Reference Checklist
+
+- [ ] Close all background applications (browsers, Discord, etc.)
+- [ ] Launch from `CrossOver_Endfield_Patch.app`
+- [ ] Use **Launch with DirectX 11** in the Gryphline launcher
+- [ ] Set Texture Quality to **Medium** (or **Low** if you hitch)
+- [ ] Cap FPS to **60** if you experience uneven pacing
+- [ ] Leave **High Resolution Mode off**
+- [ ] Watch swap usage; force-quit and relaunch if the picture freezes with sound still playing

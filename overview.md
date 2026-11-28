@@ -1,232 +1,136 @@
-# Endfield_FineWine — Arknights: Endfield on Apple Silicon
-
-> **Run Arknights: Endfield and other Windows games on Apple Silicon Macs.** This project provides two complementary solutions that share the same goal: making Windows games work on macOS without requiring CrossOver or Rosetta 2 (for the standalone version).
+# Endfield_FineWine — Overview
 
 [![build](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/build.yml/badge.svg)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/build.yml)
 [![nightly](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/nightly.yml/badge.svg)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/nightly.yml)
 [![Generate Wiki Documentation](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/update-wiki.yml/badge.svg)](https://github.com/stoicswe/Endfield_FineWine/actions/workflows/update-wiki.yml)
 
+Run **Arknights: Endfield** and other Windows games on an Apple Silicon Mac. This repository holds two projects that share that goal:
+
+- **[FineWine (standalone)](#finewine-standalone)** — a standalone menu bar app with its own Wine. It needs no CrossOver and no Rosetta 2.
+- **[FineWine Patcher](#finewine-patcher)** — an app that patches a copy of your licensed CrossOver so the game's protection and the **ACE anti-cheat** run on macOS as they do on Windows.
+
+**Project website:** [endfield-finewine.web.app](https://endfield-finewine.web.app)
+
 ---
 
-## 🎯 Project Overview
+## ⚠️ Important Notice
 
-**Endfield_FineWine** enables running **Arknights: Endfield** (and other Windows games) on Apple Silicon Macs by providing two distinct approaches:
+Both projects are provided **as-is**. Neither bypasses anti-cheat: they change the Wine environment so that the game's own anti-cheat services run uninterrupted. Using them is your choice and the risk is yours.
 
-| | **FineWine (Standalone)** | **FineWine Patcher** |
+> [!WARNING]
+> **Scope & ethics:** own the game; this is compatibility work (the same category as Valve's Proton on Linux) — no in-game advantage, no modified game logic, no DRM circumvention. Running a game in an unsupported configuration may violate its Terms of Service. Not affiliated with Gryphline/Hypergryph, Tencent, CodeWeavers, or Apple. The repository does not contain or redistribute CrossOver, Apple's Game Porting Toolkit, or any game.
+
+---
+
+## The Two Projects
+
+| | FineWine (standalone) | FineWine Patcher |
 |---|---|---|
-| **What it is** | A complete, self-contained menu bar app with its own Wine runtime | An app that patches your licensed CrossOver 26.3 to run Endfield |
-| **Needs CrossOver** | ❌ No | ✅ Yes (26.3 or ARM preview, licensed) |
-| **Needs Rosetta 2** | ❌ No (x64 runs through FEX) | ✅ Yes (for x64 variant) |
-| **macOS Requirement** | 26 (Tahoe) or newer | 15 (Sequoia) or newer |
-| **Current State** | Beta | Established way to play Endfield |
-| **Best For** | Users who want a standalone solution without CrossOver | Users who already own CrossOver and want maximum compatibility |
-
-> ⚠️ **Important Disclaimer:** Both tools are provided as-is. Neither bypasses anti-cheat — they modify the Wine environment so the game's own anti-cheat services run uninterrupted. Using them is your choice and the risk is yours. Running a game in an unsupported configuration may violate its Terms of Service.
+| **What it is** | Its own app and Wine runtime | Patches for a CrossOver you own |
+| **Needs CrossOver** | No | Yes, 26.3 (or the ARM preview), licensed |
+| **Needs Rosetta 2** | No (x64 code runs through FEX) | Yes for the x64 variant |
+| **macOS** | 26 or newer | 15 or newer |
+| **State** | Beta | The established way to play Endfield |
+| **Details** | [finewine-app/README.md](finewine-app/README.md) | [patcher-app/README.md](patcher-app/README.md) |
 
 ---
 
-## 🍷 FineWine (Standalone)
+## FineWine (Standalone)
 
-A **menu bar application** that manages Wine prefixes, runs installed programs, and creates Mac apps for each one. Its Wine runtime is built from this repository and includes:
+A menu bar app that manages Wine prefixes, runs the programs installed in them and makes a Mac app for each one. Its Wine runtime is built from this repository: native ARM64 Wine, FEX for x64 and 32-bit programs, DXMT for Direct3D 10/11 on Metal and MoltenVK for Vulkan and Direct3D 12.
 
-- **Native ARM64 Wine** — no Rosetta 2 required
-- **FEX** — for x64 and 32-bit Windows programs
-- **DXMT** — Direct3D 10/11 → Metal translation
-- **MoltenVK** — Vulkan and Direct3D 12 → Metal
+How to build it, how it is put together, and the licences and upstream projects of everything inside it: **[finewine-app/README.md](finewine-app/README.md)**.
 
 ### Quick Start
 
-1. **Download** the latest FineWine zip from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases)
-2. **Unzip** and move `FineWine.app` to `/Applications`
-3. **Open** FineWine — it lives in the menu bar; click to open the manager window
-4. **Create a Prefix** — choose **New Prefix**, pick a profile (Standard or Arknights: Endfield), name it
-5. **Install the Game** — right-click the prefix → **Run Installer…** → select the Windows installer
-6. **Play** — start from the list or menu bar; use **Make Shortcut App** to add to `~/Applications/FineWine`
+1. Download the newest **FineWine** zip from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases), unzip it and move `FineWine.app` to `/Applications`.
+2. Open it. FineWine lives in the menu bar; its manager window opens from there.
+3. Choose **New Prefix**, pick a profile (Standard, or Arknights: Endfield) and give it a name.
+4. Right-click the prefix, choose **Run Installer…** and select the game's Windows installer. The programs it installs appear in the prefix's list.
+5. Start a program from the list or from the menu bar. **Make Shortcut App** puts it in `~/Applications/FineWine` for Finder, Launchpad and the Dock.
 
-> 💡 **Already have the game in CrossOver?** Use **Import CrossOver Bottle…** to create a FineWine prefix from a copy of your bottle (the original is unchanged).
+Already have the game in a CrossOver bottle? **Import CrossOver Bottle…** makes a FineWine prefix from a copy of it; the bottle itself is not changed.
 
-### Key Features
-
-- ✅ **32-bit Windows programs supported** (installers and ordinary programs tested)
-- ✅ **Mac-style file dialogs** (native open/save panels)
-- ✅ **Automatic MetalFX upscaling** and **Game Mode** integration
-- ✅ **MSync** enabled by default for better synchronization performance
-- ✅ **Per-prefix configuration** (Windows version, DPI, graphics backend, DLL overrides)
-
-📖 **Full documentation:** [finewine-app/README.md](finewine-app/README.md)
+> [!NOTE]
+> 32-bit Windows programs run too, which is new: installers and ordinary programs have been tried, 32-bit games have not. See the [detailed readme](finewine-app/README.md).
 
 ---
 
-## 🔧 FineWine Patcher
+## FineWine Patcher
 
-An application that **patches a copy of CrossOver 26.3** so that Arknights: Endfield's protection and the **ACE anti-cheat** run on macOS as they do on Windows. Your original CrossOver installation is never modified.
+An app that turns a copy of **CrossOver 26.3** into a patched build that runs Arknights: Endfield. Your original CrossOver is never changed.
+
+How to build it, how the patches work, and the licences and upstream projects of everything inside it: **[patcher-app/README.md](patcher-app/README.md)**.
 
 ### Quick Start
 
-> ⚠️ **CRITICAL: Order matters for fresh installs!** Patch CrossOver **first**, then create the bottle and install the Gryphline launcher **from the patched app**. CrossOver stamps every launcher with the bundle ID of the CrossOver that created it.
+> [!IMPORTANT]
+> **Fresh installs: order matters.** Patch CrossOver **first**, then create the bottle and install the Gryphline launcher **from the patched app**. CrossOver stamps every program launcher it creates with the bundle identifier of the CrossOver that created it, so a bottle or launcher made in the stock app keeps opening the **stock** CrossOver. Delete launchers the stock app created (`~/Applications/CrossOver/…`) and re-create them from the patched copy.
 
-1. **Install prerequisites:**
-  - [CrossOver 26.3](https://www.codeweavers.com/crossover) (licensed)
-  - Rosetta 2: `softwareupdate --install-rosetta --agree-to-license`
+1. Install [CrossOver 26.3](https://www.codeweavers.com/crossover) (licensed) and Rosetta 2: `softwareupdate --install-rosetta --agree-to-license`.
+2. Download the newest **FineWine Patcher** from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases) and open it.
+3. Choose **Automated Setup…**. It creates the patched copy (`/Applications/CrossOver_Endfield_Patch.app`), optionally installs Apple's GPTK4 / D3DMetal 4 from a copy you download yourself, asks for the Gryphline installer, creates the bottle in the patched app and starts the installer. **Create Patched Copy…** does only the first of these.
+4. Start the game from the Gryphline launcher in the **patched** app with **Launch with DirectX 11** ([docs/installation.md](docs/installation.md#5-run-the-game)).
 
-2. **Download** the latest FineWine Patcher from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases) and open it
-
-3. **Choose Automated Setup…** — it will:
-  - Create the patched copy (`/Applications/CrossOver_Endfield_Patch.app`)
-  - Optionally install Apple's GPTK4 / D3DMetal 4 (from a DMG you provide)
-  - Ask for the Gryphline installer
-  - Create the bottle in the patched app
-  - Start the installer
-
-4. **Run the game** from the Gryphline launcher in the **patched app** using **Launch with DirectX 11**
-
-### Command-Line Alternative
+Building and deploying from the shell instead, without the app:
 
 ```bash
+./scripts/build-wine.sh all          # 1. build the patched Wine
+./scripts/swap-into-crossover.sh     # 2. deploy into a copy of CrossOver
+./scripts/create-bottle.sh           # 3. create the "Arknights Endfield" bottle, then install the launcher into it
+open /Applications/CrossOver_Endfield_Patch.app   # 4. run the game from the patched app
+```
 
-# 1. Build the patched Wine
-
-./scripts/build-wine.sh all
-
-# 2. Deploy into a copy of CrossOver
-
-./scripts/swap-into-crossover.sh
-
-# 3. Create the bottle and install the launcher
-
-./scripts/create-bottle.sh
-
-# 4. Run the game from the patched app
-
-open /Applications/CrossOver_Endfield_Patch.app
-```text
-
-📖 **Full documentation:** [patcher-app/README.md](patcher-app/README.md)  
-📖 **Detailed installation guide:** [docs/installation.md](docs/installation.md)  
-📖 **Troubleshooting:** [docs/troubleshooting.md](docs/troubleshooting.md)
+Full requirements, a manual (auditable) deployment, the bottle setup and launch options: **[docs/installation.md](docs/installation.md)**. Problems: **[docs/troubleshooting.md](docs/troubleshooting.md)**.
 
 ---
 
-## 📊 Performance
+## Performance
 
-### Patched CrossOver (Reference: M4 Pro, 24 GB, macOS 27.0)
+**Patched CrossOver.** Tested on an Apple **M4 Pro** (MacBook Pro 12-core, 24 GB), macOS 27.0, CrossOver 26.2/26.3: **120 FPS on Max settings** with **DXMT + `-force-d3d11`**, about 8–12 GB of RAM. A base M1–M4 with 16 GB reaches about 45–60 FPS on Medium/Low. ⚠️ A **MacBook Air is not recommended** (no active cooling). Expect about 90 °C; performance is bound by CPU and RAM more than by the GPU.
 
-| Configuration | Expected FPS | Notes |
-|---|---|---|
-| **Max Settings, DXMT + `-force-d3d11` + TAAU** | **~120 FPS** | Optimal setup; 8–12 GB RAM |
-| Medium, D3DMetal fallback | ~60 FPS | |
-| Base M1–M4 (16 GB), Medium/Low | ~45–60 FPS | Memory constrained |
+> [!IMPORTANT]
+> **GPTK4 is not a DXMT dependency.** DXMT has its own D3D11→Metal implementation and does not load D3DMetal; GPTK4 only changes the separate D3DMetal path.
+>
+> **DLSS on DXMT depends on the DXMT build.** CrossOver 26.3's bundled DXMT 0.80 has an NGX bug that gives a black screen in Endfield; use **TAAU** or **AMD FSR3** with it. See [DLSS compatibility](docs/technical.md#dlss-under-dxmt-stock-and-patched-builds).
 
-> ⚠️ **MacBook Air not recommended** — no active cooling leads to thermal throttling. Expect ~90°C on Pro models; performance is CPU/RAM bound, not GPU.
+**FineWine standalone.** Measured layer by layer, not yet as game frame rates: on an Apple M3, x64 code under FEX runs integer and memory work at about native speed, and a Direct3D 11 frame of 10,000 draws takes 6.0 ms as ARM64 and 8.3 ms as x64. MSync, automatic MetalFX upscaling and Game Mode are on by default.
 
-### FineWine Standalone (Measured on M3)
+More:
 
-| Metric | ARM64 | x64 (via FEX) |
-|---|---|---|
-| Integer/memory workloads | ~Native speed | ~Native speed |
-| D3D11 frame (10,000 draws) | 6.0 ms | 8.3 ms |
-
-### Key Performance Insights
-
-- **DXMT + `-force-d3d11`** is the recommended graphics path (independent of GPTK)
-- **GPTK4 upgrades D3DMetal only** — does not affect DXMT performance
-- **DLSS on DXMT** requires a specific NGX fix (use TAAU/FSR3 on stock CrossOver 26.3 DXMT 0.80)
-- **16 GB Macs:** Playable at Low/Medium; quit background apps to reduce memory pressure
-
-📖 **Detailed performance analysis:** [docs/performance.md](docs/performance.md)  
-📖 **16 GB Mac guidance:** [docs/14-performance-on-16gb-macs.md](docs/14-performance-on-16gb-macs.md)  
-📖 **Graphics backends & GPTK4:** [docs/graphics-performance.md](docs/graphics-performance.md)
+- [docs/performance.md](docs/performance.md) — FPS targets per chip, thermals, swap pressure and tuning for the patched CrossOver.
+- [docs/14-performance-on-16gb-macs.md](docs/14-performance-on-16gb-macs.md) — 16 GB machines.
+- [docs/project-information/35-keys-with-a-chinese-input-method.md](docs/project-information/35-keys-with-a-chinese-input-method.md) — game keys not working with a Chinese input method selected, and the fix.
+- [docs/project-information/34-proton-features.md](docs/project-information/34-proton-features.md) — what was taken over from Proton (compatibility switches, per-game fixes, the Steam helper), what cannot work on a Mac, and what is left.
+- [docs/project-information/33-rewritten-code-and-16k-pages.md](docs/project-information/33-rewritten-code-and-16k-pages.md) — programs that rewrite code they generated ran the old code on 16K pages (the HoYo launcher crash of issue 128), and the emulator fix.
+- [docs/project-information/32-mac-file-panels.md](docs/project-information/32-mac-file-panels.md) — the Mac's open and save panels in place of Wine's file dialogs.
+- [docs/project-information/31-direct3d-9-on-vulkan.md](docs/project-information/31-direct3d-9-on-vulkan.md) — Direct3D 9 on Vulkan (DXVK): what is built, what was fixed, and where it stopped.
+- [docs/project-information/22-performance.md](docs/project-information/22-performance.md) and [29-performance-analysis.md](docs/project-information/29-performance-analysis.md) — the FineWine runtime's measurements.
 
 ---
 
-## 📚 Documentation Index
+## Documentation
 
-### User Guides
-
-| Document | Description |
+| Document | What it covers |
 |---|---|
-| [Installation & Setup](docs/installation.md) | Complete requirements, build, deploy, bottle creation, game install, launch |
-| [Graphics & Performance](docs/graphics-performance.md) | Backend selection (D3DMetal/DXMT/DXVK), GPTK4, renderer choices |
-| [Troubleshooting](docs/troubleshooting.md) | Common failures and fixes (damaged bundle, white screen, error 1114, etc.) |
-| [Performance on 16 GB Macs](docs/14-performance-on-16gb-macs.md) | Memory-constrained Mac settings, memory-pressure freeze, Vulkan renderer |
-
-### Technical Deep Dives
-
-| Document | Description |
-|---|---|
-| [Technical Architecture](docs/technical.md) | Rosetta 2 fixes, anti-cheat patches, module swap, graphics pipeline |
-| [FineWine Runtime Format](docs/finewine-runtime-format.md) | `runtime.json` format for describing Wine builds to FineWine |
-| [Project Information](docs/project-information/) | Engineering write-ups in chronological order |
-| [Patches Inventory](patches/README.md) | Every patch with source and licensing information |
-
-### Component Documentation
-
-| Component | Documentation |
-|---|---|
-| **FineWine App** | [finewine-app/README.md](finewine-app/README.md) |
-| **FineWine Patcher** | [patcher-app/README.md](patcher-app/README.md) |
-| **Scripts** | [scripts/README.md](scripts/README.md) |
-| **Mod Injection Research** | [mod-injection/README.md](mod-injection/README.md) |
+| [docs/installation.md](docs/installation.md) | Setting up the patched CrossOver: requirements, building, deploying, bottle creation, running the game, debug logging. |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | Common failures and fixes (damaged bundle, white screen, error 1114, launcher crashes, etc.). |
+| [docs/technical.md](docs/technical.md) | How the CrossOver patches work: the two Rosetta 2 fixes, the anti-cheat port, the module swap, the graphics paths. |
+| [docs/finewine-runtime-format.md](docs/finewine-runtime-format.md) | Describing another Wine build so FineWine can use it. |
+| [docs/project-information/](docs/project-information/) | The engineering write-ups, in the order the work was done. |
+| [patches/README.md](patches/README.md) | Every patch and where it came from. |
 
 ---
 
-## 🛠️ Requirements Summary
+## Contributing
 
-| Requirement | FineWine Standalone | FineWine Patcher |
-|---|---|---|
-| **Mac** | Apple Silicon (M-series) | Apple Silicon (M-series) |
-| **macOS** | 26 (Tahoe) or newer | 15 (Sequoia) or newer |
-| **CrossOver** | Not needed | 26.3 (licensed) |
-| **Rosetta 2** | Not needed | Required (`softwareupdate --install-rosetta`) |
-| **Xcode CLT** | For building only | For building only |
-| **Homebrew** | For building only | For building only |
-| **Disk Space** | ~5 GB for build | ~5 GB for build |
-| **Build Time** | 20–60 minutes | 20–60 minutes |
+PRs that improve the build and deploy scripts, the apps, and testing on more chips and macOS versions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). The two Rosetta signal-handling fixes are general CrossOver-on-Apple-Silicon bugs and are worth reporting to CodeWeavers (WineHQ bug 45083 is the reference).
 
 ---
 
-## 🤝 Contributing
+## Related Links
 
-Contributions are welcome! Areas where help is especially appreciated:
-
-- **Build & deploy scripts** improvements
-- **App enhancements** (FineWine menu bar app, Patcher GUI)
-- **Testing** on more Apple Silicon chips and macOS versions
-- **Documentation** improvements and translations
-
-📖 **Contributing guide:** [CONTRIBUTING.md](CONTRIBUTING.md)
-
-> **Note on Rosetta fixes:** The two Rosetta 2 signal-handling fixes are general CrossOver-on-Apple-Silicon bugs worth reporting to CodeWeavers (WineHQ bug 45083 is the reference).
-
----
-
-## 🔗 Quick Links
-
-| Resource | Link |
-|---|---|
-| **Project Website** | [endfield-finewine.web.app](https://endfield-finewine.web.app) |
-| **GitHub Repository** | [github.com/stoicswe/Endfield_FineWine](https://github.com/stoicswe/Endfield_FineWine) |
-| **Releases / Downloads** | [Latest Releases](https://github.com/stoicswe/Endfield_FineWine/releases) |
-| **Issues / Bug Reports** | [GitHub Issues](https://github.com/stoicswe/Endfield_FineWine/issues) |
-| **Discussions** | [GitHub Discussions](https://github.com/stoicswe/Endfield_FineWine/discussions) |
-| **YouTube Demo** | [Watch on YouTube](https://www.youtube.com/watch?v=baokvOArBKc) |
-
----
-
-## ⚖️ Scope & Ethics
-
-- **Own the game** — this is compatibility work (same category as Valve's Proton on Linux)
-- **No in-game advantage** — no modified game logic, no DRM circumvention
-- **Not affiliated** with Gryphline/Hypergryph, Tencent, CodeWeavers, or Apple
-- **No redistribution** of CrossOver, Apple's Game Porting Toolkit, or any game files
-- **Running in unsupported configuration** may violate Terms of Service — your choice, your risk
-
----
-
-## 📄 License
-
-This project is licensed under the terms specified in [LICENSE](LICENSE). The Wine patches are LGPL-2.1 licensed (matching Wine). Third-party components retain their original licenses — see [patches/README.md](patches/README.md) for the full inventory.
-
----
-
-*Last updated: 2026-09-28 | [Edit this page](https://github.com/stoicswe/Endfield_FineWine/edit/main/docs/overview.md)*
+- [Releases](https://github.com/stoicswe/Endfield_FineWine/releases) — downloads for FineWine and FineWine Patcher
+- [Project website](https://endfield-finewine.web.app)
+- [GitHub repository](https://github.com/stoicswe/Endfield_FineWine)
+- [Issues](https://github.com/stoicswe/Endfield_FineWine/issues) — bug reports and feature requests
