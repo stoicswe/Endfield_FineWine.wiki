@@ -1,36 +1,17 @@
-# Endfield_FineWine Development Documentation
+# Endfield_FineWine — Development Documentation
 
 ## Table of Contents
 
-1. [Project Overview](#project-overview)
-2. [Development Environment Setup](#development-environment-setup)
-3. [Project Structure & Architecture](#project-structure--architecture)
-4. [Coding Standards & Guidelines](#coding-standards--guidelines)
-5. [Build System & Release Process](#build-system--release-process)
-6. [Testing Procedures](#testing-procedures)
-7. [CI/CD Pipeline](#cicd-pipeline)
-8. [Debugging & Troubleshooting](#debugging--troubleshooting)
-9. [Contribution Guidelines](#contribution-guidelines)
-10. [Code Review Procedures](#code-review-procedures)
-11. [Development Tools & Resources](#development-tools--resources)
-
----
-
-## Project Overview
-
-**Endfield_FineWine** enables running *Arknights: Endfield* (and other Windows games) on Apple Silicon Macs through two complementary approaches:
-
-| Component | Description | Requirements |
-|-----------|-------------|--------------|
-| **FineWine (standalone)** | Menu bar app with native ARM64 Wine, FEX for x86_64/32-bit, DXMT for D3D11→Metal, MoltenVK for Vulkan/D3D12 | macOS 26+, no CrossOver, no Rosetta 2 |
-| **FineWine Patcher** | Patches a licensed CrossOver 26.3 to run Endfield with ACE anti-cheat support | CrossOver 26.3 (licensed), Rosetta 2, macOS 15+ |
-
-### Key Technical Achievements
-
-- **Two novel Rosetta 2 fixes** in `ntdll` signal handling (multi-byte NOP skip + privileged instruction classification)
-- **ACE anti-cheat compatibility** via dw-proton patch port (17 ntoskrnl.exe backports, int3 dispatcher spoof, QPC timing)
-- **Surgical module swap** architecture (only 3 core modules replaced in CrossOver)
-- **Graphics pipeline**: DXMT + `-force-d3d11` for optimal performance (120 FPS on M4 Pro)
+- [Development Environment Setup](#development-environment-setup)
+- [Coding Standards and Guidelines](#coding-standards-and-guidelines)
+- [Project Structure and Architecture](#project-structure-and-architecture)
+- [Testing Procedures](#testing-procedures)
+- [CI/CD Pipeline](#cicd-pipeline)
+- [Contribution Guidelines](#contribution-guidelines)
+- [Debugging and Troubleshooting Tips](#debugging-and-troubleshooting-tips)
+- [Build and Release Processes](#build-and-release-processes)
+- [Code Review Procedures](#code-review-procedures)
+- [Development Tools and Resources](#development-tools-and-resources)
 
 ---
 
@@ -38,373 +19,183 @@
 
 ### Prerequisites
 
-```bash
+| Component | Requirement | Notes |
+|-----------|-------------|-------|
+| **Mac** | Apple Silicon (M-series) | Intel not supported |
+| **macOS** | 15 (Sequoia) or newer recommended | Tested on macOS 27.0 and 26.5 |
+| **Rosetta 2** | Required | `softwareupdate --install-rosetta --agree-to-license` |
+| **CrossOver** | 26.3 specifically | Licensed install from codeweavers.com |
+| **Xcode CLT** | `xcode-select --install` | Required for build tools |
+| **Homebrew** | `/opt/homebrew` (Apple Silicon) | `brew.sh` |
+| **Disk / time** | ~5 GB for build tree | Build takes ~20–60 min |
 
-# macOS version
-
-macOS 15 (Sequoia) or newer (tested on 26.5, 27.0)
-
-# Hardware
-
-Apple Silicon (M1/M2/M3/M4 series)
-16 GB+ unified memory recommended
-
-# Required tools
-
-xcode-select --install                    # Xcode Command Line Tools
-brew install git                          # Git
-brew install bison mingw-w64 meson pkg-config  # Build dependencies
-
-# Rosetta 2 (required for x86_64 Wine build)
-
-softwareupdate --install-rosetta --agree-to-license
-
-# CrossOver 26.3 (licensed) - for patcher development
-
-# Download from: https://www.codeweavers.com/crossover
+### Build Dependencies
 
 ```bash
 
-### Repository Setup
+# Install Homebrew dependencies
+
+brew install bison gcenx/wine/cx-llvm flex mingw-w64 pkgconfig
+brew install freetype gnutls molten-vk sdl2
+
+# Verify bison version (must be ≥ 3.0)
+
+which bison  # Must NOT be /usr/bin/bison
+```bash
+
+### Source Acquisition
 
 ```bash
 
 # Clone the repository
 
-git clone https://github.com/stoicswe/Endfield_FineWine.git
+git clone <your-fork-url> Endfield_FineWine
 cd Endfield_FineWine
 
-# Verify submodules (if any)
+# Download CrossOver 26.3 Wine source
 
-git submodule update --init --recursive
+./scripts/build-wine.sh deps       # Homebrew: bison, mingw-w64, meson, pkg-config, ...
+./scripts/build-wine.sh fetch      # download CrossOver 26.3 Wine source (~142 MB)
 ```bash
 
-### Build Environment Verification
-
-```bash
-
-# Verify toolchain
-
-clang --version
-bison --version  # Must be >= 3.0 (Homebrew bison, not system /usr/bin/bison)
-meson --version
-x86_64-w64-mingw32-gcc --version
-
-# Verify CrossOver installation
-
-ls /Applications/CrossOver.app
-defaults read /Applications/CrossOver.app/Contents/Info.plist CFBundleShortVersionString
-
-# Should output: 26.3.0
+### Build Environment Configuration
 
 ```bash
 
-### Environment Variables
+# Set up environment variables (from GabLeRoux build_local.sh)
 
-```bash
-
-# Add to ~/.zshrc or ~/.bash_profile
-
-export PATH="/opt/homebrew/bin:/opt/homebrew/opt/bison/bin:$PATH"
-export MACOSX_DEPLOYMENT_TARGET=10.14
+export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Library/Apple/usr/bin"
+export CC="$(brew --prefix cx-llvm)/bin/clang"
+export CXX="${CC}++"
 export BISON="$(brew --prefix bison)/bin/bison"
-```bash
-
----
-
-## Project Structure & Architecture
-
-### Repository Layout
-
+export MACOSX_DEPLOYMENT_TARGET=10.14
+export BUILDROOT="$PWD/build"
+export INSTALLROOT="$PWD/install"
 ```python
-Endfield_FineWine/
-├── .github/
-│   ├── workflows/           # CI/CD pipelines
-│   │   ├── build.yml        # Main build workflow
-│   │   ├── nightly.yml      # Nightly builds
-│   │   └── update-wiki.yml  # Wiki documentation generator
-│   └── scripts/             # GitHub Actions helper scripts
-│
-├── docs/                    # User & developer documentation
-│   ├── installation.md      # Installation guide
-│   ├── troubleshooting.md   # Common issues & fixes
-│   ├── technical.md         # Technical architecture
-│   ├── performance.md       # Performance benchmarks
-│   ├── graphics-performance.md
-│   ├── finewine-runtime-format.md
-│   ├── notproton.md         # Steam/NotProton integration
-│   └── project-information/ # Engineering write-ups (00-35)
-│
-├── finewine-app/            # FineWine standalone app (Swift/SwiftUI)
-│   ├── Sources/
-│   │   ├── FineWineCore/    # Core logic
-│   │   ├── FineWineUI/      # SwiftUI views
-│   │   └── FineWineRuntime/ # Runtime integration
-│   ├── Resources/
-│   ├── Tests/
-│   ├── Package.swift
-│   └── README.md
-│
-├── patcher-app/             # FineWine Patcher app (Swift/SwiftUI)
-│   ├── Sources/
-│   │   ├── FineWinePatcher/
-│   │   │   ├── PatcherEngine.swift
-│   │   │   ├── ContentView.swift
-│   │   │   ├── ModChain.swift
-│   │   │   └── ...
-│   ├── Resources/
-│   ├── Tests/
-│   ├── Package.swift
-│   └── README.md
-│
-├── patches/                 # Wine patches (organized by target)
-│   ├── x64/
-│   │   ├── stage1-macos/    # Rosetta 2 fixes (2 patches)
-│   │   ├── stage2-dwproton/ # dw-proton ACE patches
-│   │   │   ├── em-backports/    # 17 ntoskrnl.exe functions
-│   │   │   ├── misc/            # int3 hack, NtDelayExecution QPC
-│   │   │   └── ace-core/        # ACE-CORE regression fixes
-│   │   └── moltenvk/        # MoltenVK patches
-│   ├── ARM/                 # CrossOver ARM patches
-│   ├── dxvk/                # DXVK patches
-│   ├── dxmt/                # DXMT patches
-│   ├── fex/                 # FEX patches
-│   ├── runtime/             # FineWine runtime patches
-│   ├── moltenvk/            # MoltenVK patches (ray tracing, DLSS)
-│   └── README.md            # Patch inventory & licensing
-│
-├── scripts/                 # Build, deploy, and utility scripts
-│   ├── build-wine.sh        # Main Wine build script
-│   ├── build-wine-arm.sh    # ARM Wine build
-│   ├── build-finewine-runtime.sh
-│   ├── build-fex.sh
-│   ├── build-dxmt.sh
-│   ├── build-moltenvk.sh
-│   ├── swap-into-crossover.sh    # Deploy patched modules to CrossOver
-│   ├── create-bottle.sh     # Create & configure game bottle
-│   ├── launch-endfield.sh   # Launch game with debug options
-│   ├── notproton-register.sh # NotProton integration
-│   ├── 01-capture-failure.sh # Debug log capture
-│   ├── lib/                 # Shared libraries
-│   │   ├── fex-pkg_resources.py
-│   │   ├── glib-pyshim/
-│   │   ├── make-game-loader.sh
-│   │   ├── build-steam-helper.sh
-│   │   └── menu-helper.sh
-│   └── README.md
-│
-├── runtime-extras/          # Additional runtime components
-│   ├── steam-bridge/        # Steam client bridge
-│   └── steam-helper/        # steam.exe stand-in
-│
-├── tests/                   # Test suite
-│   ├── runtime/             # Runtime tests (C programs)
-│   │   ├── compat-switches.c
-│   │   ├── game-cases.c
-│   │   ├── media.c
-│   │   ├── scan-memory.c
-│   │   ├── code-rewrite.c
-│   │   └── ...
-│   └── test-msync-waitall.py
-│
-├── CONTRIBUTING.md          # Contribution guidelines
-├── LICENSE                  # License information
-└── README.md                # Project overview
-```text
 
-### Architecture Overview
+### Verified Build Path
 
-```text
-┌─────────────────────────────────────────────────────────────────┐
-│                        Endfield_FineWine                        │
-├─────────────────────────────────────────────────────────────────┤
-│  FineWine (Standalone)          │  FineWine Patcher             │
-│  ─────────────────────────      │  ─────────────────────        │
-│  • Native ARM64 Wine            │  • Patches CrossOver 26.3     │
-│  • FEX (x86_64/32-bit emu)      │  • Surgical module swap       │
-│  • DXMT (D3D11→Metal)           │  • 3 modules: ntdll.so,       │
-│  • MoltenVK (Vulkan→Metal)      │    kernel32.dll, ntoskrnl.exe │
-│  • MSync (Mach semaphores)      │  • GPTK4/D3DMetal 4 optional  │
-│  • MetalFX upscaling            │  • Creates game bottle        │
-│  • Game Mode integration        │  • Manages launch options     │
-└─────────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                    Shared Components                            │
-├─────────────────────────────────────────────────────────────────┤
-│  • Wine patches (patches/)           • Build scripts (scripts/) │
-│  • Runtime format (finewine-runtime-format.md)                  │
-│  • Documentation (docs/)                                        │
-│  • Test suite (tests/)                                          │
-└─────────────────────────────────────────────────────────────────┘
-```text
-
-### Core Module Swap Architecture
-
-The patcher replaces only **3 critical modules** in CrossOver:
-
-| Module | Location | Responsibility |
-|--------|----------|----------------|
-| `ntdll.so` | `lib/wine/x86_64-unix/ntdll.so` | Rosetta 2 signal fixes, NOP skip, QPC timing |
-| `kernel32.dll` | `lib/wine/x86_64-windows/kernel32.dll` | `KiUser*Dispatcher` int3 spoof |
-| `ntoskrnl.exe` | `lib/wine/x86_64-windows/ntoskrnl.exe` | 17 backported NT kernel functions |
-
-**LC_RPATH Fix**: `ntdll.so` must have `@loader_path/../../../lib64` rpath for `cxcompatdb.so` → `libgnutls.30.dylib` → D3DMetal chain.
+**Important:** The DIY FOSS build produces **x86_64 (Intel) Wine binaries that run under Rosetta 2** — it is NOT a native arm64 Wine. This is the recommended path and sidesteps the `cx-llvm` blocker. The `win32on64` compiler is not needed for 64-bit-only games like Arknights: Endfield.
 
 ---
 
-## Coding Standards & Guidelines
+## Coding Standards and Guidelines
 
 ### General Principles
 
-1. **Minimal, surgical changes** - Only modify what's necessary for compatibility
-2. **Upstream-first** - Prefer upstream Wine/Proton patches over custom hacks
-3. **Preserve signatures** - Keep CodeWeavers/Apple signatures intact where possible
-4. **Document everything** - Every patch needs a clear rationale and source reference
-5. **Test on real hardware** - CI builds verify compilation; hardware tests verify functionality
+- **Minimal changes**: The build is intentionally minimal (no bundled fonts/TLS/graphics libs). Only swap 3 core modules into CrossOver, which provides everything else.
+- **64-bit only**: Endfield is 64-bit only, so builds use the standard toolchain — no `cx-llvm`/`win32on64` needed.
+- **Rosetta 2 compatibility**: All x86_64 code runs through Rosetta 2 on Apple Silicon. The int3 hack `#ifdef __x86_64__` only compiles into x86_64 Wine builds.
 
-### Swift Code Style (FineWine Apps)
+### Code Style
 
-```swift
-// File: FineWineCore/PrefixService.swift
-// ✅ Good: Clear naming, documentation, error handling
+- **Shell scripts**: Use `#!/usr/bin/env arch -x86_64 bash` pattern (GabLeRoux convention)
+- **Python scripts**: Follow standard Python conventions; scripts in `patcher-app/scripts/` and `tests/` directories
+- **Commenting**: Critical fixes and workarounds must be well-documented (e.g., Rosetta signal handling fixes)
+- **Error handling**: Scripts should fail fast with clear error messages
 
-/// Manages Wine prefixes for FineWine.
-/// Handles creation, configuration, and lifecycle of prefixes.
-final class PrefixService {
-    
-    /// Creates a new prefix with the specified profile.
-    /// - Parameters:
-    ///   - name: User-visible prefix name
-    ///   - profile: Configuration profile (standard, endfield, etc.)
-    ///   - runtime: Wine runtime to use
-    /// - Returns: The created prefix or throws an error
-    func createPrefix(
-        named name: String,
-        profile: PrefixProfile,
-        runtime: WineRuntime
-    ) async throws -> Prefix {
-        // Implementation...
-    }
-    
-    /// Applies configuration settings to a prefix.
-    /// Stops the prefix's wineserver before applying changes.
-    func applySettings(_ settings: PrefixSettings, to prefix: Prefix) async throws {
-        try await stopPrefix(prefix)
-        // Apply registry, environment, etc.
-        try await startPrefix(prefix)
-    }
-}
-
-// ❌ Avoid: Force unwrapping, unclear names, missing documentation
-func makePrefix(_ n: String) -> Prefix { ... }
-```bash
-
-### Shell Script Standards
+### Key Conventions from the Codebase
 
 ```bash
 
-# !/usr/bin/env bash
+# Example from build scripts
 
-# File: scripts/build-wine.sh
+./scripts/build-wine.sh all          # One-shot: deps -> fetch source -> apply patches -> configure -> build
+./scripts/build-wine.sh deps       # Homebrew dependencies
+./scripts/build-wine.sh fetch      # download CrossOver 26.3 Wine source
+./scripts/build-wine.sh apply      # git apply all 24 patches
+./scripts/build-wine.sh configure  # 64-bit-only, under `arch -x86_64` (Rosetta host)
+./scripts/build-wine.sh build      # make -j
+```javascript
 
-# ✅ Good: Strict mode, clear functions, error handling
+### Naming Conventions
 
-set -euo pipefail
-IFS=$'\n\t'
+- Scripts use `snake_case` naming: `build-wine.sh`, `swap-into-crossover.sh`
+- Patch files follow `00XX-descriptive-name.md` pattern
+- Runtime.json fields use `snake_case` or `camelCase` as specified in format docs
+- Environment variables use `UPPER_SNAKE_CASE`: `WINEMSYNC`, `CX_GRAPHICS_BACKEND`, `FINEWINE_DLSS`
 
-# Colors for output
+---
 
-readonly RED='\033[0;31m'
-readonly GREEN='\033[0;32m'
-readonly YELLOW='\033[1;33m'
-readonly NC='\033[0m' # No Color
+## Project Structure and Architecture
 
-log_info() { echo -e "${GREEN}[INFO]${NC} $*"; }
-log_warn() { echo -e "${YELLOW}[WARN]${NC} $*"; }
-log_error() { echo -e "${RED}[ERROR]${NC} $*"; }
+### High-Level Organization
 
-# Each major step is a function
-
-build_wine64() {
-    log_info "Building 64-bit Wine..."
-
-# Implementation with proper error checking
-
-}
-
-# Main entry point
-
-main() {
-    case "${1:-all}" in
-        deps) install_deps ;;
-        fetch) fetch_source ;;
-        apply) apply_patches ;;
-        configure) configure_build ;;
-        build) build_wine64 ;;
-        all)
-            install_deps
-            fetch_source
-            apply_patches
-            configure_build
-            build_wine64
-            ;;
-        *) log_error "Unknown command: $1"; exit 1 ;;
-    esac
-}
-
-main "$@"
+```text
+Endfield_FineWine/
+├── finewine-app/              # Standalone menu bar app with its own Wine runtime
+│   ├── README.md
+│   └── Sources/               # SwiftUI app code
+├── patcher-app/               # App that patches CrossOver for Endfield
+│   ├── README.md
+│   └── Sources/               # SwiftPM GUI code
+├── docs/                      # Comprehensive documentation (this repo)
+│   ├── installation.md
+│   ├── troubleshooting.md
+│   ├── technical.md
+│   └── ... (many more)
+├── patches/                   # Wine patch inventory + licensing
+├── scripts/                   # Build/swap/bottle/launch/capture scripts
+│   ├── build-wine.sh
+│   ├── swap-into-crossover.sh
+│   ├── create-bottle.sh
+│   └── ...
+├── .github/                   # CI/CD workflows
+│   └── workflows/
+├── tests/                     # Test programs and suites
+│   ├── test-finewine-runtime.sh
+│   └── runtime/               # Test programs
+└── references.md              # Consolidated source list
 ```bash
 
-### C Code Standards (Wine Patches)
+### Core Architecture
 
-```c
-/* File: dlls/ntdll/unix/signal_x86_64.c */
-/* ✅ Good: Clear comments, matches Wine style, minimal changes */
+The project solves three independent layers blocking Arknights: Endfield on macOS:
 
-/* Rosetta 2 fix: skip multi-byte 0F 1F NOPs that Rosetta faults on.
-- VMProtect/TenProtect emits these pervasively (100k+ per launch).
-- CrossOver's handle_cet_nop already handles 0F 1E (CET); add 0F 1F case. */
-static BOOL handle_cet_nop(THREAD *thread, CONTEXT *context, EXCEPTION_RECORD *record)
-{
-    /* ... existing 0F 1E handling ... */
-    
-    /* NEW: Handle 0F 1F multi-byte NOPs */
-    if (opcode[0] == 0x0F && opcode[1] == 0x1F) {
-        unsigned int len = decode_nop_length(opcode);
-        context->Rip += len;
-        return TRUE;
-    }
-    return FALSE;
-}
+1. **VMProtect/TenProtect "tpshell" protector** (`EndfieldBase.dll`)
+  - Fixed by Rosetta 2 NOP-skip and privileged instruction fixes
+  - Two novel Rosetta 2 signal handling fixes in `dlls/ntdll/unix/signal_x86_64.c`
 
-/* Rosetta 2 fix: deliver EXCEPTION_PRIV_INSTRUCTION for privileged instructions.
-- ACE-BASE.sys probes CR3 (mov rbx, cr3) as anti-VM check.
-- On Linux this raises #GP → EXCEPTION_PRIV_INSTRUCTION.
-- Rosetta raises invalid opcode → was EXCEPTION_ILLEGAL_INSTRUCTION.
-- Fix: check is_privileged_instr() and deliver correct exception. */
-LONG segv_handler(EXCEPTION_POINTERS *pep)
-{
-    if (is_privileged_instr(pep->ExceptionRecord->ExceptionAddress)) {
-        pep->ExceptionRecord->ExceptionCode = EXCEPTION_PRIV_INSTRUCTION;
-    }
-    /* ... rest of handler ... */
-}
-```html
+2. **ACE (Anti-Cheat Expert) Anti-Cheat**
+  - Kernel driver `ACE-BASE.sys` + user-mode components
+  - Ported from dw-proton (Dawn Winery) with 4 key patches
+  - Em-backports for 17 ntoskrnl.exe functions
 
-### Patch Documentation Standards
+3. **Graphics translation pipeline**
+  - DXMT (D3D11 → Metal translation)
+  - D3DMetal (Apple's Game Porting Toolkit)
+  - MoltenVK (Vulkan → Metal)
+  - GPTK4 (optional, for best performance)
 
-Every patch in `patches/` must include:
+### Key Technical Documents
 
-```markdown
+- `technical.md` — Comprehensive technical architecture overview
+- `01-ace-anticheat-and-endfield.md` — ACE specifics and Endfield details
+- `02-dwproton-ace-patches.md` — Patch-level inventory of dw-proton fixes
+- `06-graphics-and-gptk.md` — Graphics backends and GPTK overview
+- `13-working-solution.md` — The complete working solution summary
 
-# patches/x64/stage1-macos/0001-ntdll-Handle-0F-1F-NOPs.patch
+### Runtime Format
 
-#
+- `runtime.json` describes Wine builds for FineWine prefixes
+- Format version 2 with fields: `id`, `name`, `version`, `wineVersion`, `architecture`, `graphics`, `formatVersion`, `root`, `loader`, `server`, `libraryPath`, `environment`, `capabilities`, `prefixSetup`
+- Capabilities include: `upscaling`, `dlss`, `gpuIdentity`, `fullScreenModes`, `msync`, etc.
 
-# Subject: [PATCH] ntdll: Handle 0F 1F multi-byte NOPs in Rosetta 2 signal handler
+---
 
-#
+## Testing Procedures
 
-# VMProtect/T
+### Test Suites
+
+| Test Script | Purpose |
+|-------------|---------|
+| `scripts/test-finewine-runtime.sh` | Full runtime test suite (12+ checks) |
+| `tests/runtime/compat-switches.c` | Compatibility switches testing |
+| `tests/runtime/game-cases.c` | Game-specific case tests |
+| `tests/runtime/media.c` | Media playback tests |
+| `tests/runtime/shader-activity-protocol.c` | Shader activity overlay protocol |
+| `tests/runtime/file-dialogs.c` | File dialog tests |
+| `tests/runtime/mac-dialogs.c` | macOS dialog tests |
+| `tests/runtime/native-menus.c` | Native menu tests |
+
+### Running Tests
