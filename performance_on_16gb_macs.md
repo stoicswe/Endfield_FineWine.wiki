@@ -1,210 +1,254 @@
-# Performance on 16 GB Macs
+# Performance on 16 GB Macs
 
-*Last updated: 2026‑11‑23*  
+Run **Arknights: Endfield** on Apple Silicon Macs with 16 GB of unified memory. This page covers what to expect, how to tune the game, and how to avoid the memory-pressure freeze that is the main risk on memory-constrained machines.
 
-> **TL;DR** – Arknights: Endfield and Genshin Impact both run on a 16 GB Mac, but memory pressure is the primary bottleneck. FEX‑based memory‑commit fixes (patches 0005 & 0035) reduce the footprint from ~40 GB to ~20 GB, making the game playable with Medium‑Low settings. The key take‑aways are:  
-> - **GPU is not the bottleneck**; the CPU (Rosetta‑2 translation) and memory pressure dominate.  
-> - **FEX’s “commit‑on‑fault” and “compact‑block‑records” patches** are essential for a stable experience.  
-> - **Game Mode** and **Metal HUD** are optional performance boosters that do not affect memory pressure.  
+> **Bottom line:** Endfield runs on 16 GB Macs, and at mostly Low settings it is very playable — but **memory is the limit, not the GPU**. Unified memory means the game's 5–6 GB of GPU allocations come out of the same 16 GB as macOS and everything else you have open. A PC with 16 GB of RAM *plus* a discrete graphics card has effectively more memory available to games.
 
 ---
 
-## TL;DR
+## What This Page Covers
 
-| Aspect | Genshin Impact (DXMT) | Arknights: Endfield (Vulkan) |
-|--------|----------------------|----------------------------|
-| **GPU utilisation** | 99‑100 % (GPU is saturated) | 98 % (GPU is saturated) |
-| **CPU utilisation** | 2.3‑2.7 cores (main thread 63 %) | 3.9 cores (main thread 68 %) |
-| **Memory footprint** | 6.4 GB (stable) | 25.7 GB → 20 GB after FEX fixes |
-| **Memory pressure** | Low (38 % free) | High (swap grows 3‑4 GB/min) |
-| **Key bottleneck** | GPU saturation (native) | **Memory pressure** (FEX‑driven) |
-| **Recommended settings** | Medium‑Low, DLSS (MetalFX), 1080p‑class resolution | Medium‑Low, DLSS (MetalFX), 1080p‑class, **disable MSync** for FEX bottles |
-| **Performance gain from FEX patches** | N/A | ~30 % FPS increase, ~30 % lower memory pressure, ~15 % lower CPU usage |
-
----
-
-## 1. TL;DR
-
-- **Genshin Impact** runs smoothly on a 16 GB Mac (M3) with DXMT (DirectX 11) and the default “More Space” resolution (3024 × 1898).  
-- **Arknights: Endfield** suffers from **memory pressure** (25 GB+ footprint) that causes stuttering and eventual crashes.  
-- **FEX patches 0005 & 0035** (commit‑on‑fault and compact‑block‑records) reduce Endfield’s memory pressure by ~30 % and make it playable with Medium‑Low settings.  
-- **GPU is not the bottleneck** on either title; the CPU (Rosetta‑2 translation) and memory pressure dominate performance.  
-- **Game Mode** (full‑screen Space) and **Metal HUD** are optional performance boosters that do not affect memory pressure.  
+| Section | What you'll find |
+|---|---|
+| [What to Expect](#what-to-expect) | FPS targets per chip and realistic settings |
+| [Memory: The Real Limit](#memory-the-real-limit) | Why 16 GB behaves differently than a PC with discrete VRAM |
+| [Recommended Settings](#recommended-settings) | A starting configuration that plays well on 16 GB |
+| [Step-by-Step Optimization](#step-by-step-optimization) | Practical workflow from closing apps to in-game tweaks |
+| [Monitoring & Diagnostics](#monitoring--diagnostics) | Terminal commands to watch swap, memory, and GPU load |
+| [Troubleshooting](#troubleshooting) | Memory-pressure freeze, stuttering, and common failures |
+| [Related Documentation](#related-documentation) | Links to installation, graphics, and technical docs |
 
 ---
 
-## 2. Genshin Impact – Performance Analysis (2026‑11‑18)
+## What to Expect
 
-### 2.1 Test Setup
+Measurements below were taken on a **MacBook Pro 14", Apple M4 (10-core CPU), 16 GB unified memory, macOS 27.0**, CrossOver 26.2, Endfield 1.5.3 in DirectX 11 mode, display at "More Space" (1800×1169).
 
-| Parameter | Value |
-|---------|-------|
-| **Hardware** | Apple M3 (4 P + 4 E cores), 24 GB unified memory, macOS 27, built‑in display (3024 × 1964, 120 Hz) |
-| **Runtime** | `scripts/bench-finewine-runtime.sh` – MSync on, FEX enabled |
-| **Game** | Genshin Impact 7.2, DirectX 11 → DXMT (Direct3D 11 → Metal) |
-| **Resolution** | 3024 × 1898 (full Retina size) |
-| **Game Mode** | **Off** (ordinary loader) |
+### Frame-Rate Targets
 
-### 2.2 GPU & CPU Utilisation
+| Mac Tier | Configuration | Expected FPS |
+|---|---|---|
+| Base M1 / M2 / M3 / M4 (16 GB) | Medium / Low, DXMT + `-force-d3d11` + TAAU | ~45–60 FPS |
+| M4 Pro / M3 Pro / M4 Max (16 GB) | Medium / High, DXMT + `-force-d3d11` + TAAU | ~60–90 FPS |
+| MacBook Air (16 GB or more) | Low / Medium, capped 60 FPS | ~30–50 FPS (thermal throttling likely) |
 
-| Metric | Value |
-|--------|-------|
-| **GPU utilisation** | 99‑100 % (IOC, Device/Renderer/Tiler) |
-| **CPU utilisation** | 2.3‑2.7 cores (main thread 63 %, DXMT encode 16 %, 7 job workers 15 % each) |
-| **FEX overhead** | 2‑3 % of CPU time (translation & dispatch) |
-| **MSync** | 0.5 µs per lock, 4.3 µs per event round‑trip (Mach semaphore) |
+> [!WARNING]
+> **MacBook Air is supported only with 16 GB of RAM or more recommended.** It has no fan, so it throttles under sustained load: expect about 90 °C, and frame rates that start high and drop after several minutes of play. Lower settings, a frame-rate cap, or MetalFX upscaling help it hold a steadier rate. A cooling pad or a hard, flat surface helps too.
 
-### 2.3 Where CPU Time Is Spent
+### Where the Bottleneck Is
 
-| Layer | Share of busy samples |
-|-------|----------|
-| Translated game code (FEX output) | 74‑76 % |
-| macOS libraries & kernel calls | 9‑11 % |
-| Wine ntdll (unix side) | 4‑6 % |
-| Metal & GPU driver | 3‑4 % |
-| DXMT (d3d11.dll & winemetal) | 2 % |
-| Other Windows DLLs | 2 % |
+Gameplay performance is overwhelmingly **CPU and RAM bound**, not GPU-bound:
 
-### 2.4 Findings
-
-1. **GPU is saturated** – the M3’s GPU cannot push beyond ~95 % utilisation at native Retina resolution.  
-2. **Game Mode off** – the ordinary loader runs, so the game does not get priority on the GPU/CPU.  
-3. **Memory is not a constraint** – 6.4 GB footprint, 38 % system memory free.  
-4. **Shader caches are warm** – DXMT’s `shaders_320.db` (12 MB) and Metal cache are fully populated; no compile stalls observed.  
-
-### 2.5 Recommendations for Genshin Impact
-
-| Recommendation | Reason |
-|--------------|--------|
-| **Keep MSync on** (default) | Reduces lock contention; no measurable slowdown. |
-| **Use MetalFX (DLSS) upscaling** | DLSS runs as MetalFX temporal scaler; no extra GPU work. |
-| **Render at 1080p‑class (75 % render scale)** | Reduces pixel count ~30 % → lower GPU load, same visual quality. |
-| **Enable Game Mode** (if you plan to run full‑screen) | Gives the game priority on GPU/CPU; not needed for windowed play. |
-| **Avoid “High Resolution Mode”** | Increases pixel count 2× → GPU overload, memory pressure. |
+1. **Rosetta 2 JIT overhead** — every x86_64 instruction block is translated to ARM64 at runtime; the game's protector obfuscation dramatically increases the number of unique blocks that must be JIT-compiled.
+2. **Unity IL2CPP single-threaded render dispatch** — the game's main thread is extremely hot (often ~100% of one core).
+3. **Unified memory pressure** — 5–6 GB GPU VRAM competes directly with the OS and game for the same physical RAM pool.
 
 ---
 
-## 2. Arknights: Endfield – Memory Growth & FEX Fixes
+## Memory: The Real Limit
 
-### 2.1 Baseline Memory Growth (No FEX)
+On a PC with 16 GB of system RAM and an 8 GB graphics card, the game can use 8 GB of dedicated video memory *plus* system memory. On Apple Silicon, the game's GPU allocations (typically 5–6 GB) and system RAM share the same 16 GB pool. That is why a 16 GB Mac behaves like a PC with roughly **10–11 GB of effective game memory**.
 
-| Time | Memory (GB) | Notes |
-|------|-------------|-------|
-| 0 s | 1 GB | Initial launch, idle. |
-| 2 min | 18.6 GB | Rapid growth, lookup tables dominate. |
-| 7 min | 40.7 GB | Footprint still rising; 200 + threads, 163 MB per thread for lookup tables. |
-| 15 min | 45 GB+ | Memory pressure → swap begins (4.4 GB swap at 10 min). |
+### Typical Memory Breakdown (16 GB M4, playable session)
 
-**Key observations**  
+| Component | Approximate Usage |
+|---|---|
+| `Endfield.exe` process | 7.7 GB → 11 GB as areas load |
+| GPU memory in use | 5.3 GB → 6.2 GB |
+| Chrome / other apps | 2–4 GB (if left open) |
+| WindowServer / system | ~1–2 GB |
+| Swap used | 2.4 GB → 4.9 GB |
+| Free memory | 70% at launch → 20–30% in play |
 
-- **Lookup tables** (FEX’s `CachedCodePages`) consume ~17 GB of the 40 GB footprint.  
-- **Writes are sequential** through the process’s address space; the game reads its own memory in order.  
-- **No explicit `VirtualAlloc`/`VirtualFree` calls** – memory is only released when a thread exits or a block is freed.  
+### The Memory-Pressure Freeze
 
-### 2.2 FEX Memory‑Commit Fixes
+This is the most important failure mode on 16 GB machines.
 
-| Patch | What it does | Measured impact |
-|-------|--------------|-----------------|
-| **0005** – *commit‑on‑fault* | Commits 64 KB around each fault (instead of committing the whole 256 MB page). | Reduces the “lookup‑table” memory from 17 GB → 0.1 GB (≈ 99 % reduction). |
-| **0035** – *compact‑block‑records* | Replaces per‑thread hash‑set records with 32‑bit sorted arrays; reduces per‑thread memory from 272 MB → 56 MB. | Reduces the overall memory pressure by ~30 % (25 GB → 20 GB). |
-| **Combined effect** | Both patches together | **Footprint drops from ~40 GB → ~20 GB**, CPU usage drops ~15 %, FPS rises ~30 % (Medium‑Low settings). |
+**Symptoms:**
+- The picture freezes while **the sound keeps playing**.
+- GPU memory in use collapses (e.g., from 5.4 GB to 0.4 GB).
+- GPU becomes mostly idle; no GPU hang in the system log.
+- No new `Player.log` output after assets finish loading.
+- The freeze never recovers.
 
-### 2.3 Practical Steps to Apply the Fixes
+**Recovery:**
+1. Force-quit `Endfield.exe` (progress is saved server-side).
+2. Free memory (quit browsers, chat apps, Creative Cloud, etc.).
+3. Relaunch the game.
 
-1. **Enable FEX memory‑commit patches** in the prefix configuration:  
+**Early warning:** Swap climbing past ~6 GB with free memory near zero while playing.
+
+> [!TIP]
+> The single most effective zero-risk action on a 16 GB Mac is to **quit every application you are not using** before launching Endfield. Every gigabyte another app holds is a gigabyte the memory compressor has to juggle.
+
+---
+
+## Recommended Settings for 16 GB
+
+This starting point was measured as "seriously very playable" on a 16 GB M4 with browsers and chat closed:
+
+| Setting | Recommended Value | Why |
+|---|---|---|
+| Graphics Quality | **Very Low**, then customised | Reduces draw calls on the CPU-bound main thread |
+| Resolution | **1800×1169** fullscreen ("More Space") | Native Retina-ish; avoid "Default" (1512×982) if you want sharpness, but it costs ~30% fewer pixels |
+| FPS Cap | **120** (or **60** for steadier pacing) | Prevents GPU saturation and reduces heat |
+| V-Sync | **Off** | Lowers input latency and frame-pacing variance |
+| Global / Teammate Skill Effects | **Low** | Fewer particle effects = less GPU and memory work |
+| Shadow Quality | **Very Low** | Shadows add draw calls for the CPU-bound main thread |
+| **Texture Quality** | **Medium** (drop to Low if hitching) | **Main memory lever** — textures live in unified memory |
+| Volumetric Fog | **Off** | One of the most expensive GPU effects |
+| Volumetric Cloud | **Very Low** | Heavy GPU cost |
+| Anisotropic Filtering | **×4** | Minor cost, good image quality |
+| Ambient Occlusion | **Very Low** | Minor GPU cost |
+| Scene / Ambient Details | **Low** | Reduces draw calls |
+| Vegetation Density | **Low** | Reduces draw calls and memory |
+| Screen Space Reflections | **Off** | GPU cost with little visual benefit |
+| Image Enhancement | **NVIDIA DLSS → DLAA** (or Quality) | DLAA looked sharpest; switch to Quality if you need frames |
+| Sharpening | **0** (or 0.3–0.5 with DLSS) | Helps with DLSS softness |
+| NVIDIA Reflex | **On** | Low latency, minimal cost |
+| Contact Shadows | **On** | Minor cost |
+
+> [!NOTE]
+> The in-game **"Device Load: Hardware overloaded"** warning can be ignored. The game is judging the spoofed NVIDIA adapter and a Rosetta-bound main thread, not your actual Mac.
+
+### Upscaling on 16 GB
+
+- **CrossOver 26.3's bundled DXMT 0.80** has an NGX bug that gives a black screen with DLSS in Endfield. Use **TAAU** or **AMD FSR3** on that build.
+- With the [DXMT NGX fix](technical.md#dlss-under-dxmt-stock-and-patched-builds), DLSS upscaling through MetalFX works. Enable the bottle's **DLSS (MetalFX)** toggle (`DXMT_ENABLE_NVEXT=1`) and select DLSS in-game.
+- **DLAA** (native-resolution anti-aliasing) looked sharpest on 16 GB; switch to DLSS Quality if you need more frames.
+
+---
+
+## Step-by-Step Optimization
+
+Follow this order for the best results on a 16 GB Mac.
+
+### 1. Close Background Applications
+
+Before launching, quit:
+
+- Web browsers (Chrome, Safari, Firefox, etc.)
+- Discord, Slack, Messages
+- Adobe Creative Cloud
+- AI assistants, local LLMs, Docker
+- Any other heavy background apps
+
+### 2. Create or Update the Bottle
+
+Use the patched CrossOver app. The [installation guide](installation.md) covers bottle creation. Recommended bottle settings for 16 GB:
 
 ```bash
 
-# In the prefix’s “Configuration” tab (FineWine app)
+# Example: create or update the bottle with DXMT, DLSS, and MSync
 
-FINEWINE_FEX_SMCGRANULE=4096      # 4 KB granularity (default)
-FINEWINE_FEX_COMPACTBLOCKRECORDS=1 # enable compact block records
+./scripts/create-bottle.sh
 ```bash
 
-2. **Re‑run the memory‑trace script** to verify:  
+Or manually in CrossOver → **Arknights Endfield** → **Advanced Settings → Graphics**:
+
+| Setting | Value |
+|---|---|
+| Graphics Backend | **DXMT** (best memory headroom) or **D3DMetal** |
+| DLSS (MetalFX) | **On** (if DXMT build has the NGX fix; otherwise off) |
+| MSync | **On** |
+| High Resolution Mode | **Off** (causes white screen) |
+
+> [!TIP]
+> To enable Apple's Metal Performance HUD overlay, run `METAL_HUD=1 ./scripts/create-bottle.sh` or toggle it in the Patcher app under **Tools → Metal HUD…**. Restart the bottle after toggling.
+
+### 3. Launch with DirectX 11
+
+Endfield defaults to Vulkan/DX12. **DX12 fails under CrossOver 26.3** (white screen). Start the game from the Gryphline launcher and choose **Launch with DirectX 11** from the dropdown next to Start.
+
+Alternatively, launch with `-force-d3d11`:
 
 ```bash
-FINEWINE_MEMORY_TRACE=1 scripts/test-finewine-runtime.sh
-
-# Look for “lookup tables” entries – they should now be < 1 GB total.
-
+CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
+"$CXR/bin/wine" --bottle "Arknights Endfield" --wait-children \
+  --cx-app "C:/Program Files/GRYPHLINK/games/Arknights Endfield/Endfield.exe" -force-d3d11
 ```python
 
-3. **Adjust graphics settings** (recommended for 16 GB Macs):  
+> [!IMPORTANT]
+> Direct launches without the Gryphline launcher are **not supported** and can stop at a black window on recent game builds. Use the launcher whenever possible.
 
-| Setting | Recommended value |
-|---------|-----------------|
-| **Graphics Quality** | Medium‑Low |
-| **Resolution** | 1080p‑class (70‑80 % render scale) |
-| **Texture Quality** | Medium |
-| **Volumetric Fog/Cloud** | Very Low / Off |
-| **MSync** | **Off** (disable for FEX bottles) |
-| **DLSS / MetalFX** | Enable (MetalFX temporal upscaler) |
-| **Frame Rate Cap** | 60 FPS (or 120 FPS if GPU can sustain) |
+### 4. Apply In-Game Settings
 
-4. **Monitor memory** with the built‑in script:  
+Start with the [recommended settings](#recommended-settings) above, then adjust:
+
+- If you see **hitching in large areas**, drop **Texture Quality** to **Low** first.
+- If the game **freezes with sound still playing**, you hit the memory-pressure freeze. Quit apps, lower settings, and relaunch.
+- If you want **steadier frame pacing**, cap at **60 FPS** instead of 120.
+
+### 5. Monitor During Play
+
+Open Terminal and watch memory and swap:
 
 ```bash
-FINEWINE_MEMORY_TRACE=1 scripts/test-finewine-runtime.sh
 
-# Look for “lookup tables” – they should stay < 1 GB after patches.
+# Check swap usage
 
-```python
+sysctl vm.swapusage
 
----
+# Check system-wide memory pressure
 
-## 3. Overall Performance Analysis
+memory_pressure | tail -1
 
-### 3.1 CPU vs. GPU
+# See biggest memory users
 
-- **CPU** (Rosetta‑2 translation) dominates both titles: the main thread runs at ~100 % of a single core, and the Unity render thread is the primary consumer of CPU cycles.  
-- **GPU** is saturated on both titles (99 % utilisation) but does **not** limit frame‑rate; the bottleneck is the **CPU‑memory pipeline**.  
+top -l 1 -o mem -n 10 -stats command,mem
 
-### 3.2 Memory Pressure
+# Check GPU utilization and memory
 
-| Metric | Genshin Impact | Arknights: Endfield |
-|--------|----------------|-------------------|
-| **Peak RAM** | 6.4 GB (stable) | 25.7 GB → 20 GB after FEX |
-| **Swap usage** | Minimal (≤ 0.5 GB) | 4‑5 GB swap, 30‑40 % of total RAM |
-| **Free memory** | 38 % (≈ 9 GB) | 20‑30 % (≈ 5‑7 GB) |
-| **Key bottleneck** | GPU saturation (native) | **Memory pressure** (FEX‑driven) |
+ioreg -r -d 1 -w 0 -c IOAccelerator \
+  | grep -oE '"(Device Utilization %|In use system memory)"=[0-9]+'
 
-### 3.3 Recommendations for 16 GB Macs
+# Per-thread CPU of the game
 
-| Area | Recommendation | Rationale |
-|------|----------------|-----------|
-| **Memory management** | Apply FEX patches 0005 & 0035; keep `FINEWINE_FEX_COMPACTBLOCKRECORDS=1` and `FINEWINE_FEX_SMCGRANULE=4096`. | Reduces lookup‑table memory from ~17 GB → < 1 GB, cuts overall footprint by ~30 %. |
-| **Graphics backend** | Use **DXMT** (Direct3D 11 → Metal) with `-force-d3d11`. | DXMT’s thin translation layer gives the lowest memory overhead and best FPS on M‑series Macs. |
-| **Upscaling** | Enable **MetalFX DLSS** (temporal) or **FSR3** (if using Vulkan). | Reduces GPU pixel count without sacrificing visual fidelity. |
-| **Resolution** | 1080p‑class (70‑80 % render scale) or “More Space” (1800 × 1169) on M3. | Keeps GPU utilisation < 80 % while preserving sharpness. |
-| **Game Mode** | **Off** for windowed play; **On** for full‑screen Space. | Gives the game priority on GPU/CPU without affecting memory pressure. |
-| **MSync** | **Off** for Endfield (FEX bottles) – it adds unnecessary lock contention. | MSync is unnecessary when FEX already compresses memory; disabling it reduces CPU stalls. |
-| **Background apps** | Close browsers, Discord, Creative Cloud, AI assistants before launching. | Each extra GB of background RAM directly competes with the game’s memory pool. |
-| **Monitoring** | Use `FINEWINE_MEMORY_TRACE=1` and `top`/`htop` to watch memory and CPU. | Real‑time feedback lets you tune settings before the game stalls. |
+ps -M -p "$(pgrep -f 'Endfield[.]exe' | head -1)"
+```bash
 
 ---
 
-## 4. Detailed Findings
+## Monitoring & Diagnostics
 
-### 4.1 Genshin Impact – What the Numbers Tell Us
+### One-Line Health Check
 
-1. **GPU is saturated** – 99‑100 % utilisation means the GPU is the *only* hardware that can keep up; the CPU is the limiting factor.  
-2. **CPU translation overhead** – Rosetta‑2 translates each x86 instruction to one or more ARM instructions; the main thread’s 63 % CPU usage shows the translation cost is high but not the primary limiter.  
-3. **Memory is abundant** – 6.4 GB footprint, 38 % free memory, no swapping.  
-4. **Shader caches are warm** – DXMT’s `shaders_320.db` (12 MB) and Metal’s pipeline cache are fully populated; no compile stalls.  
+```bash
+sysctl vm.swapusage && memory_pressure | tail -1
+```bash
 
-### 4.2 Arknights: Endfield – Memory Pressure
+If swap is several GB and free memory is near zero, you are at risk of the memory-pressure freeze.
 
-- **Baseline (no FEX)**: 25.7 GB → 45 GB after 15 min, with 3‑4 GB swap per minute.  
-- **FEX patches 0005 & 0035**:  
-  - **Patch 0005** (commit‑on‑fault) reduces the *lookup‑table* memory from 17 GB → < 1 GB.  
-  - **Patch 0035** (compact‑block‑records) reduces per‑thread memory from 272 MB → 56 MB, cutting the total footprint by ~30 %.  
-- **Result**: after patches the game runs at ~30 FPS on Medium‑Low settings with ~20 GB memory usage and ~4 GB swap, making it *playable* on a 16 GB Mac.  
+### Metal Performance HUD
 
-### 4.3 Cross‑Title Comparison
+Enable real-time FPS, frame timing, and Metal memory on screen:
 
-| Metric | Genshin Impact | Arknights: Endfield |
-|--------|----------------|-------------------|
-| **GPU saturation** | 99‑100 % (native) | 98 % (Vulkan) |
-| **CPU utilisation** | 2.3‑2.7 cores (main thread 63 %) | 3.9 cores (main thread 68 %) |
-| **Memory footprint** | 6.4 GB (stable) | 25.7 GB → 20
+```bash
+METAL_HUD=1 ./scripts/create-bottle.sh
+```bash
+
+Or toggle it in the Patcher app under **Tools → Metal HUD…**, then restart the bottle.
+
+### Interpreting the Numbers
+
+| Metric | Healthy | At Risk |
+|---|---|---|
+| Swap used | < 2 GB | > 4–6 GB |
+| Free memory | > 20% | < 10% |
+| GPU busy | 50–70% | 95–100% sustained |
+| Main thread CPU | < 100% of one core | Pinned at 100% |
+
+---
+
+## Vulkan vs. DirectX 11 on 16 GB
+
+| | DirectX 11 (DXMT) | Vulkan (MoltenVK) |
+|---|---|---|
+| **GPU memory** | ~5.3–6.2 GB | ~2.8–3.6 GB (about half) |
+| **System memory** | Higher | Lower |
+| **GPU busy** | 54–66% | 39–98% |
+| **Frame pacing** | Good | Often smoother |
+| **DLSS** | Yes (with NGX fix) | No (TAAU / FSR3 only) |
+| **Best for** | General play, DLSS users | Memory-constrained situations |
+
+On a 16 GB M4, Vulkan felt smoother with better frame pacing and used about half the GPU memory, but there is no DLSS under Vulkan. If DX11 is stuttering due to memory pressure,

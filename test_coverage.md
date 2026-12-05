@@ -1,254 +1,265 @@
 # Endfield_FineWine Development Documentation
 
-> **Endfield_FineWine** – A compatibility layer that enables **Arknights: Endfield** (and other Windows games) to run on Apple Silicon macOS via a patched CrossOver Wine build. This documentation covers the full development lifecycle, from environment setup to code review and release processes.
+> **Endfield_FineWine** – A custom‑patched CrossOver Wine build that enables **Arknights: Endfield** to run on Apple Silicon macOS.  
+> This document covers the full development lifecycle: environment setup, coding standards, project architecture, testing, CI/CD, contributions, debugging, builds, releases, code review, and tooling.
+
+---
+
+## Table of Contents
+
+1. [Development Environment Setup](#1-development-environment-setup)  
+2. [Coding Standards and Guidelines](#2-coding-standards-and-guidelines)  
+3. [Project Structure and Architecture](#3-project-structure-and-architecture)  
+3.1. [Core Modules](#31-core-modules)  
+3.2. [Architecture Diagram](#32-architecture-diagram)  
+3.3. [Key Components](#33-key-components)  
+3.4. [Dependency Graph](#35-dependency-graph)  
+4. [Testing Procedures](#4-testing-procedures)  
+5. [CI/CD Pipeline](#5-ci-cd-pipeline)  
+7. [Contribution Guidelines](#6-contribution-guidelines)  
+7. [Debugging and Troubleshooting](#7-debugging-and-troubleshooting)  
+8. [Build and Release Processes](#8-build-and-release-processes)  
+9. [Code Review Procedures](#9-code-review-procedures)  
+10. [Links to Development Tools](#10-links-to-development-tools)  
 
 ---
 
 ## 1. Development Environment Setup
 
-### 1.1 System Requirements
+### 1.1 Prerequisites
 
-| Component | Minimum | Recommended |
-|-----------|---------|-------------|
-| **OS** | macOS 15 (Sequoia) or later | macOS 15+ (Apple Silicon) |
-| **CPU** | Apple M1/M2/M3/M4 (ARM64) | Apple M4 Pro (10‑core) or better |
-| **Memory** | 16 GB | 24 GB+ |
-| **Storage** | 10 GB free | 50 GB+ (for build artifacts) |
-| **Tools** | Homebrew, Xcode Command Line Tools (CLT) | Homebrew, Xcode 15+, clang 15+, mingw-w64 |
+| Tool | Minimum Version | Install Command |
+|------|---------------|-----------------|
+| **macOS** | 13.6 (Ventura) or later | – |
+| **Xcode Command Line Tools** | 15.0+ | `xcode-select --install` |
+| **Homebrew** | 4.0+ | `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"` |
+| **Git** | 2.40+ | `brew install git` |
+| **Python 3.11** | 3.11+ | `brew install python@3.11` |
+| **Homebrew Packages** | – | `brew install clang clang-format clang-tidy lldb libtool libtoolize pkg-config bison meson ninja ninja` |
+| **CrossOver** | 26.3+ (or 27.0 Preview) | Download from <https://www.codeweavers.com/crossover> |
+| **FEX (FEX‑Emu)** | 2.2+ | `brew install fex-emu` |
+| **Wine (x86_64)** | 11.0+ (built with `--enable-archs=arm64ec,aarch64,i386`) | Built via `scripts/build-wine.sh` (see §4) |
+| **FEX (ARM64EC)** | 2.2+ | Built via `scripts/build-fex.sh` |
+| **FineWine Patcher.app** | 2.0+ | Built from source (see §4) |
+| **FineWine Runtime** | 11.21+ | Built via `scripts/build-finewine-runtime.sh` |
+| **FineWine Patcher.app** | 2.0+ | Built from source (see §4) |
+| **FineWine Runtime** | 11.21+ | Built via `scripts/build-finewine-runtime.sh` |
+| **FineWine Patcher.app** | 2.0+ | Built from source (see §4) |
 
-### 1.2 Homebrew Packages
+> **Note:** The project uses **Rosetta 2** for x86_64 binaries and **FEX** for ARM64EC emulation. The build scripts handle the necessary environment variables (`FEX_COMPACTBLOCKRECORDS`, `FEX_HIDEHYPERVISORBIT`, etc.).
+
+### 1.2 Repository Setup
+
+```bash
+
+# Clone the repository (including submodules)
+
+git clone --recursive https://github.com/stoicswe/Endfield_FineWine.git
+cd Endfield_FineWine
+
+# Verify submodules are up‑to‑date
+
+git submodule update --init --recursive
+```bash
+
+### 1.3 Build the Patched Wine
+
+The project ships a script that builds a custom Wine version matching the CrossOver base.
 
 ```bash
 
-# Core development tools
+# Build Wine (x86_64 under Rosetta 2)
 
-brew install git bison mingw-w64 meson pkg-config clang clang-format clang-tidy
+./scripts/build-wine.sh
 
-# Runtime dependencies (runtime patches)
+# Build FEX (ARM64EC) for ARM64 binaries
 
-brew install freetype gnutls molten-vk sdl2
-
-# Optional: for debugging
-
-brew install gdb lldb strace
+./scripts/build-fex.sh
 ```bash
 
-### 1.3 Compiler & Toolchain Setup
+**Key steps in `build-wine.sh`:**
+1. Install required Homebrew packages (`bison`, `mingw-w64`, `meson`, `pkg-config`).
+2. Clone the Wine source (tagged `wine-11.0`).
+3. Apply the `patches/x64/stage1-macos/` and `patches/x64/stage2-dwproton/` patch series.
+4. Configure with `--enable-archs=arm64ec,aarch64,i386` (for ARM64EC support).
+5. Build with `make -j$(sysctl -n hw.ncpu)`.
+6. Install into a staging directory (`build/wine-build`).
 
-- **Clang**: Use the system clang (Apple clang) for C/C++ code. For cross‑compiling 32‑bit Windows code, install `mingw-w64` and ensure `clang` is linked against the mingw‑w64 libraries.
-- **LLVM/Clang**: The project uses the standard Apple clang (LLVM 15+). No custom patched clang is required for the 64‑bit build path (the `win32on64` compiler is only needed for 32‑bit Windows code, which is not used by Endfield).
-
-### 1.4 Environment Variables
+### 1.4 Build the FineWine Patcher.app
 
 ```bash
-export CC="clang"
-export CXX="clang++"
-export CC_FLAGS="-Wall -Wextra -Werror -Wno-unused-parameter -Wformat=2 -Werror=implicit-function-declaration"
-export CXX_FLAGS="-Wall -Wextra -Werror -Wno-unused-parameter -Wformat=2 -Werror=implicit-function-declaration"
-export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
-export PYTHONPATH="${HOME}/projects/Endfield_FineWine/patches:$PYTHONPATH"
-```python
 
-### 1.5 Build Scripts
+# Build the Patcher.app (SwiftUI + Swift)
 
-- **`scripts/build-wine.sh`** – builds the patched Wine (64‑bit) from source.
-- **`scripts/build-finewine-runtime.sh`** – builds the FineWine runtime (runtime.json, patches, etc.).
-- **`scripts/swap-into-crossover.sh`** – deploys the patched Wine into a copy of `CrossOver.app`.
+./scripts/build-patcher.sh
+```bash
 
-> **Note:** The build scripts are idempotent and can be re‑run after patch updates.
+The script:
+1. Compiles Swift sources (`PatcherEngine.swift`, `ContentView.swift`, etc.).
+2. Packages the binary into a signed `.app` bundle.
+3. Verifies the bundle signature with `codesign --verify --deep --strict`.
+
+### 1.5 Build the FineWine Runtime
+
+```bash
+
+# Build the runtime (includes MoltenVK, KosmicKrisp, etc.)
+
+./scripts/build-finewine-runtime.sh
+```javascript
+
+The runtime is a self‑contained bundle that contains:
+- `runtime.json` (runtime configuration)
+- `lib/kosmickrisp` (Vulkan driver)
+- `lib/vkd3d-proton` (Direct3D 12 backend)
+- `lib/dxmt` (DXMT D3D11 translation)
+- `lib/mtld3d` (Direct3D 9 translation)
+- `lib/dxvk` (Vulkan translation)
+- `lib/wine` (Wine binaries and libraries)
 
 ---
 
 ## 2. Coding Standards and Guidelines
 
-### 2.1 General Style
+### 2.1 Language & Tooling
 
-- **Language**: Use **C** for low‑level components (e.g., Wine patches) and **Swift** for the GUI (`PatcherEngine.swift`).
-- **Formatting**: Enforce with `clang-format` using the project‑specific `.clang-format` file.
-- **Linting**: Run `clang-tidy` on all C/C++ files; enforce with `clang-tidy` and `clang-format` in CI.
+| Language | Purpose | Tooling |
+|----------|---------|---------|
+| **Swift** | UI, PatcherEngine, RuntimeIntegration | `swiftformat`, `swiftlint`, `swiftlint` |
+| **C / C++** | Wine patches, DXMT, DXVK, MoltenVK | `clang-format`, `clang-tidy`, `clang-tidy` |
+| **SwiftUI / SwiftUI** | UI components (PatcherEngine, ContentView) | `swiftformat`, `swiftlint` |
+| **Shell scripts** | Build & packaging (`build-wine.sh`, `build-finewine-runtime.sh`) | `shellcheck`, `shfmt` |
 
-### 1.2 Naming Conventions
+### 2.2 Naming Conventions
 
-| Type | Convention |
-|------|------------|
-| **Classes / Structs** | `PascalCase` (e.g., `PatcherEngine`) |
-| **Functions / Variables** | `snake_case` (e.g., `apply_mod_chain`) |
+| Element | Convention |
+|---------|------------|
+| **Classes / Structs** | `PascalCase` (e.g., `PatcherEngine`, `RuntimeIntegration`) |
+| **Functions / Functions** | `snake_case` (e.g., `apply_mod_chain`, `build_runtime`) |
 | **Constants** | `UPPER_SNAKE_CASE` (e.g., `FINEWINE_MAC_CONTROLS`) |
-| **Enums** | `SCREAMING_SNAKE_CASE` (e.g., `FINEWINE_MAC_CONTROLS`) |
-| **Files** | Lowercase with underscores (e.g., `patches/x64/stage1-macos/0009-patch.diff`) |
+| **Enums** | `PascalCase` (e.g., `ChainBackend`) |
+| **Constants / Config Keys** | `UPPER_SNAKE_CASE` (e.g., `FINEWINE_MAC_CONTROLS`) |
+| **Variables** | `camelCase` (e.g., `progressBarValue`) |
+| **Constants used in scripts** | `UPPER_SNAKE_CASE` (e.g., `MOD_CHAIN`) |
 
-### 1.3 Error Handling
+### 2.3 Documentation
 
-- Use `NSError` for Swift UI code.
-- In C, return error codes via `int` and document them in header files.
-- Centralize error messages in `include/error_codes.h`.
+- **Inline docs**: Use SwiftDoc (`///`) and Doxygen‑style comments for C/C++.
+- **Markdown**: All design docs, READMEs, and architecture docs are written in Markdown.
+- **API docs**: Generated automatically via `jazzy` (Swift) and `doxygen` (C/C++).
 
-### 1.4 Logging
+### 2.4 Commit Guidelines
 
-- Use the **CX_LOG** macro for runtime logging (see `runtime/logging.h`).
-- In C, use `fprintf(stderr, ...)` with `CX_LOG` prefix.
-- In Swift, use `print` with `FileHandle.standardError` for debug output.
+- **Atomic commits**: One logical change per commit.
+- **Commit message format**:  
+```html
+  <type>(<scope>): <short summary>
 
-### 1.5 Documentation
+  <blank line>
 
-- All public APIs must have Doxygen‑compatible comments.
-- Inline comments should follow the `///` style.
-- README and `README.md` must be updated with each major change.
+  <detailed description>
+  <footer>
+```html
+- **Types**: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `build`.
+- **Scopes**: `core`, `patcher`, `runtime`, `ui`, `scripts`, `tests`, `docs`.
+- **Example**: `feat(core): add support for FINEWINE_VULKAN environment variable`.
 
-### 1.6 Linting & Formatting
+### 2.5 Branching Model
 
-```bash
+- **GitFlow** is used:
+  - `main` – production, stable releases.
+  - `develop` – integration branch.
+  - `feature/*` – new feature branches.
+  - `release/*` – release candidates.
+  - `hotfix/*` – emergency fixes.
 
-# Apply clang-format
+### 2.5 Linting & Formatting
 
-clang-format -i *.c *.h *.swift
+- **Swift**: `swiftformat` + `swiftlint` (run via pre‑commit hook).
+- **C/C++**: `clang-format` (`.clang-format` file) + `clang-tidy`.
+- **Shell scripts**: `shellcheck` + `shfmt`.
 
-# Run clang-tidy (requires .clang-tidy file)
+### 2.5 Commit Message Checklist
 
-clang-tidy -p build/ patches/**/*.c
-
-# Pre‑commit hook (optional)
-
-pre-commit install
-```text
-
-### 1.7 Testing Discipline
-
-- **Unit tests** must be written in Swift (XCTest) for UI code and in C (GoogleTest) for core logic.
-- **Integration tests** use the `scripts/test-finewine-runtime.sh` harness.
-- **Coverage** must be ≥ 85 % for core modules; use `llvm-cov` after CI runs.
+- ✅ Short summary (≤50 characters)  
+- ✅ Blank line after summary  
+- ✅ Detailed description (wrapped at 72 chars)  
+- ✅ Reference issue/PR number (if applicable)  
+- ✅ No trailing whitespace  
 
 ---
 
 ## 3. Project Structure and Architecture
 
-```text
-Endfield_FineWine/
-├─ .github/                     # GitHub Actions, issue templates, PR templates
-├─ patches/                      # All Wine patches (stage1, stage2, etc.)
-│   ├─ x64/
-│   │   ├─ stage1-macos/
-│   │   └─ stage2-dwproton/
-│   └─ runtime/
-├─ scripts/                      # Build, swap, test, and packaging scripts
-│   ├─ build-wine.sh
-│   ├─ build-finewine-runtime.sh
-│   ├─ swap-into-crossover.sh
-│   └─ test-finewine-runtime.sh
-├─ runtime/                      # Core runtime code (C, Swift)
-│   ├─ runtime.json                # Runtime configuration (runtime version, patches, etc.)
-│   ├─ cxbottle.conf             # CrossOver bottle configuration
-│   ├─ runtime/
-│   │   ├─ runtime.c
-│   │   ├─ runtime.h
-│   │   └─ ... (other runtime modules)
-│   └─ runtime.json                # Runtime JSON manifest (runtime version, patches, etc.)
-├─ runtime-patches/              # Patched modules (ntdll, kernel32, ntoskrnl, etc.)
-│   ├─ stage1-macos/
-│   └─ stage2-dwproton/
-├─ tests/                        # All test files
-│   ├─ runtime/
-│   │   ├─ runtime.c
-│   │   ├─ runtime.h
-│   │   └─ ... (unit and integration tests)
-│   └─ runtime-patches/
-│       └─ ... (test patches)
-├─ patches/                      # Raw patch files (git diffs)
-│   ├─ stage1-macos/
-│   └─ stage2-dwproton/
-├─ scripts/                      # Build, test, packaging, and deployment scripts
-│   ├─ build-wine.sh
-│   ├─ build-finewine-runtime.sh
-│   ├─ swap-into-crossover.sh
-│   └─ test-finewine-runtime.sh
-├─ .github/                      # GitHub Actions, issue templates, PR templates
-├─ .github/workflows/            # CI/CD pipelines
-├─ .gitignore
-├─ README.md
-└─ LICENSE
-```python
+### 3.1 Core Modules
 
-### 3.1 Patch Organization
+| Module | Responsibility |
+|--------|----------------|
+| **PatcherEngine** | Handles the chain‑load configuration, applies patches to CrossOver, and manages the `d3dx.ini` file. |
+| **RuntimeIntegration** | Manages the Wine runtime, sets environment variables, and ensures the correct backend is selected per process. |
+| **GameLoader** | Starts the game process with the correct arguments (`-force-d3d11` or Vulkan) and handles the launcher vs. direct launch. |
+| **Runtime** | Core runtime logic: prefix management, patch application, and runtime configuration. |
+| **UI** | PatcherEngine.app (SwiftUI) – UI for configuring prefixes, backends, and settings. |
+| **Core** | Core utilities: logging, error handling, configuration parsing, and utilities shared across modules. |
 
-- **Stage 1** – Rosetta 2 and anti‑tamper fixes (`stage1-macos/`).
-- **Stage 2** – dw‑proton anti‑cheat patches (`stage2-dwproton/`).
-- Each stage contains sub‑patches (e.g., `0001-ntoskrnl-Implement-ACE-CORE-new-imports.patch`).
+### 3.2 Architecture Diagram (ASCII)
 
-### 3.2 Runtime Configuration
-
-- **`runtime.json`** – defines runtime version, patch list, and optional features (e.g., `FINEWINE_MAC_CONTROLS`).
-- **`cxbottle.conf`** – per‑bottle configuration (backend, MSync, DLSS, etc.).
-
-### 3.3 Architecture Overview
-
-```javascript
-+-------------------+       +-------------------+
-|  Patcher Engine   |<----->|  Runtime Core     |
-|  (Swift)        |       |  (C)            |
-+-------------------+       +-------------------+
-        ^                         ^
-        |                         |
-        v                         |
-+-------------------+       +-------------------+
-|  Patches (C)    |<----->|  Runtime Modules |
-|  (C, .c/.h)     |       |  (C)            |
-+-------------------+       +-------------------+
-        ^                         ^
-        |                         |
-        v                         v
-+-------------------+       +-------------------+
-|  Build Scripts  |<----->|  Runtime JSON     |
-|  (scripts/)     |       |  runtime.json     |
-+-------------------+       +-------------------+
-```javascript
-
----
-
-## 4. Testing Procedures
-
-### 4.1 Unit Tests
-
-- **C/C++**: GoogleTest (`gtest`) for core logic.
-- **Swift**: XCTest for UI and runtime integration.
-
-### 4.2 Integration Tests
-
-- **Runtime Tests**: Use `scripts/test-finewine-runtime.sh` to verify:
-  - Runtime loads correctly with various backends (`d3dmetal`, `dxmt`, `dxvk`).
-  - ACE anti‑cheat passes (no `KeBugCheckEx` 0x65636157).
-  - Graphics rendering (DX11/DX12/Vulkan) works on Apple Silicon and x86_64 under Rosetta.
-
-### 4.2 Regression Tests
-
-- Run the full test suite after each patch:
-  ```bash
-  ./scripts/test-finewine-runtime.sh --full
+```yaml
++-------------------+       +-------------------+       +-------------------+
+|   PatcherEngine   |<----->|   RuntimeIntegration|<----->|    GameLoader      |
++-------------------+       +-------------------+       +-------------------+
+        ^                         ^                         ^
+        |                         |                         |
+        v                         v                         v
++-------------------+   +-------------------+   +-------------------+
+|      UI (Patcher  |   |   Core Utilities   |   |   Core Utilities   |
+|   Patcher.app   |   |   (logging, config) |   |   (logging, config) |
++-------------------+   +-------------------+   +-------------------+
+        |
+        v
++-------------------+
+|   Patcher.app    |
+|   (SwiftUI UI)   |
++-------------------+
 ```bash
-- Verify that the **memory‑pressure freeze** (issue #14) is resolved on 16 GB Macs.
 
-### 4.3 Test Coverage
+### 3.3 Key Components
 
-- **Target**: ≥ 85 % line coverage for core modules (`runtime/`, `patches/`).
-- Use `llvm-cov` after CI runs to generate coverage reports.
+- **PatcherEngine.swift** – Parses `d3dx.ini`, applies patches, and ensures the correct backend is selected.
+- **RuntimeIntegration.swift** – Sets `WINE_GRAPHICS_BACKEND`, `WINEMSYNC`, and other environment variables.
+- **GameLoader.swift** – Handles the launch command (`-force-d3d11` or Vulkan) and manages the prefix.
+- **Core/** – Core utilities (logging, error handling, config parsing).
+- **UI/** – SwiftUI views (`PatcherEngine`, `ContentView`, `SettingsView`) and supporting view models.
 
-### 4.4 Test Harness
+### 3.4 Dependency Graph
 
-- **`scripts/test-finewine-runtime.sh`** – orchestrates end‑to‑end tests:
-  - Spins up a CrossOver bottle.
-  - Runs the game through the Gryphline launcher.
-  - Captures logs (`CX_LOG`) and validates expected outcomes.
+```yaml
++-------------------+        +-------------------+        +-------------------+
+|   PatcherEngine   |<------>| RuntimeIntegration |<----->|   GameLoader      |
++-------------------+        +-------------------+        +-------------------+
+        ^                         ^                         ^
+        |                         |                         |
+        v                         v                         v
++-------------------+   +-------------------+   +-------------------+
+|      UI (Patcher  |   |   Core Utilities   |   |   Core Utilities   |
+|   Patcher.app    |   |   (logging, config) |   |   (logging, config) |
++-------------------+   +-------------------+   +-------------------+
+        |
+        v
++-------------------+
+|   Patcher.app    |
+|   (SwiftUI UI)   |
++-------------------+
+```yaml
 
----
+### 3.5 Dependency Graph (textual)
 
-## 5. CI/CD Pipeline
-
-### 5.1 CI System
-
-- **Platform**: GitHub Actions (`.github/workflows/ci.yml`).
-- **Runners**: `macos-14` (Apple Silicon) and `ubuntu-latest` (x86_64).
-
-### 5.2 Pipeline Stages
-
-| Stage | Description | Artifacts |
-|-------|-------------|-----------|
-| **Build** | `scripts/build-wine.sh` → builds patched Wine; `scripts/build-finewine-runtime.sh`
+```yaml
+PatcherEngine
+   └─> RuntimeIntegration
+          ├─> Core
+          │   ├─ Logging
+          │   ├─ Config
+          │   └─ Utils
+          └─> UI (Patcher.app)
+                └─> SwiftUI Views (ContentView, SettingsView, etc

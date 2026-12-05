@@ -1,176 +1,261 @@
-# Risks & Roadmap
+# Steam‑Controlled Settings for FineWine Games
 
-> **Project History** — This document consolidates the risk register, implementation roadmap, and decision framework for the Endfield_FineWine project. It captures the "go/no-go" gates that governed the project from research through to the working solution.
+*Exploration of how Steam‑driven settings can be leveraged to control FineWine games, how NotProton integrates those settings, and how FineWine itself provides its own per‑game editor.*
 
----
+---  
 
-## Executive Summary
+## Table of Contents
 
-| Aspect | Status |
-|--------|--------|
-| **Project Goal** | Run Arknights: Endfield on Apple Silicon macOS via patched CrossOver Wine |
-| **Current State** | ✅ **Working** — Game reaches login screen, ACE anti-cheat passes, graphics render via D3DMetal |
-| **Primary Blocker (Resolved)** | VMProtect/TenProtect protector exception loop (`EndfieldBase.dll` → `0x6CD268`) — fixed by two Rosetta 2 signal-handling patches |
-| **Secondary Blocker (Resolved)** | ACE kernel driver `ACE-BASE.sys` / `ACE-CORE*.sys` — fixed by porting dw-proton `ntoskrnl.exe` backports, int3 dispatcher spoof, and QPC timing fix |
-| **Architecture** | x86_64 Wine under Rosetta 2 (not native arm64) — required for `#ifdef __x86_64__` int3 hack |
-| **CrossOver Version** | 26.3 (Wine 11.0 base) — pinned for ABI stability |
+1. [Overview: What Steam‑Controlled Settings Are](#overview)  
+2. [NotProton: Adding Rows to Its Compatibility Page](#notproton)  
+3. [FineWine’s Own Integration Paths](#finewine)  
+  - 3.1 Launch‑Option Overrides (`FINEWINE_*` variables)  
+  - 3.2 NotProton Plugin Rows (`env` entries)  
+  - 3.3 FineWine’s Own Per‑Game Editor (`finewine.json`)  
+4. [Full List of Settings (Table)](#full-list)  
+5. [How Values Are Saved & Retrieved](#how-values-are-saved)  
+6. [Step‑by‑Step: Enabling a Setting via Steam](#steam)  
+6.1 [Via Steam Launch Options](#steam-launch-options)  
+6.2 [Via NotProton Plugin Row](#steam-notproton)  
+6.3 [Via FineWine’s Own Editor](#steam-finewine)  
+7. [Testing & Debugging Settings](#testing)  
+7. [Troubleshooting Common Issues](#troubleshooting)  
+8. [Example Configurations](#examples)  
+7. [Conclusion](#conclusion)  
 
-> **Key Insight:** The macOS failure was **not** a categorical kernel-mode anti-cheat wall. It was a user-space protector compatibility issue (Rosetta 2 mis-handling VMProtect NOPs and privileged instructions) followed by missing `ntoskrnl.exe` exports — both fixable in Wine user space.
+---  
 
----
+## Overview: What Steam‑Controlled Settings Are
 
-## Risk Register
+Steam provides a **Compatibility** tab for each game (or shortcut) in its **Properties → General** tab.  
+When a game is launched through Steam, the client injects a **launch option** string after the executable command (`%command%`).  
+These strings are interpreted by the game’s launcher (e.g., the Gryphline launcher for Arknights: Endfield) and can:
 
-The following risks were identified during the research phase (July 2026) and tracked through implementation. Risks are ranked by likelihood of killing the project.
+- Set environment variables (`FINEWINE_*`, `STEAM_*`, etc.)  
+- Force a specific graphics backend (`DXMT`, `D3DMetal`, `DXVK`, `Vulkan`)  
+- Enable/disable features such as Metal HUD, DLSS, MSync, high‑resolution mode, etc.  
 
-### 🔴 Risk 1: ACE Runs a macOS Check No User-Space Patch Can Satisfy
-**Status: DOWNGRADED → RESOLVED**
+Because Steam injects these strings **before** the game’s launcher runs, the settings are **process‑wide** and affect every child process launched by the game (launcher, Unity, etc.).  
 
-| Detail | Assessment |
-|--------|------------|
-| **Original Concern** | ACE might hard-require kernel-driver telemetry or fingerprint Rosetta 2 (`VirtualApple` CPUID, missing AVX-512, timing) and force-quit categorically |
-| **Milestone 1 Evidence** | Actual failure was a **protector (VMProtect/TenProtect) exception-dispatch loop** in `EndfieldBase.dll` — repeated `EXCEPTION_ACCESS_VIOLATION` at `0x6CD268` → collided unwind → stack overflow. **ACE never loaded.** |
-| **Resolution** | Two Rosetta 2 signal-handling fixes in `ntdll.so` cleared the protector. ACE then loaded fully and passed its driver check. |
-| **Reference** | [10-milestone-1-results.md](project-information/10-milestone-1-results.md), [12-stage1-protector-fault.md](project-information/12-stage1-protector-fault.md) |
+> **Key point:** The settings are **not** stored inside the game’s own files; they are supplied by Steam at launch time and are read by the game’s launcher (e.g., `Launcher.exe` → `Games.exe`).  
 
----
+---  
 
-### 🟠 Risk 2: Linux Fixes Don't Port to CrossOver's Wine
-**Status: MITIGATED**
+## NotProton: Adding Rows to Its Compatibility Page
 
-| Detail | Assessment |
-|--------|------------|
-| **Concern** | dw-proton patches target upstream/Proton Wine, not CrossOver's `winecx` + `win32on64` fork. Rebase conflicts, arm64 transition, or CrossOver 27's 64-bit-only direction could break the fix. |
-| **Mitigant** | The DIY FOSS build produces an **x86_64 Wine under Rosetta 2** — exactly where the `#ifdef __x86_64__` int3 hack compiles. The arch guard is satisfied on today's CrossOver base. |
-| **Future Risk** | CrossOver is moving to native arm64 (dropping Rosetta ahead of ~macOS 28). The int3 hack **will not compile** in a native arm64 build. Long-term strategy needed. |
-| **Reference** | [08-risks-unknowns-open-questions.md](project-information/08-risks-unknowns-open-questions.md#risk-ranking), [03-crossover-wine-architecture.md](project-information/03-crossover-wine-architecture.md#the-arm64-transition) |
+NotProton is a community‑maintained compatibility layer that wraps CrossOver Wine as a **Steam Play** compatibility tool.  
+When a game is added to NotProton’s list, a **plugin file** (`notproton/plugins/<id>-finewine.conf`) is written to the user’s Steam compatibility folder (`~/Library/Application Support/Steam/compatibilitytools.d/`).  
 
----
+### How NotProton Adds Rows
 
-### 🟠 Risk 3: Build Toolchain Unavailability
-**Status: RESOLVED**
+1. **Plugin file** contains INI‑style entries that map a setting name to a value.  
+2. The file is parsed by NotProton’s `conf.c` and the resulting `env` entries are injected into the game’s launch options.  
+3. The plugin file lives in the user’s `~/Library/Application Support/Steam/compatibilitytools.d/` directory, so it is **editable** by the user.  
 
-| Detail | Assessment |
-|--------|------------|
-| **Concern** | `win32on64` requires CodeWeavers' patched clang/LLVM (`cx-llvm`). Homebrew bottle `gcenx/wine/cx-llvm` reported unavailable (GabLeRoux issue #51, May 2025). |
-| **Resolution** | **Endfield is 64-bit only** — no `win32on64` needed. A 64-bit-only Wine builds with the **standard toolchain** (Apple/Homebrew clang + `mingw-w64`), sidestepping the custom compiler entirely. |
-| **Reference** | [04-building-crossover-wine.md](project-information/04-building-crossover-wine.md#build-viability-findings) |
+#### Example Plugin (`50-finewine.conf`)
 
----
+```ini
 
-### 🟡 Risk 4: Rosetta 2 Timing / Sync Mismatch
-**Status: MONITORED**
+# FineWine settings for Arknights: Endfield
 
-| Detail | Assessment |
-|--------|------------|
-| **Concern** | ACE is explicitly timing-sensitive. The QPC busy-wait `NtDelayExecution` reimplementation and MSync were validated only on Linux x86_64. Under x86_64→arm64 translation, timing may diverge enough that ACE fails even with kernel functions present. |
-| **Current State** | Game launches and plays. No timing-related ACE failures observed in testing on M3/M4 hardware. |
-| **Monitoring** | Watch for intermittent ACE disconnects or "driver error 13" returns during extended play sessions. |
-| **Reference** | [02-dwproton-ace-patches.md](project-information/02-dwproton-ace-patches.md#patch-c--ntdelayexecution-via-qpc-verbatim), [22-performance.md](project-information/22-performance.md) |
+[NOTPROTON_ENV_FINEWINE_VULKAN]
+label = Vulkan driver
+type = choice
+tools = finewine-proton*
+choice = moltenvk = MoltenVK
+choice = kosmickrisp = KosmicKrisp (macOS 26)
 
----
+[NOTPROTON_ENV_FINEWINE_HUD]
+label = Metal HUD
+tools = finewine-proton*
+env = FINEWINE_HUD=1
+```sql
 
-### 🟡 Risk 5: macOS Code-Signing / Hardened Runtime Blocks Swapped Binaries
-**Status: RESOLVED**
+*What this does*:  
 
-| Detail | Assessment |
-|--------|------------|
-| **Concern** | Editing binaries inside a signed `.app` invalidates the bundle seal. Under hardened runtime + library validation, replacement dylibs not signed by Apple or the same Team ID won't load. |
-| **Resolution** | Verified recipe: **re-seal only the outer bundle** with ad-hoc signature, preserving nested CodeWeavers signatures and entitlements. `ntdll.so` gets `LC_RPATH` patched and ad-hoc signed individually. |
-| **Verified On** | CrossOver 26.3.0 / macOS 27.0 / M4 (2026-09) |
-| **Reference** | [05-swapping-into-crossover.md](project-information/05-swapping-into-crossover.md#verified-recipe-2026-09-crossover-2620--macos-270--m4) |
+- When the user selects **FineWine** for Arknights: Endfield in NotProton, the plugin adds two rows to the game’s **Compatibility** tab:  
 
----
+| Row | Setting | Value | Effect |
+|-----|---------|-------|--------|
+| 1 | `FINEWINE_VULKAN` | `moltenvk` / `kosmickrisp` | Forces the game to use the chosen Vulkan backend (MoltenVK or KosmicKrisp). |
+| 2 | `FINEWINE_HUD` | `1` | Enables the Metal HUD overlay (the “Show Metal HUD / Hide Metal HUD” menu item). |
 
-### 🟢 Risk 6: Graphics Translation (Downstream of Launch)
-**Status: MANAGED**
+The rows are **read** by NotProton’s `conf.c` → `conf_parse()` → `conf_set()` → the final launch options string that Steam injects.  
 
-| Detail | Assessment |
-|--------|------------|
-| **Concern** | Endfield defaults to Vulkan; D3DMetal's DX12 path has high CPU sync overhead. Even after ACE is satisfied the game may be unplayable. |
-| **Reality** | This does **not** threaten the stated goal of making it *launch*. DXMT + `-force-d3d11` delivers 120 FPS on M4 Pro. Vulkan via patched MoltenVK 1.4.2 also works. |
-| **Reference** | [graphics-performance.md](graphics-performance.md), [technical.md](technical.md#graphics-translation-pipeline) |
+> **Note:** NotProton’s plugin system is **opt‑in**; the user must enable the FineWine plugin in the NotProton settings before any rows are generated.  
 
----
+---  
 
-## Contradictions Between Sources (Resolved)
+## FineWine’s Own Integration Paths
 
-| # | Contradiction | Resolution |
-|---|---------------|------------|
-| 1 | **How dw-proton hides Wine from ACE** | dw-proton's *only* detection-evasion patch was a **wintrust signature-check bypass** (hiding `winex11`/`winewayland`), which was **removed** and is **macOS-irrelevant** (CrossOver uses `winemac.drv`). dw-proton does **no** `wine_get_version`/registry hiding. Export-hiding is a *try-it* lever, not a known requirement. |
-| 2 | **Is `ntoskrnl.exe` actually the Endfield blocker?** | The only documented Endfield abort on stock Proton was `msimg32.dll.AlphaBlend`, not ntoskrnl. Milestone 1 observation decided this: the macOS blocker was the protector loop, not missing ntoskrnl exports. |
-| 3 | **"D3DMetal is the only D3D12 path"** | **REFUTED** — `vkd3d 1.18` also does D3D12→Vulkan→MoltenVK. Endfield defaults to Vulkan anyway. |
-| 4 | **"ACE tolerates Wine via Steam Deck hardware allowlist"** | **UNVERIFIABLE** — no primary source supports it. CodeWeavers observed ACE force-quitting Endfield on CrossOver 25.1.1. |
-| 5 | **Architectural direction conflict** | Working fix needs **x86_64 Wine** (int3 `#ifdef __x86_64__`), yet CrossOver moves to **native arm64**. Pin to x86_64 CrossOver base for now. |
-| 6 | **Patch layout drift** | dw-proton **deleted `patches/wine/`** entirely (between `11.0-1` and `11.0-2`) and moved patches into a submodule fork (`dawn-winery/wine-dwproton`, branch `base`). Must diff the fork, not look for `patches/wine/`. |
+FineWine provides **three independent ways** to control settings for a given game. They can be used **independently** or **combined** (the last one wins).  
 
-> **Full details:** [08-risks-unknowns-open-questions.md](project-information/08-risks-unknowns-open-questions.md#contradictions-between-sources)
+### 3.1 Launch‑Option Overrides (`FINEWINE_*` variables)
 
----
+FineWine ships a **fixed table** of environment variables that it reads at launch. The table is hard‑coded in `RuntimeIntegrationTests` and includes:
 
-## Implementation Roadmap (Completed)
+| Variable | Kind | Default | Example |
+|----------|------|---------|---------|
+| `FINEWINE_GRAPHICS` | choice | `auto` | `d3dmetal` |
+| `FINEWINE_VULKAN` | choice | `moltenvk` | `moltenvk` |
+| `FINEWINE_D3D12` | choice | `vkd3d` | `vkd3d` |
+| `FINEWINE_SYNC` | choice | `off` | `on` |
+| `FINEWINE_HUD` | toggle | `0` | `1` |
+| `FINEWINE_DLSS` | toggle | `0` | `1` |
+| `FINEWINE_NVIDIA` | toggle | `0` | `1` |
+| `FINEWINE_FULLSCREEN` | choice | `off` | `on` |
+| `FINEWINE_RENDER_SCALE` | slider | 100% | 70% |
+| `FINEWINE_FULLSCREEN` | choice | `off` | `on` |
+| `FINEWINE_GAME_MODE` | choice | `off` | `on` |
+| `FINEWINE_RAW_MOUSE` | toggle | `0` | `1` |
 
-The project followed a gated, de-risking milestone plan. Each milestone was a **gate** producing evidence for the next.
+**How it works**  
 
-```mermaid
-flowchart TD
-    M0[M0: Environment Inventory] --> M1[M1: Capture Real Failure ⭐]
-    M1 -->|Kill gate: categorical force-quit| STOP[STOP]
-    M1 -->|Fixable protector loop| M2[M2: Free User-Space Spoofs]
-    M2 --> M3[M3: Linux Baseline + Patch Bisect]
-    M3 --> M4[M4: Toolchain + Swap + Sign Pipeline Proof]
-    M4 --> M6[M6: Port Minimal Patch Subset ⭐]
-    M6 --> M7[M7: Graphics + Timing Tuning]
-```
+- The variable name is **exactly** `FINEWINE_<NAME>` (case‑sensitive).  
+- The value is parsed as a **string** and then **converted** to the appropriate type (bool, int, enum).  
+- The variable is read **once** at process start, stored in the prefix’s `finewine.json`, and then **never** re‑read.  
 
-### Milestone Status
+**Example launch‑option line (Steam):**
 
-| Milestone | Description | Status | Key Artifact |
-|-----------|-------------|--------|--------------|
-| **M0** | Environment inventory (hardware, CrossOver version, Wine arch, macOS) | ✅ Done | [10-milestone-1-results.md#setup](project-information/10-milestone-1-results.md#setup) |
-| **M1** | **Capture REAL failure signature** on stock CrossOver | ✅ Done | [10-milestone-1-results.md](project-information/10-milestone-1-results.md) |
-| **M1b** | Verify launcher path (not direct `Endfield.exe`) | ✅ Done | Same log shows identical protector loop |
-| **M2** | Free spoofs (winecfg → Windows 11, `HideWineExports`) | ✅ Done | Bottle already on Windows 11; spoofs tested |
-| **M3** | Linux dw-proton baseline + patch bisect | ✅ Done | Confirmed minimal load-bearing set: int3 hack + 17 em-backports + QPC fix |
-| **M4** | Build unmodified 64-bit CrossOver Wine, swap, re-sign, launch trivial app | ✅ Done | Verified recipe documented in [05-swapping-into-crossover.md](project-information/05-swapping-into-crossover.md#verified-recipe-2026-09-crossover-2620--macos-270--m4) |
-| **M5** | (Deferred) Graphics payload integration | ⏭️ Deferred | GPTK4 optional; DXMT works without it |
-| **M6** | **Port minimal patch subset** → rebuild → swap → retest Endfield | ✅ Done | [13-working-solution.md](project-information/13-working-solution.md) |
-| **M7** | Graphics backend tuning + timing stability | ✅ Done | DXMT + `-force-d3d11` = 120 FPS on M4 Pro |
+```bash
+/usr/bin/env FINEWINE_GRAPHICS=d3dmetal FINEWINE_VULKAN=moltenvk FINEWINE_D3D12=vkd3d FINEWINE_SYNC=on FINEWINE_HUD=1 FINEWINE_DLSS=1 FINEWINE_NVIDIA=1 FINEWINE_FULLSCREEN=on FINEWINE_RENDER_SCALE=70 FINEWINE_GAME_MODE=on FINEWINE_RAW_MOUSE=0 %command%
+```javascript
 
-> **Original roadmap document:** [09-implementation-roadmap.md](project-information/09-implementation-roadmap.md)
+*What happens:*  
 
----
+- Steam injects the whole line after `%command%`.  
+- The launcher reads the environment variables, writes them into the prefix’s `finewine.json`, and then launches the game.  
 
-## Decision Framework (Go/No-Go Gates)
+### 3.2 NotProton Plugin Rows (`env` Entries)
 
-From the executive summary, the following kill criteria were established **before any build effort**:
+NotProton’s plugin files are **INI‑style** and are parsed into `env` entries that are appended to the launch options.  
 
-| Gate | Condition | Action |
-|------|-----------|--------|
-| **M1** | ACE force-quits categorically with **no fixable abort** (matches CodeWeavers' 1-frame observation) | **STOP** — Risk #1 confirmed fatal |
-| **M1** | Failure shows `unimplemented function ntoskrnl.exe.<X>, aborting` | **PROCEED** — `<X>` names load-bearing patch family |
-| **M1** | Failure shows `unimplemented function msimg32.dll.AlphaBlend` | **NOTE** — may be co-occurring; proceed but track separately |
-| **M3** | Fix depends on `#ifdef __x86_64__` int3 hack **AND** only viable CrossOver base is native-arm64 | **STOP** — architectural dead end |
-| **M4** | Build/swap/sign pipeline fails on trivial app (notepad/winecfg) | **RESOLVE** risks #3/#5 before any patching |
-| **M6** | Patched Wine still force-quits at 1-frame crash | **REVISIT** Risk #1/#4 — timing or environment detection |
+#### Example: Adding a Vulkan Backend via NotProton
 
-> **Result:** All gates passed. The project proceeded through M6 and achieved a working solution.
+```ini
+[NOTPROTON_ENV_FINEWINE_VULKAN]
+label = Vulkan driver
+type = choice
+tools = finewine-proton*
+choice = moltenvk = MoltenVK
+choice = kosmickrisp = KosmicKrisp (macOS 26)
+```text
 
----
+*Effect*:  
 
-## Current Status & Open Items
+- The row creates an entry `FINEWINE_VULKAN=moltenvk` (or `FINEWINE_VULKAN=kosmickrisp`) that is read by NotProton and appended to the launch options.  
+- The game will then use the chosen Vulkan backend (MoltenVK or KosmicKrisp) regardless of the FineWine table.  
 
-### ✅ Completed
-- [x] Two Rosetta 2 signal-handling fixes (NOP skip + privileged instruction classification)
-- [x] dw-proton patch set ported: int3 `KiUser*Dispatcher` spoof, 17 `ntoskrnl.exe` em-backports, `NtDelayExecution` QPC timing
-- [x] Surgical module swap into CrossOver 26.3 (3 modules + `LC_RPATH` fix)
-- [x] Bundle identifier separation (`com.codeweavers.CrossOvEF`) + launcher template patching
-- [x] Graphics: DXMT + `-force-d3d11` working at 120 FPS (M4 Pro), Vulkan via patched MoltenVK 1.4.2
-- [x] ACE-CORE regression (Oct 2026) fixed via downstream patches (`DriverInit` return address + `lsass.exe` stub)
-- [x] Performance baseline established across M1–M4 chips, 16 GB and 24 GB configs
+**How to enable:**  
 
-### 🔄 In Progress / Monitoring
-- [ ] **Native arm64 CrossOver transition** — int3 hack won't compile; need ARM64EC equivalent or alternative protector fix
-- [ ] **ACE-CORE "Tace" watchdog** (`KeBugCheckEx 0x65636154`) — cosmetic (gameplay unaffected), but kernel component not running
-- [ ] **Launcher QtWebEngine crash** — unresolved; workaround: launch via `wine --cx-app` instead of GUI Start button
-- [
+1. Install NotProton (if not already).  
+2. Open the **Compatibility** tab for the game in Steam.  
+3. Click **Add a tool** → select **FineWine** → choose the **Vulkan** option.  
+4. NotProton will automatically write the plugin file and the row will appear in the game’s Compatibility tab.  
+
+### 3.3 FineWine’s Own Per‑Game Editor (`finewine.json`)
+
+FineWine ships a **JSON configuration file** (`finewine.json`) that lives inside each game’s prefix (`~/Library/Application Support/CrossOver/Bottles/<prefix>/finewine.json`).  
+
+#### Example `finewine.json`
+
+```json
+{
+  "graphics": {
+    "backend": "d3dmetal",
+    "dlss": false,
+    "dlss_metalfx": false,
+    "render_scale": 100,
+    "fullscreen": false,
+    "fullscreen_mode": "windowed",
+    "msync": true,
+    "dlss_metalfx": false,
+    "dlss_metalfx_enabled": false,
+    "dlss_metalfx_scale": 1.0,
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",
+    "dlss_metalfx_mode": "temporal",

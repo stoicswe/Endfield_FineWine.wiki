@@ -1,308 +1,151 @@
-# FineWine Runtime Description (`runtime.json`)
+# Endfield_FineWine — Getting Started: Requirements
 
 ## Overview
 
-FineWine uses a **runtime description file** named `runtime.json` to describe a Wine build that can be used to create prefixes.  
-The file tells FineWine:
-
-- **What** the build is (ID, name, version, architecture)  
-- **Where** the Wine binaries are located (`root`)  
-- **How** the runtime should be started (`loader`, `server`)  
-- **Which libraries** are needed (`libraryPath`)  
-- **Which environment variables** the runtime provides (`environment`)  
-- **Which FineWine capabilities** the runtime supports (`capabilities`)  
-- **How** the prefix should be set up (`prefixSetup`)
-
-The file is **JSON**, versioned, and placed at the root of the Wine build directory.
+This page lists all hardware, software, and environmental requirements needed to build, deploy, and run **Arknights: Endfield** on Apple Silicon macOS using the Endfield_FineWine project. Ensure all requirements are met before proceeding to the [installation](installation.md) step.
 
 ---
 
-## 1. File Structure & Required Fields
+## System Requirements
 
-### 1.1 `formatVersion`
+### Mac Hardware
 
-- **Type:** `number`  
-- **Purpose:** Indicates the version of the JSON schema the file uses.  
-- **Default:** `1` (if omitted).  
-- **Usage:** FineWine checks that the file’s `formatVersion` is ≤ the version it knows. A higher number means newer features.
+| Requirement | Details |
+|---|---|
+| **Processor** | Apple Silicon (M-series): M1, M2, M3, or M4. Intel-based Macs are **not supported**. |
+| **Architecture** | ARM64 (Apple Silicon native). The build and runtime are x86_64 under Rosetta 2, or native arm64 with FEX. |
+| **Memory (RAM)** | **16 GB minimum** recommended. 24 GB+ strongly recommended for optimal performance, especially with GPTK4. MacBook Air is **not recommended** due to lack of active cooling and thermal throttling under sustained load. |
+| **Storage** | ~5 GB free disk space for the build tree and runtime. Additional space needed for the CrossOver app, bottles, and game files. |
+| **GPU** | Apple Silicon GPU (integrated). Performance varies by chip: M4 Pro/M3 Pro target ~120 FPS on Max settings; base M1–M4 with 16 GB reach ~45–60 FPS on Medium/Low. |
 
-```json
-{
-  "formatVersion": 2
-}
-```javascript
+### macOS
 
-### 1.2 `id`
+| Requirement | Details |
+|---|---|
+| **Version** | **macOS 15 (Sequoia) or newer** recommended. Tested on macOS 27.0 and macOS 26.5. |
+| **Updates** | Ensure your Mac is running the latest macOS point release for best compatibility with Rosetta 2 and CrossOver. |
+| **SIP** | System Integrity Protection must not be disabled for `/Applications`. CrossOver patches do not require `csrutil disable`. |
 
-- **Type:** `string`  
-- **Required:** Yes  
-- **Rules:** Unique identifier, letters, digits, `.`, `-`, `_` only. Used as the folder name.  
-- **Example:** `"arknights-endfield"`
+### Rosetta 2
 
-### 1.3 `name`
+| Requirement | Details |
+|---|---|
+| **Installation** | Required. Run: `softwareupdate --install-rosetta --agree-to-license` |
+| **Purpose** | The patched Wine is x86_64; Rosetta 2 translates x86_64 instructions to ARM64 at runtime. Without Rosetta 2, the Wine binary cannot execute. |
+| **Verification** | Confirm Rosetta is active: `sysctl -n sysctl.proc_translated` should return `1` when running x86_64 Wine processes. |
 
-- **Type:** `string`  
-- **Required:** Yes  
-- **Description:** Human‑readable name shown in the FineWine UI.  
-- **Example:** `"Arknights: Endfield"`
+### CrossOver
 
-### 1.4 `version`
+| Requirement | Details |
+|---|---|
+| **Version** | **CrossOver 26.3** specifically. The swapped modules must match the build's Wine 11.0 ABI. |
+| **License** | A licensed CrossOver install from [codeweavers.com](https://www.codeweavers.com/crossover). The free trial is sufficient for building and testing, but a licensed copy is required for production use. |
+| **Bundle Identifier** | The patched app will have `CFBundleIdentifier` set to `com.codeweavers.CrossOvEF` to isolate it from the stock CrossOver. |
+| **SIP/Quarantine** | No need to disable SIP. The swap script handles code-signing and quarantine removal automatically. |
 
-- **Type:** `string`  
-- **Description:** Human‑readable version of the runtime (e.g., `1.2.3`).  
-- **Example:** `"1.2.3"`
+### Build Dependencies
 
-### 1.4 `wineVersion`
+| Requirement | Details |
+|---|---|
+| **Xcode Command Line Tools** | Run: `xcode-select --install` |
+| **Homebrew** | [brew.sh](https://brew.sh) (Apple Silicon, `/opt/homebrew`). Required for: `bison`, `mingw-w64`, `meson`, `pkg-config`, and other build tools. |
+| **Bison** | Version **≥ 3.0** required. Homebrew's system bison is 2.3; use `brew install bison` and ensure it's first on PATH. |
+| **Clang/LLVM** | The DIY FOSS build uses **standard Apple/Homebrew clang** for a 64-bit-only Wine (no `win32on64`/`cx-llvm` needed, since Endfield is 64-bit only). If `cx-llvm` is available via `brew tap gcenx/wine`, it can be used but is not required. |
+| **Git** | For cloning the repository and fetching source. |
+| **Make & Flex** | Standard build tools. |
 
-- **Type:** `string`  
-- **Description:** The Wine release this runtime is based on (e.g., `11.21`).  
-- **Example:** `"11.21"`
+### The Game
 
-### 1.4 `architecture`
+| Requirement | Details |
+|---|---|
+| **License** | A **licensed copy of Arknights: Endfield**. The game must be installed via the **Gryphline launcher** into a CrossOver bottle. |
+| **Launcher** | The Gryphline launcher (`Launcher.exe`) is required for game installation and launch. Direct `Endfield.exe` launches are **not supported** on recent game builds. |
+| **Installation Path** | The game must be installed into a CrossOver bottle named `Arknights Endfield` (or equivalent). |
 
-- **Type:** `string`  
-- **Description:** The CPU architecture the Wine build targets.  
-- **Possible values:** `arm64`, `x86_64`, `i386`  
-- **Example:** `"arm64"`
+### Disk and Time
 
-### 1.4 `root`
+| Requirement | Details |
+|---|---|
+| **Disk Space** | ~5 GB for the build tree. The full runtime and packaged app may use additional space. |
+| **Build Time** | ~20–60 minutes depending on machine speed and whether dependencies are cached. |
+| **Runtime Time** | Initial bottle creation and game installation: ~5–15 minutes. First launch may take longer due to shader compilation. |
 
-- **Type:** `string`  
-- **Required:** Yes  
-- **Description:** Absolute or `~`‑prefixed path to the Wine build directory.  
-- **Examples:**  
-  - `~/wine/arknights-endfield`  
-  - `/opt/wine/arknights-endfield`  
+### GPTK4 (Highly Recommended, Optional)
 
-```json
-"root": "~/wine/arknights-endfield"
-```javascript
-
-### 1.4 `loader`
-
-- **Type:** `string`  
-- **Required:** Yes  
-- **Description:** Relative path (relative to `root`) of the executable that launches Wine.  
-- **Typical values:** `bin/wine`, `bin/wine64`, `bin/wine32`  
-- **Example:** `"bin/wine64"`
-
-### 1.4 `server`
-
-- **Type:** `string`  
-- **Required:** Yes  
-- **Description:** Relative path (relative to `root`) of the Wine server binary.  
-- **Example:** `"bin/wineserver"` or `"bin/wineserver-arm64"`
-
-### 1.4 `libraryPath`
-
-- **Type:** `list[string]`  
-- **Description:** List of directories (relative to `root`) that contain additional Wine libraries (e.g., DXVK, DXMT, MoltenVK).  
-- **Example:** `["lib/dxvk", "lib/mtld3d"]`
-
-### 1.4 `environment`
-
-- **Type:** `object`  
-- **Description:** Dictionary of environment variables that will be set for every Wine process started from this runtime.  
-- **Placeholders:** `${root}`, `${folder}`, `${prefix}` are supported.  
-- **Example:**
-
-```json
-"environment": {
-  "FINEWINE_GRAPHICS_BACKEND": "dxmt",
-  "FINEWINE_DLSS": "1",
-  "FINEWINE_METALFX": "1"
-}
-```bash
-
-### 1.4 `capabilities`
-
-- **Type:** `list[string]`  
-- **Description:** List of FineWine capabilities that this runtime provides. If a capability is missing, the corresponding setting in a prefix will be disabled (greyed out).  
-- **Common capabilities:** `upscaling`, `dlss`, `gpuIdentity`, `fullScreenModes`, `roundedWindows`, `gameMode`, `steamStandIn`, `metalHUD`, `msync`, `emulator`, `zeroPages`, `macIcons`, `macFileDialogs`, `macControls`, `macMessageBoxes`, `macMenus`, `macShell`, `macPickers`, `liveControls`, `starRailWorkarounds`, `compatSwitches`, `rawMouse`, `audioDevicePeriod`, `restoreGamma`, `nativeDisplayMode`, `dualSense`, `trustFineWineNVNGX`
-
-### 1.4 `prefixSetup`
-
-- **Type:** `list[string]`  
-- **Description:** Arguments passed to the loader when a new prefix is created. Placeholders (`${prefix}`) are allowed.  
-- **Example:** `["wineboot", "--init"]`
+| Requirement | Details |
+|---|---|
+| **Purpose** | Apple's Game Porting Toolkit 4 (GPTK4) provides D3DMetal 4, significant performance gains (~120 FPS on M4 Pro, ~50% RAM reduction), and MetalFX frame generation. |
+| **Download** | From [developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit/). Sign in with an Apple ID (free Developer account historically sufficient). Download **"Evaluation environment for Windows games 4.x"** DMG. |
+| **Integration** | GPTK4 is **optional** but highly recommended for best performance. The FineWine Patcher can install it automatically via the GUI, or manually via `scripts/swap-into-crossover.sh`. |
+| **Compatibility** | GPTK4 requires macOS 27 (beta) or later. On macOS 26, CrossOver's bundled D3DMetal 3.0 is the matched version — no action needed. |
+| **Note** | GPTK4 is evaluation-only software; you must download it yourself. This repository does not bundle or redistribute it. |
 
 ---
 
-## 2. Description‑Only Runtime
+## Build and Deploy Prerequisites
 
-A runtime can also be described **by its description alone** (no Wine binaries are copied). The folder contains only `runtime.json` and the placeholders are respected.
+### Scripts and Tools
 
-### 2.1 Example
+| Requirement | Details |
+|---|---|
+| **Repository** | Clone `Endfield_FineWine` from GitHub: `git clone <url>` |
+| **Scripts** | All build, swap, and bottle scripts are in the `scripts/` directory. Key scripts: |
+| - `scripts/build-wine.sh` | Builds the patched Wine from source. |
+| - `scripts/swap-into-crossover.sh` | Deploys patched modules into a CrossOver copy and re-signs the bundle. |
+| - `scripts/create-bottle.sh` | Creates the `Arknights Endfield` bottle with configured settings. |
+| - `scripts/launch-endfield.sh` | Launches the game from the Gryphline launcher or directly. |
+| **Permissions** | Terminal must have access to `/Applications`, `~/Library/Application Support/`, and `/usr/local/bin/`. |
+| **Code Signing** | The swap script handles ad-hoc signing (`codesign --force --sign -`) and quarantine removal (`xattr -drs com.apple.quarantine`). No manual signing is required. |
 
-```json
-{
-  "formatVersion": 2,
-  "id": "example-description-only",
-  "name": "Example Runtime (description only)",
-  "version": "1.0",
-  "wineVersion": "11.21",
-  "architecture": "arm64",
-  "root": "~/wine/example-description-only",
-  "loader": "bin/wine64",
-  "server": "bin/wineserver",
-  "libraryPath": ["lib"],
-  "environment": {
-    "FINEWINE_GRAPHICS_BACKEND": "dxmt"
-  },
-  "capabilities": [],
-  "prefixSetup": ["wineboot", "--init"]
-}
-```javascript
+### Known Conflicts and Caveats
 
-FineWine will copy the whole folder into its `Runtimes` directory, but **will not** copy any Wine binaries into it. The runtime will be usable only after a user manually copies the Wine build into the described location.
+| Issue | Resolution |
+|---|---|
+| **CrossOver 27+** | CrossOver 27 retires `win32on64`/32-bit bottles and Intel Mac support. Stick to CrossOver 26.3 for this project. |
+| **Rosetta 2 removal** | CodeWeavers plans to drop Rosetta 2 ahead of macOS ~28 (2027). This project currently relies on Rosetta 2; native arm64 Wine is a future goal. |
+| **GPTK4 on macOS 26** | Do not install GPTK4 on macOS 26; stay on the bundled D3DMetal 3.0. GPTK4 is for macOS 27+. |
+| **DXMT 0.80 DLSS bug** | CrossOver 26.3's bundled DXMT 0.80 has an NGX bug causing black screens with DLSS. Use TAAU or AMD FSR3 with stock DXMT, or install a fixed DXMT build. |
+| **Launcher crash (QtWebEngine)** | The Gryphline launcher's Chromium renderer may crash under Wine GUI path. Use the direct `wine --cx-app` path as workaround (see [troubleshooting.md](troubleshooting.md)). |
+| **Game updates resetting renderer** | Game updates can reset the renderer to DirectX 12, causing a white screen. Re-select DirectX 11 via the launcher or `-force-d3d11`. |
 
 ---
 
-## 3. How to Add a Runtime
+## Quick Checklist
 
-1. **Create the folder** containing the Wine build (e.g., `~/wine/arknights-endfield`).  
-2. **Create `runtime.json`** at the root of that folder and fill in the required fields (see Section 1).  
-3. **Optionally add additional libraries** in sub‑folders referenced by `libraryPath`.  
-4. **Add the runtime to FineWine**:  
-  - Open FineWine → **Settings → Add Runtime…** → select the folder you just created.  
-  - FineWine will copy the folder into its `Runtimes` directory and make it selectable for new prefixes.
+Before starting, verify you have:
 
-> **Tip:** If you already have a Wine build that you want to reuse, just copy the folder and edit `runtime.json` accordingly.
-
----
-
-## 3. Example: Full Runtime Description
-
-Below is a complete example for a **DXMT‑based** runtime that supports MetalFX upscaling and DLSS via MetalFX.
-
-```json
-{
-  "formatVersion": 2,
-  "id": "arknights-endfield-dxmt",
-  "name": "Arknights Endfield (DXMT + MetalFX)",
-  "version": "1.0",
-  "wineVersion": "11.21",
-  "architecture": "arm64",
-  "root": "~/wine/arknights-endfield",
-  "loader": "bin/wine64",
-  "server": "bin/wineserver",
-  "libraryPath": [
-    "lib/dxvk",
-    "lib/dxmt",
-    "lib/mtld3d"
-  ],
-  "environment": {
-    "FINEWINE_GRAPHICS_BACKEND": "dxmt",
-    "FINEWINE_DLSS": "1",
-    "FINEWINE_METALFX": "1",
-    "FINEWINE_METALFX_AUTO": "1",
-    "FINEWINE_RENDER_SCALE": "75%"
-  },
-  "capabilities": [
-    "upscaling",
-    "dlss",
-    "gpuIdentity",
-    "fullScreenModes",
-    "roundedWindows",
-    "gameMode",
-    "steamStandIn",
-    "metalHUD",
-    "msync",
-    "emulator",
-    "zeroPages",
-    "macIcons",
-    "macFileDialogs",
-    "macControls",
-    "macMessageBoxes",
-    "macMenus",
-    "macShell",
-    "macPickers",
-    "liveControls",
-    "starRailWorkarounds",
-    "compatSwitches",
-    "rawMouse",
-    "audioDevicePeriod",
-    "restoreGamma",
-    "nativeDisplayMode",
-    "dualSense",
-    "trustFineWineNVNGX"
-  ],
-  "prefixSetup": [
-    "wineboot",
-    "--init",
-    "wineboot --reset"
-  ]
-}
-```text
-
-**Explanation of key fields**
-
-| Field | Meaning |
-|-------|---------|
-| `loader` | `bin/wine64` – 64‑bit Wine executable. |
-| `server` | `bin/wineserver` – the Wine server binary. |
-| `libraryPath` | Additional libraries (DXVK, DXMT, mtld3d) are placed on `WINEDLLPATH`. |
-| `environment` | Sets graphics backend (`dxmt`), enables DLSS and MetalFX upscaling, and sets a 75 % render scale. |
-| `capabilities` | Enables many FineWine features, including MetalFX, DLSS, GPU identity, and macOS‑specific UI features. |
-| `prefixSetup` | Starts with a clean prefix (`wineboot --init`) and also provides a reset command. |
+- [ ] Apple Silicon Mac (M1–M4)
+- [ ] macOS 15+ (27.0 or 26.5 tested)
+- [ ] Rosetta 2 installed and active
+- [ ] Licensed CrossOver 26.3
+- [ ] ~5 GB free disk space
+- [ ] Licensed Arknights: Endfield + Gryphline launcher
+- [ ] (Optional but recommended) GPTK4 DMG downloaded for macOS 27+
+- [ ] Homebrew installed with bison ≥ 3.0 on PATH
+- [ ] Xcode CLT installed
 
 ---
 
-## 4. Capability Details
+## Related Documentation
 
-Below is a concise description of each capability and the settings it influences.
-
-| Capability | Settings Affected | Description |
-|------------|-------------------|-------------|
-| `upscaling` | `FINEWINE_METALFX_AUTO`, `FINEWINE_RENDER_SCALE` | Enables automatic MetalFX upscaling (spatial or temporal). |
-| `dlss` | `FINEWINE_DLSS`, `FINEWINE_METALFX` | Enables DLSS via MetalFX (requires MetalFX support). |
-| `gpuIdentity` | `FINEWINE_GPU_VENDOR_ID`, `FINEWINE_GPU_DEVICE_ID`, `FINEWINE_GPU_VENDOR_ID` | Allows the runtime to report an NVIDIA GPU to the game (useful for DLSS). |
-| `fullScreenModes` | `FINEWINE_FULLSCREEN` | Enables full‑screen mode handling (windowed, borderless, exclusive). |
-| `roundedWindows` | `FINEWINE_ROUNDED_WINDOWS` | Rounds window corners to match macOS aesthetics. |
-| `gameMode` | `FINEWINE_GAME_MODE` | Enables Game Mode (priority on GPU/CPU, disables background apps). |
-| `steamStandIn` | `FINEWINE_STEAM_STANDIN` | Allows HoYoverse games to start via the Steam stand‑in. |
-| `metalHUD` | `FINEWINE_METAL_HUD` | Shows Metal’s developer HUD (FPS, frame time, etc.). |
-| `msync` | `WINEMSYNC` | Enables MSync for smoother frame pacing and lower latency. |
-| `emulator` | `FINEWINE_EMULATOR`, `FEX_HIDEHYPERVISORBIT` | Controls FEX translation options (hide hypervisor bit, compact block records). |
-| `zeroPages` | `FINEWINE_ZERO_PAGES` | Enables zero‑page memory handling (reduces memory pressure). |
-| `macIcons` | `FINEWINE_MAC_ICONS` | Uses macOS‑style icons for windows and dialogs. |
-| `macFileDialogs` | `FINEWINE_NATIVE_FILE_DIALOGS` | Uses macOS native file dialogs instead of Wine’s. |
-| `macControls` | `FINEWINE_MAC_CONTROLS` | Draws Win32 controls with AppKit (buttons, sliders, etc.) instead of Wine’s theme. |
-| `macMessageBoxes` | `FINEWINE_NATIVE_MESSAGE_BOXES` | Shows macOS‑style alert dialogs. |
-| `macMenus` | `FINEWINE_MAC_MENUS` | Draws macOS‑style menus (menu bar, pop‑ups). |
-| `macShell` | `FINEWINE_MAC_SHELL` | Shows progress in the Dock and sends macOS notifications. |
-| `macPickers` | `FINEWINE_NATIVE_PICKERS` | Shows macOS colour/font panels for dialogs. |
-| `liveControls` | `FINEWINE_LIVE_CONTROLS` | Experimental live AppKit controls (experimental). |
-| `starRailWorkarounds` | `FINEWINE_STARRAIL_WORKAROUNDS` | Workarounds for Honkai: Star Rail start‑up issues. |
-| `compatSwitches` | `FINEWINE_COMPAT_SWITCHES` | Proton‑style compatibility switches (e.g., `WINE_HEAP_*`). |
-| `rawMouse` | `FINEWINE_RAW_MOUSE` | Enables raw mouse input (no cursor warping). |
-| `audioDevicePeriod` | `FINEWINE_AUDIO_DEVICE_PERIOD` | Matches audio device buffer size. |
-| `restoreGamma` | `FINEWINE_RESTORE_GAMMA` | Restores game brightness after switching apps. |
-| `nativeDisplayMode` | `FINEWINE_NATIVE_DISPLAY_MODE` | Full‑screen at the display’s native resolution. |
-| `dualSense` | `FINEWINE_DS_*` | DualSense controller settings. |
-| `trustFineWineNVNGX` | `FINEWINE_TRUST_FINEWINE_NVNGX` | Allows FineWine’s DLSS implementation to be trusted by Streamline. |
+- [installation.md](installation.md) — Full build, deploy, and launch steps
+- [graphics-performance.md](graphics-performance.md) — Backend selection, GPTK4, and performance tuning
+- [troubleshooting.md](troubleshooting.md) — Common failures and fixes
+- [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md) — Memory-constrained Mac guidance
+- [technical.md](technical.md) — Technical architecture and under-the-hood details
+- [04-building-crossover-wine.md](04-building-crossover-wine.md) — Building Wine from source details
+- [05-swapping-into-crossover.md](05-swapping-into-crossover.md) — Deploying patched modules into CrossOver
 
 ---
 
-## 5. Adding a Runtime – Step‑by‑Step
+## Version History
 
-```bash
+| Date | Change |
+|---|---|
+| 2026-09-23 | Initial requirements documentation for Endfield_FineWine |
+| 2026-10-15 | Added GPTK4 section, updated CrossOver version requirements |
+| 2026-12-04 | Updated macOS version requirements, added performance notes, clarified GPTK4 compatibility |
 
-# 1. Create the folder for the Wine build
+---
 
-mkdir -p ~/wine/arknights-endfield
-
-# 2. Copy the Wine build into that folder (or clone it)
-
-cp -r /path/to/wine-build ~/wine/arknights-endfield
-
-# 3. Create runtime.json inside the folder
-
-cat > ~/wine/arknights-endfield/runtime.json <<'EOF'
-{
-  "formatVersion": 2,
-  "id": "arknights-endfield-dxmt",
-  "name": "Arknights Endfield (DXMT + MetalFX)",
-  "version": "1.0",
-  "wineVersion": "11.21",
-  "architecture": "arm64",
+*This requirements page is part of the Endfield_FineWine Getting Started section. All requirements are subject to change as the project evolves. Check the repository [README](../README.md) and wiki for the latest updates.*
