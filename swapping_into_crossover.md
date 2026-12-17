@@ -1,159 +1,208 @@
-# Moving Prefixes and Snapshots
+# Swapping into CrossOver
 
-A FineWine prefix is a self‑contained Windows environment that can be moved between drives, kept as snapshots, and restored later. This document explains how to move, copy, and manage prefixes safely.
+Engineering Reference · FineWine Wiki
 
----
+> **Status:** Current for the x64 patcher. The verified recipe below is implemented by [`scripts/swap-into-crossover.sh`](../../scripts/swap-into-crossover.sh) and the FineWine Patcher app (`patcher-app/`); the default output is `/Applications/CrossOver_Endfield_Patch.app`.
 
-## 1. Where prefixes are located
+Swapping into CrossOver is the technique of replacing selected Wine modules inside a copy of `CrossOver.app` with custom-built, patched modules. The FineWine Patcher uses this to deploy the Rosetta 2 signal fixes, the dw-proton anti-cheat backports, and the ACE-CORE support into CrossOver 26.3 without rebuilding the entire CrossOver application.
 
-| Location | Path pattern | Description |
-|----------|--------------|-------------|
-| **This Mac** | `~/Library/Application Support/FineWine/Prefixes/<prefix>` | Prefixes created on the local machine. |
-| **Any other drive** | `<drive>/FineWine/Prefixes/<prefix>` | Prefixes stored on external drives (APFS, exFAT, NTFS, etc.). |
-
-Each prefix lives in a single folder named after the prefix plus the first few characters of its ID, e.g. `Zenless-Zone-Zero-1a2b3c4d`.
+This page documents how the swap works, why it is necessary, how to perform it (scripted and manual), the code-signing and SIP considerations, and how to keep the patched copy isolated from the stock CrossOver.
 
 ---
 
-## 2. Choosing the drive
+## Contents
 
-- **New Prefix** – Use the **Drive picker** in the FineWine UI. It lists every drive that can hold prefixes (this Mac and any plugged‑in drives) together with their free space.  
-- **Default drive** – Settings → Drives sets the default drive for new prefixes. When the default drive is unplugged, new prefixes fall back to this Mac.  
-
-> **Tip:** The drive picker shows the free space of each drive, so you can pick a drive with enough room for the prefix (≈ 755 MB before installation).
+- [Overview](#overview)
+- [Why swap instead of rebuild?](#why-swap-instead-of-rebuild)
+- [Prerequisites](#prerequisites)
+- [How the swap works](#how-the-swap-works)
+- [Step 1: Build the patched Wine](#step-1-build-the-patched-wine)
+- [Step 2: Deploy into CrossOver (scripted, recommended)](#step-2-deploy-into-crossover-scripted-recommended)
+- [Step 3: Deploy into CrossOver (manual)](#step-3-deploy-into-crossover-manual)
+- [Code-signing and SIP](#code-signing-and-sip)
+- [Bundle identifier separation](#bundle-identifier-separation)
+- [Launcher seed templates](#launcher-seed-templates)
+- [Bottle structure reference](#bottle-structure-reference)
+- [Troubleshooting](#troubleshooting)
+- [Related documentation](#related-documentation)
+- [References](#references)
 
 ---
 
-## 3. What a drive needs
+## Overview
+
+CrossOver (CodeWeavers) is a commercial Wine distribution built from a fork of upstream Wine. Its Wine portions are governed by LGPL-2.1, which is why CodeWeavers publishes source tarballs. However, the full CrossOver application bundles proprietary components, custom Clang builds, graphics runtimes (D3DMetal/GPTK), and code-signed binaries that are impractical to rebuild from source for a targeted fix.
+
+Instead of rebuilding the whole app, the FineWine project builds a **minimal 64-bit-only Wine** and swaps **only the modules the patches change** into a copy of `CrossOver.app`. All other libraries (graphics, audio, fonts, TLS) remain the stock CodeWeavers binaries.
+
+| Module | Location in CrossOver | Responsibility |
+|---|---|---|
+| `ntdll.so` | `lib/wine/x86_64-unix/` | Rosetta 2 signal fixes (NOP skip, privileged instructions), QPC timing |
+| `kernel32.dll` | `lib/wine/x86_64-windows/` | `KiUser*Dispatcher` int3 spoof |
+| `ntoskrnl.exe` | `lib/wine/x86_64-windows/` | NT kernel backports and ACE-CORE support |
+| `lsass.exe` | `lib/wine/x86_64-windows/` | Stub `lsass.exe` required by ACE-CORE |
+| `wineboot.exe` | `lib/wine/x86_64-windows/` | Starts the `lsass.exe` stub at boot |
+| `wineserver` | `bin/` and `CrossOver-Hosted Application/` | Allows ACE-CORE's kernel objects; protocol must match `ntdll.so` |
+| `rundll32.exe` | `lib/wine/x86_64-windows/` | No visible helper window during bottle creation (WineHQ bug 59595) |
+| `winemac.so`, `winemac.drv`, `dwmapi.dll` | `lib/wine/x86_64-unix/`, `lib/wine/x86_64-windows/` | Launcher window transparency and Dock icons |
+
+---
+
+## Why swap instead of rebuild?
+
+Rebuilding CrossOver's Wine from source is possible but carries significant friction:
+
+- **Custom toolchain:** CrossOver's `win32on64` mode requires CodeWeavers' patched Clang/LLVM (`cx-llvm`), which is no longer readily available via Homebrew (see [GabLeRoux issue #51](https://github.com/GabLeRoux/macos-crossover-wine-cloud-builder/issues)).
+- **Proprietary payloads:** The full app includes D3DMetal/GPTK, custom Clang builds, and other redistributables that are not part of the open Wine source.
+- **Code-signing:** A full rebuild loses CodeWeavers' signatures and entitlements, requiring re-signing of the entire bundle.
+
+Because Endfield is **64-bit only**, a 64-bit-only Wine build with the standard toolchain (Apple/Homebrew clang + `mingw-w64`) is sufficient. This sidesteps the `cx-llvm` blocker entirely and keeps the swap surgical.
+
+> **CXPatcher is not enough.** [CXPatcher](https://github.com/italomandara/CXPatcher) upgrades graphics dependencies (DXVK, D3DMetal/GPTK, MoltenVK) but does **not** replace the Wine binary or inject custom low-level components. Its maintainer confirmed there is no supported path for injecting components like `ntoskrnl.exe` or the int3 `kernel32` hack. The ACE fixes require building a custom Wine and swapping the actual binaries.
+
+---
+
+## Prerequisites
 
 | Requirement | Details |
-|-------------|---------|
-| **File system** | APFS or Mac OS Extended. exFAT, FAT and NTFS are not supported because Wine relies on Unix‑style permissions and symbolic links. |
-| **Volume UUID** | Every APFS and Mac OS Extended volume has a UUID; FineWine uses it to recognise a drive. |
-| **Free space** | At least **1.5 GB** free. A new prefix needs ~755 MB before installation; the runtime checks this first. |
-| **Ownership** | “Ignore ownership on this volume” is fine – Wine sees the files as the user’s. |
+|---|---|
+| **Mac** | Apple Silicon (M-series). Intel is not supported. |
+| **macOS** | 15 (Sequoia) or newer. Tested on macOS 27.0 and 26.5. |
+| **Rosetta 2** | Required: `softwareupdate --install-rosetta --agree-to-license`. The patched Wine is x86_64. |
+| **CrossOver** | **26.3** specifically: the swapped modules must match its Wine ABI. A licensed install from [codeweavers.com](https://www.codeweavers.com/crossover). |
+| **Xcode Command Line Tools** | `xcode-select --install` |
+| **Homebrew** | [brew.sh](https://brew.sh) (Apple Silicon, `/opt/homebrew`) |
+| **Disk / time** | About 5 GB for the build tree. Roughly 10 minutes on an M4 with 10 cores; smaller machines take longer. |
+
+> **Tip:** If you don't want to use developer tools, the [FineWine Patcher.app](../patcher-app/README.md) performs steps 1–4 from a GUI with pre-built modules. Its **Automated Setup…** button covers the whole fresh install.
 
 ---
 
-## 3. Unplugged and plugged back in
+## How the swap works
 
-- **Plugged back in** – FineWine detects the drive, re‑adds the prefixes to the list, and shows a short status message (e.g. “T7 is connected — Ready to run: …”).  
-- **Unplugged** – Prefixes disappear from the list and are shown under **On Drives Not Connected** (greyed out). They are remembered, so when the drive is re‑plugged they reappear automatically.  
-- **Forget** – Removes a drive from the list and leaves its prefixes on the drive; they can be re‑added later.  
+The swap operates on a **staging copy** of `CrossOver.app`; the original is never touched. The process is:
 
-> **Note:** A drive with FineWine prefixes that FineWine doesn’t know yet is remembered, so it can be shown again once the user connects it again.
-
----
-
-## 4. Moving prefixes
-
-### 4.1 Where to find the move option
-
-- Right‑click the prefix in the sidebar → **Move To**  
-- Or open the **Details** tab of the prefix and click **Move To** (next to **Show in Finder**).
-
-### 4.2 How to move
-
-| Step | Action |
-|------|--------|
-| 1 | Choose the destination drive (same Mac or any other drive that can hold prefixes). |
-| 2 | The system copies the prefix folder to the new location, keeping the same name and ID. |
-| 3 | The original folder is deleted **only after** the copy succeeds. |
-| 4 | The move is a rename on the same volume; between volumes it is a copy‑then‑swap. |
-
-> **Note:** A move between volumes copies the folder next to the destination and then swaps the original. The original is deleted only once the copy is complete.
-
-### 4.3 Progress and cancellation
-
-- The status window shows the percentage copied and the size copied.  
-- **Cancel** removes the partial copy and leaves the prefix where it was.  
+1. Copy `/Applications/CrossOver.app` to a staging location.
+2. Replace the patched Wine modules, moving the originals aside as `.cxorig` backups.
+3. Add the `lib64` rpath to `ntdll.so` (needed for D3DMetal / `cxcompatdb.so`).
+4. Optionally install GPTK4's D3DMetal and MoltenVK 1.4.2.
+5. Change the bundle identifier to `com.codeweavers.CrossOvEF` and patch launcher helper templates.
+6. Re-seal the bundle with an ad-hoc signature, verify it, and move it into place as `/Applications/CrossOver_Endfield_Patch.app`.
 
 ---
 
-## 5. Copying safely
+## Step 1: Build the patched Wine
 
-FineWine uses `copyfile(COPYFILE_CLONE | COPYFILE_ALL)` to copy files:
+```bash
+git clone <your-fork-url> Endfield_FineWine
+cd Endfield_FineWine
 
-- **Symbolic links** are copied as links (never followed).  
-- **Permissions, dates, extended attributes** are preserved.  
-- **Large files** are copied in chunks; a cancel is checked between files and inside large files.
+# One shot: deps -> fetch -> apply -> configure -> build
 
-### 5.1 Example: copy a prefix to another drive
+./scripts/build-wine.sh all
+```bash
+
+Or step by step:
+
+```bash
+./scripts/build-wine.sh deps       # Homebrew: bison, mingw-w64, pkgconf, ccache
+./scripts/build-wine.sh fetch      # download CrossOver 26.3.0 source (~150 MB), check SHA-256, git-init it
+./scripts/build-wine.sh apply      # git apply the 53 patches under patches/x64/
+./scripts/build-wine.sh configure  # 64-bit-only x86_64 configure (clang -arch x86_64; probes run under Rosetta)
+./scripts/build-wine.sh build      # make -j, only the modules that get swapped (FULL=1 builds the whole tree)
+```yaml
+
+`apply` takes the patches in this order: `stage2-dwproton/em-backports` (17) → `misc` (4) → `ace-core` (20) → `stage1-macos` (12). Each step's full output goes to `build/<step>.log`.
+
+### Notes
+
+- **No `cx-llvm` / `win32on64` needed.** Endfield is 64-bit only, so this builds a 64-bit-only Wine with the standard toolchain and sidesteps the (now-unavailable) patched CrossOver clang. See [04-building-crossover-wine.md](../project-information/04-building-crossover-wine.md).
+- **The build is deliberately minimal** (no bundled fonts, TLS or graphics libraries). Only the swapped modules are used; CrossOver already provides everything else.
+- **Environment overrides:** `CX_VER` (default `26.3.0`), `BUILD_DIR` (default `./build`), `JOBS` (default: all cores), `CX_SHA256` (checksum for a `CX_VER` with no pinned checksum).
+- The patch set and what each patch does: [patches/README.md](../patches/README.md).
+
+---
+
+## Step 2: Deploy into CrossOver (scripted, recommended)
+
+```bash
+./scripts/swap-into-crossover.sh
+```bash
+
+The script:
+
+1. Copies `/Applications/CrossOver.app` into a staging folder (the original is never touched).
+2. Swaps in the patched Wine modules, keeping the originals as `.cxorig`.
+3. Adds the `lib64` rpath to `ntdll.so` (needed for D3DMetal).
+4. Installs GPTK4's D3DMetal if `GPTK_DIR` points at it (see [graphics-performance.md](../graphics-performance.md#installing-gptk4-optional)).
+5. Installs MoltenVK 1.4.2 from KhronosGroup's release (`MVK_VER` pins another version, `SKIP_MVK=1` skips it).
+6. Changes the bundle identifier to `com.codeweavers.CrossOvEF` and patches the launcher helper templates, so launchers open the patched copy.
+7. Re-seals the whole bundle with an ad-hoc signature, verifies it, and moves it into place as `/Applications/CrossOver_Endfield_Patch.app`.
+
+Run `./scripts/swap-into-crossover.sh --help` for every option.
+
+---
+
+## Step 3: Deploy into CrossOver (manual)
+
+Use this if you want to do it by hand, for example to understand or audit it.
+
+> **Warning:** The manual recipe skips steps 4–6 of the script. In particular the copy keeps CrossOver's own bundle identifier, so launchers it creates open the stock CrossOver. Use the script or the Patcher for a copy you play on.
 
 ```bash
 
-# 1. Choose the source and destination drives
+# Copy CrossOver (must be 26.3) so the original stays intact
 
-SRC="~/Library/Application Support/FineWine/Prefixes/Zenless-Zone-Zero-1a2b3c4d"
-DST="/Volumes/T7/FineWine/Prefixes/Zenless-Zone-Zero-1a2b3c4d"
+APP="/Applications/CrossOver_Endfield_Patch.app"
+ditto --noextattr --noqtn /Applications/CrossOver.app "$APP"
+CXR="$APP/Contents/SharedSupport/CrossOver"
+B="$PWD/build/wine-build64"
 
-# 2. Copy safely (the copyfile command handles cloning and large files)
+# Swap the patched modules, moving the originals aside as backups
 
-copyfile -c "$SRC" "$DST"
+swap() { mv "$CXR/$2" "$CXR/$2.cxorig" 2>/dev/null; cp "$B/$1" "$CXR/$2"; }
+swap dlls/ntdll/ntdll.so                            lib/wine/x86_64-unix/ntdll.so
+swap dlls/winemac.drv/winemac.so                    lib/wine/x86_64-unix/winemac.so
+swap dlls/winemac.drv/x86_64-windows/winemac.drv    lib/wine/x86_64-windows/winemac.drv
+swap dlls/dwmapi/x86_64-windows/dwmapi.dll          lib/wine/x86_64-windows/dwmapi.dll
+swap dlls/kernel32/x86_64-windows/kernel32.dll      lib/wine/x86_64-windows/kernel32.dll
+swap dlls/ntoskrnl.exe/x86_64-windows/ntoskrnl.exe  lib/wine/x86_64-windows/ntoskrnl.exe
+swap programs/lsass/x86_64-windows/lsass.exe        lib/wine/x86_64-windows/lsass.exe
+swap programs/wineboot/x86_64-windows/wineboot.exe  lib/wine/x86_64-windows/wineboot.exe
+swap programs/rundll32/x86_64-windows/rundll32.exe  lib/wine/x86_64-windows/rundll32.exe
+swap server/wineserver                              bin/wineserver
+swap server/wineserver                              "CrossOver-Hosted Application/wineserver"
+
+# Executables that are exec'd need their own ad-hoc signature
+
+codesign --force --sign - "$CXR/lib/wine/x86_64-windows/rundll32.exe"
+codesign --force --sign - "$CXR/bin/wineserver" "$CXR/CrossOver-Hosted Application/wineserver"
+
+# ntdll.so needs CrossOver's lib64 rpath (cxcompatdb -> gnutls -> D3DMetal), then an ad-hoc signature
+
+install_name_tool -add_rpath "@loader_path/../../../lib64" "$CXR/lib/wine/x86_64-unix/ntdll.so"
+codesign --force --sign - "$CXR/lib/wine/x86_64-unix/ntdll.so"
+
+# Re-seal the outer bundle ad-hoc (nested CodeWeavers signatures and the app's entitlements are
+
+# kept) and verify it BEFORE the first launch: a bundle with a broken seal gets flagged as
+
+# "damaged" and every binary in it is killed. Don't just delete the seal.
+
+xattr -drs com.apple.quarantine "$APP"
+xattr -rd  com.apple.FinderInfo "$APP"
+codesign --force --sign - --preserve-metadata=entitlements "$APP"
+codesign --verify --deep --strict "$APP" && echo "patched app verifies"
 ```bash
 
-The command works even if the source contains symlinks, large files, or extended attributes.
+### Why re-seal instead of stripping the seal
+
+See [05-swapping-into-crossover.md → Verified recipe](../project-information/05-swapping-into-crossover.md#verified-recipe-2026-09-crossover-2630--macos-270--m4).
 
 ---
 
-## 6. Interruption handling
+## Code-signing and SIP
 
-- **During a move** – the old folder is renamed to `.leaving-<folder>` while the copy is in progress.  
-- If the process is killed (e.g., power loss) the `.leaving-` folder remains and the prefix is left intact.  
-- When the process resumes (or the next refresh runs) the copy continues from where it left off.  
+### SIP does not protect CrossOver.app
 
-> **Tip:** Do not force‑quit the FineWine app while a move is in progress; let it finish or cancel cleanly.
-
----
-
-## 7. Testing
-
-FineWine ships unit tests that verify the copy‑and‑move logic:
-
-| Test | What it checks |
-|------|--------------|
-| `PrefixMoveSnapshotTests` | Links stay as links, progress reaches total, cancel leaves nothing behind, move between drives, restore snapshots, duplicate/deletion safety, recovery after interruption, program stoppage, shortcut updates. |
-| `RealDriveCycleTests` | Full‑drive cycle on a real APFS volume (image, mount, copy, restore, duplicate, delete). |
-
-Run the tests with:
-
-```bash
-
-# Run all tests
-
-./scripts/test-finewine-runtime.sh
-
-# Run only the move/snapshot tests
-
-./scripts/test-finewine-runtime.sh --test PrefixMoveSnapshotTests
-```text
-
----
-
-## 8. Not checked
-
-- **New UI screens** – the Drive picker, Settings → Drives, and the “On Drives Not Connected” listing have not been inspected on screen.  
-- **Slow USB/Thunderbolt drives** – timings were measured on an internal SSD; performance on slower media is untested.  
-- **Pulling a drive while a copy is in progress** – macOS blocks ejection while files are open, so this scenario is not covered.  
-- **exFAT on a real volume** – creating exFAT images is not permitted in the test environment; a prefix cannot live on an exFAT volume.
-
----
-
-## 9. Additional notes
-
-- **Drive letters** are Unix symbolic links (`dosdevices/c: → ../drive_c`). Wine uses these links for its address space; they are not Windows drive letters.  
-- **APFS volumes** are the recommended file system; they provide the required UUID and support the necessary permissions.  
-- **Network shares** are not supported – they can disappear mid‑game and cause Wine to fail.  
-
----
-
-## 10. Summary
-
-- Prefixes live in `~/Library/Application Support/FineWine/Prefixes/` on the Mac or `<drive>/FineWine/Prefixes/` on external drives.  
-- Drives must be APFS or Mac OS Extended, have a UUID, and at least 1.5 GB free.  
-- Moves are done via the **Move To** menu; between volumes it is a copy‑then‑swap.  
-- Copying uses `copyfile` with cloning, preserving links, permissions, and extended attributes.  
-- Interruptions leave a `.leaving-` folder that is cleaned up on the next refresh.  
-- Unit tests verify the logic; the not‑checked items are UI screens, slow drives, and pulling a drive mid‑copy.  
-
-By following these steps you can safely move, copy, and manage FineWine prefixes across drives and snapshots without losing data or breaking your game environment.
+**SIP filesystem protection in `/Applications` covers only Apple's preinstalled apps** (Safari, Terminal, Console, App Store, Notes, …). User-in

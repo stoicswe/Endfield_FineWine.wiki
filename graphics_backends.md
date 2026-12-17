@@ -1,238 +1,309 @@
-# Steam‑Controlled Settings for FineWine Games (Exploration)
+# Graphics Backends
 
-> **Status (2026‑12‑01):** Options A and B are built (`finewine-app/Sources/FineWineCore/SteamGameSettings.swift`, `SteamRun.settingValues`, `PrefixService.steamLaunchPrefix`, Settings > Steam status line; the plugin file comes with the Steam tool). Not yet hand‑checked in Steam; the “to be checked by hand” list at the end still applies.
-
----
-
-## 1. Overview
-
-Steam provides a **Compatibility** section for each game in the Steam client.  
-When a game is launched through Steam, Steam injects a **compatibility tool** (e.g., NotProton, Bridgeplay, or a custom tool) into the game’s launch process.  
-
-FineWine games are launched via a **Steam‑compatible wrapper** (`finewine-proton` or a custom NotProton build).  
-The **Steam settings** are read by the wrapper and applied to the game’s **prefix** (the Wine bottle) before the game starts.  
-
-The settings are:
-
-- **Environment variables** (e.g., `FINEWINE_GRAPHICS`, `FINEWINE_VULKAN`, `FINEWINE_SYNC`)  
-- **Launch options** (text after `%command%` in Steam’s *Launch Options* field)  
-- **NotProton rows** (rows added to the Steam Compatibility page)  
-
-All of these are ultimately **environment variables** that the game’s launcher reads, and they are stored in the prefix’s registry (Windows registry) or in the Steam launch options.
+Comprehensive documentation for the graphics translation layers and backends used in FineWine, covering architecture, configuration, performance characteristics, and troubleshooting.
 
 ---
 
-## 2. How Settings Are Saved
+## Overview
 
-| Setting type | Where it is stored | How it is read by the game |
-|--------------|-------------------|---------------------------|
-| **Environment variables** (`FINEWINE_*`) | Steam launch options (`/usr/bin/env FINEWINE_* … %command%`) or the **Steam launch options** field. The wrapper reads them via `getenv()` before launching the game. | The game’s launcher (e.g., `runForSteam`) reads the environment, applies the values to the prefix settings, and logs each applied or rejected variable in `Logs/steam-tool.log`. |
-| **NotProton rows** (rows on the Steam Compatibility page) | Stored in a **plugin file** (`~/Library/Application Support/notproton/plugins/50-finewine.conf`) that NotProton reads when the tool is installed. The file contains `env FINEWINE_* = value %command%` lines. | The wrapper parses the file, extracts the `env` lines, and adds them to the prefix settings. |
-| **FineWine per‑game editor** (Option D) | Settings are written directly into the prefix’s registry (`HKCU\Software\Wine\…`) or into a JSON file (`finewine.json`). | The wrapper reads the prefix settings at launch (same as Option A) and applies them. |
+FineWine uses a layered graphics translation stack to run Windows games on Apple Silicon. The stack translates Direct3D and Vulkan API calls to Apple's Metal framework through several interchangeable backends.
 
-### 2.1 Example: NotProton row file
+```mermaid
+flowchart TD
+    Game["Windows Game (Direct3D 9/10/11/12, Vulkan)"]
+    
+    subgraph "Direct3D 11 Path"
+        DX11["Direct3D 11"] --> DXMT["DXMT (D3D11 → Metal)"]
+        DX11 --> D3DMetal["D3DMetal (D3D11 → Metal)"]
+        DX11 --> DXVK11["DXVK (D3D11 → Vulkan)"] --> MoltenVK11["MoltenVK (Vulkan → Metal)"]
+    end
+    
+    subgraph "Direct3D 12 Path"
+        DX12["Direct3D 12"] --> D3DMetal12["D3DMetal (D3D12 → Metal)"]
+        DX12 --> VKD3D["vkd3d (D3D12 → Vulkan)"] --> MoltenVK12["MoltenVK"]
+        DX12 --> VKD3DProton["vkd3d-proton (D3D12 → Vulkan)"] --> KosmicKrisp["KosmicKrisp (Vulkan → Metal)"]
+    end
+    
+    subgraph "Direct3D 9 Path"
+        DX9["Direct3D 9"] --> WineD3D["WineD3D (D3D9 → OpenGL → Metal)"]
+        DX9 --> DXVK9["DXVK (D3D9 → Vulkan)"] --> MoltenVK9["MoltenVK"]
+        DX9 --> MTLD3D["mtld3d (D3D9 → Metal)"]
+    end
+    
+    subgraph "Vulkan Path"
+        VK["Vulkan"] --> MoltenVK["MoltenVK (Vulkan → Metal)"]
+        VK --> KosmicKrisp["KosmicKrisp (Vulkan → Metal)"]
+    end
+    
+    DXMT --> Metal["Apple Metal Framework"]
+    D3DMetal --> Metal
+    MoltenVK11 --> Metal
+    MoltenVK12 --> Metal
+    KosmicKrisp --> Metal
+    WineD3D --> Metal
+    MoltenVK9 --> Metal
+    MTLD3D --> Metal
+    MoltenVK --> Metal
+```json
+
+---
+
+## Backend Comparison Matrix
+
+| Backend | API Coverage | Translation Path | Maturity | DLSS/MetalFX | Best For |
+|---------|-------------|------------------|----------|--------------|----------|
+| **DXMT** | D3D10/11 | D3D11 → Metal (direct) | ⭐⭐⭐⭐⭐ Production | MetalFX (TAAU/FSR3), DLSS via MetalFX* | **Recommended for D3D11 games** |
+| **D3DMetal** | D3D11/12 | D3D11/12 → Metal (direct) | ⭐⭐⭐⭐ Production | DLSS via MetalFX | D3D12 games, GPTK4 upgrades |
+| **DXVK** | D3D9/10/11 | D3D → Vulkan → MoltenVK | ⭐⭐⭐ Good | No | Fallback, mod compatibility |
+| **vkd3d** | D3D12 | D3D12 → Vulkan → MoltenVK | ⭐⭐ Basic | No | Legacy D3D12 |
+| **vkd3d-proton** | D3D12 | D3D12 → Vulkan → KosmicKrisp | ⭐⭐⭐⭐ Advanced | MetalFX via KosmicKrisp | **Modern D3D12 games** |
+| **MoltenVK** | Vulkan | Vulkan → Metal | ⭐⭐⭐⭐ Production | No | Vulkan games, D3D12 via vkd3d |
+| **KosmicKrisp** | Vulkan | Vulkan → Metal (Mesa) | ⭐⭐⭐⭐ Conformant | MetalFX, DLSS via MetalFX | **Default on macOS 26+** |
+| **mtld3d** | D3D9 | D3D9 → Metal (direct) | ⭐⭐ Experimental | No | D3D9 games |
+| **WineD3D** | D3D9 | D3D9 → OpenGL → Metal | ⭐⭐⭐ Stable | No | Legacy fallback |
+
+> **\* DLSS on DXMT**: Requires DXMT with the [NGX resource-parameter fix](https://github.com/3Shain/dxmt/pull/235). CrossOver 26.3's bundled DXMT 0.80 lacks this fix — use TAAU or AMD FSR3 instead.
+
+---
+
+## Detailed Backend Documentation
+
+### 1. DXMT (DirectX 11 → Metal)
+
+**Status**: Primary recommended backend for Direct3D 11 games  
+**Source**: [3Shain/dxmt](https://github.com/3Shain/dxmt) (CodeWeavers-funded)  
+**Version in FineWine**: Tracks upstream releases (0.80+)
+
+#### Architecture
+
+- Translates D3D11/D3D10 calls directly to Metal
+- Uses `airconv` shader compiler (DXBC → LLVM IR → Apple AIR)
+- Thin translation layer with minimal overhead
+- Command recording/replay architecture
+
+#### Configuration
 
 ```ini
 
-# ~/Library/Application Support/notproton/plugins/50-finewine.conf
+# In cxbottle.conf [EnvironmentVariables]
 
-[NOTPROTON_ENV_FINEWINE_GRAPHICS]
-label = Graphics (Automatic)
-type = choice
-tools = finewine-proton*
-choice = automatic = MoltenVK
-choice = kosmicrisp = KosmicKrisp (macOS 26)
-choice = d3dmetal = D3DMetal 3.0
-choice = dxmt = DXMT (D3D11)
+CX_GRAPHICS_BACKEND = "dxmt"
+DXMT_ENABLE_NVEXT = "1"          # Enable DLSS/MetalFX
+DXMT_CONFIG = "d3d11.preferredMaxFrameRate=60"  # Optional FPS cap
+```yaml
 
-[NOTPROTON_ENV_FINEWINE_SYNC]
-label = MSync
-type = choice
-tools = finewine-proton*
-choice = msync = 1
-```bash
+#### Advantages
 
-When NotProton is installed, the **Settings > Steam** page for a game shows the rows defined in this file, and the user can toggle them on/off. The values are saved as environment variables that the wrapper reads at launch.
+- **Lowest overhead**: Near 1:1 D3D11 → Metal mapping
+- **Best frame pacing**: No shader-compilation stutter (unlike DXVK)
+- **Mod compatibility**: EFMI/3DMigoto chains cleanly via `proxy_d3d11`
+- **Memory efficient**: ~50% less RAM than D3DMetal (8–12 GB vs 16 GB)
+- **MetalFX upscaling**: Spatial/temporal upscaling built-in
 
----
+#### Limitations
 
-## 3. How Values Reach the Game
+- **D3D11 only**: No Direct3D 12 support (experimental `d3d12` directory exists but unused)
+- **DLSS broken on stock builds**: Needs NGX fix from [dxmt#235](https://github.com/3Shain/dxmt/pull/235)
 
-1. **Steam launch options** → Steam launches the game with the command line:  
+#### FineWine Patches
 
-```javascript
-   /usr/bin/env FINEWINE_GRAPHICS=kosmicrisp FINEWINE_VULKAN=kosmicrisp %command%
-```javascript
-
-2. The **wrapper** (`runForSteam` in `finewine-app/Sources/FineWineCore/SteamPlay.swift`) reads the environment, extracts the variables, and writes them into the prefix’s registry (or into a JSON file).  
-
-3. The **prefix** (`~/Library/Application Support/Steam/steamapps/compatdata/<appid>/pfx/`) contains a `finewine.json` file that stores the final settings.  
-
-4. The **game launcher** (`runForSteam`) reads the prefix settings, applies them to the game’s **runtime configuration**, and finally launches the game with the appropriate backend (`d3dmetal`, `dxmt`, `dxvk`, `wined3d`, etc.).
-
-### 3.1 Example: Option A – `FINEWINE_*` in launch options
-
-```bash
-
-# Steam launch options (Properties → General → Launch Options)
-
-/usr/bin/env FINEWINE_GRAPHICS=kosmicrisp FINEWINE_VULKAN=kosmicrisp %command%
-```javascript
-
-*Effect*: The wrapper reads `FINEWINE_GRAPHICS` and `FINEWINE_VULKAN`, writes them into the prefix’s `finewine.json`, and the game launches with the KosmicKrisp Vulkan backend.
-
-### 3.2 Example: Option B – NotProton row
-
-1. In Steam, right‑click the game → **Properties** → **Compatibility** → **Force the use of a specific Steam Play compatibility tool** → select **CrossOver 26.3 - Endfield FineWine - Rosetta**.  
-2. In the **Compatibility** tab, enable **“Force the use of a specific Steam Play compatibility tool”** (if not already enabled).  
-3. The NotProton tool reads the row `FINEWINE_GRAPHICS = kosmicrisp` from its plugin file and writes the same environment variable into the prefix.
+| Patch | Purpose |
+|-------|---------|
+| `patches/dxmt/0001` | DXGI swap chain pass-through for D3D12 |
+| `patches/dxmt/0004` | MetalFX spatial upscaling for undersized swapchains |
+| `patches/dxmt/0015` | NGX/NVAPI for D3D12 on vkd3d-proton |
+| `patches/dxmt/0016` | Shader compilation overlay counters |
+| `patches/dxmt/0018` | HDR brightness preservation and tone mapping |
+| `patches/dxmt/0019` | Progress bar support in overlay |
 
 ---
 
-## 4. Detailed Breakdown of the Options
+### 2. D3DMetal / GPTK (DirectX 11/12 → Metal)
 
-### 4.1 Option A – `FINEWINE_*` in launch options
+**Status**: Apple's proprietary backend, bundled with CrossOver  
+**GPTK4**: Upgrades D3DMetal 3.0 → 4.0 (Metal 4, MetalFX frame generation, HDR)
 
-| Variable | Kind | Proposed name | How it is set |
-|----------|------|---------------|---------------|
-| `FINEWINE_GRAPHICS` | Launch (environment) | `FINEWINE_GRAPHICS` | Steam launch options (`/usr/bin/env FINEWINE_GRAPHICS=…`) |
-| `FINEWINE_VULKAN` | Launch (environment) | `FINEWINE_VULKAN` | Steam launch options |
-| `FINEWINE_SYNC` | Launch (environment) | `FINEWINE_SYNC` | Steam launch options |
-| `FINEWINE_RENDER_SCALE` | Launch (environment) | `FINEWINE_RENDER_SCALE` | Steam launch options |
-| `FINEWINE_D3D12` | Launch (environment) | `FINEWINE_D3D12` | Steam launch options |
-| `FINEWINE_DLSS` | Launch (environment) | `FINEWINE_DLSS` | Steam launch options |
-| `FINEWINE_NVIDIA` | Launch (environment) | `FINEWINE_NVIDIA` | Steam launch options |
-| `FINEWINE_FULLSCREEN` | Launch (environment) | `FINEWINE_FULLSCREEN` | Steam launch options |
-| `FINEWINE_GAME_MODE` | Launch (environment) | `FINEWINE_GAME_MODE` | Steam launch options |
-| `FINEWINE_RAW_MOUSE` | Launch (environment) | `FINEWINE_RAW_MOUSE` | Steam launch options |
+#### Architecture
 
-**How it works**
+- Direct D3D11/12 → Metal translation (no Vulkan hop)
+- Closed-source framework (`D3DMetal.framework`)
+- Windows-side DLL shims in `lib64/apple_gptk/wine/x86_64-windows/`
+- GPU synchronization model adds CPU overhead vs DXMT
 
-- The wrapper reads the environment at launch, validates that the variable name matches the expected list, and writes the value into the prefix’s `finewine.json` (or directly into the registry).  
-- If the variable is missing, the wrapper falls back to the prefix’s default setting (as defined in `PrefixSettings.swift`).  
-
-**Example** – setting Vulkan and MetalFX:
-
-```bash
-/usr/bin/env FINEWINE_GRAPHICS=kosmicrisp FINEWINE_VULKAN=kosmicrisp FINEWINE_DLSS=1 %command%
-```bash
-
-The game will launch with KosmicKrisp Vulkan, MetalFX upscaling, and the appropriate backend.
-
-### 3.2 Option B – NotProton rows (the “developer” rows)
-
-*Rows are defined in a plugin file (`50-finewine.conf`) that NotProton reads when installed.*  
-
-**Example row (from `50-finewine.conf`):**
+#### Configuration
 
 ```ini
-[NOTPROTON_ENV_FINEWINE_GRAPHICS]
-label = Graphics (Automatic)
-type = choice
-tools = finewine-proton*
-choice = automatic = MoltenVK
-choice = kosmicrisp = KosmicKrisp (macOS 26)
-choice = d3dmetal = D3DMetal 3.0
-choice = dxmt = DXMT (D3D11)
-```sql
 
-When the user selects **KosmicKrisp** in the Steam Compatibility page, NotProton writes:
+# In cxbottle.conf [EnvironmentVariables]
+
+CX_GRAPHICS_BACKEND = "d3dmetal"
+D3DM_ENABLE_METALFX = "1"        # Enable DLSS via MetalFX
+D3DM_MAX_FPS = "60"              # Optional frame cap (D3DMetal only)
+```bash
+
+#### GPTK4 Installation
+
+> **Optional, advanced** — CrossOver 26.3 bundles D3DMetal 3.0. GPTK4 upgrades only the D3DMetal backend.
+
+```bash
+
+# Via FineWine Patcher (recommended)
+
+# 1. Download "Evaluation environment for Windows games 4.x" from Apple Developer
+
+# 2. Mount DMG
+
+# 3. Patcher → Automated Setup → GPTK4/D3DMetal step
+
+# Via script
+
+GPTK_DIR="/Volumes/<GPTK volume>/redist/lib/external" ./scripts/swap-into-crossover.sh
+```html
+
+#### Caveats
+
+- **GPTK4 ≠ DXMT improvement**: DXMT doesn't load D3DMetal
+- **D3DMetal 4.0b3+ requires matching DLLs**: Framework uses jump table; 3.0 DLLs pass garbage → crashes
+- **macOS 27+ required**: GPTK4 targets Metal 4
+
+---
+
+### 3. DXVK (DirectX 9/10/11 → Vulkan)
+
+**Status**: Mature fallback, required for mod compatibility on D3D9  
+**Version**: 1.10.3 (from CrossOver source) + FineWine patches
+
+#### Architecture
+
+- D3D9/10/11 → Vulkan translation
+- Requires MoltenVK or KosmicKrisp for Vulkan → Metal
+- Heavy shader compilation on first run
+
+#### Configuration
 
 ```ini
-[NOTPROTON_ENV_FINEWINE_GRAPHICS]
-label = Graphics (KosmicKrisp)
-type = choice
-tools = finewine-proton*
-choice = kosmicrisp = KosmicKrisp (macOS 26)
+
+# In cxbottle.conf [EnvironmentVariables]
+
+CX_GRAPHICS_BACKEND = "dxvk"
+
+# For D3D9 specifically:
+
+# Prefix setting: direct3D9Backend = "dxvk"
+
+```html
+
+#### FineWine Patches
+
+| Patch | Purpose |
+|-------|---------|
+| `patches/dxvk/0002` | One variable per sampler (Metal binding limit) |
+| `patches/dxvk/0003` | Fix push constant size for pixel shaders < 3.0 |
+
+#### Known Issues
+
+- **Depth-comparing sampling broken**: Sampler + depth compare share binding → shadows wrong
+- **Shader compilation stutter**: First run compiles thousands of pipelines
+- **No DLSS**: MetalFX upscaling not available
+
+---
+
+### 4. vkd3d-proton (DirectX 12 → Vulkan)
+
+**Status**: Advanced D3D12 backend, requires KosmicKrisp  
+**Source**: Valve's Proton fork, pinned at `91320c7`  
+**Built as**: ARM64X (runs on both ARM64 and x86_64)
+
+#### Architecture
+
+- D3D12 → Vulkan translation (Shader Model 6.8, Resource Binding Tier 3)
+- Requires KosmicKrisp (device creation fails on MoltenVK)
+- Selected via `WINEDLLPATH` (no DLL overrides needed)
+
+#### Configuration
+
+```ini
+
+# Prefix settings (FineWine app)
+
+direct3D12Backend = "vkd3d-proton"
+vulkanDriver = "kosmickrisp"  # Required
 ```text
 
-The variable becomes `FINEWINE_GRAPHICS=kosmicrisp` in the environment, which the wrapper reads and applies to the prefix.
+#### FineWine Patches
 
-### 3.3 Option C – Preset tools (one tool per variant)
+| Patch | Purpose |
+|-------|---------|
+| `patches/vkd3d-proton/0001-0008` | Mach9's device creation fixes |
+| `patches/vkd3d-proton/0009` | winevulkan crash workaround |
+| `patches/vkd3d-proton/0010` | 32 MB preprocess pool blocks |
+| `patches/vkd3d-proton/0012` | Enable `VK_EXT_swapchain_colorspace` |
+| `patches/vkd3d-proton/0013` | RE Engine transient buffer aliasing fix |
+| `patches/vkd3d-proton/0014` | Reserved resources as committed (no sparse) |
+| `patches/vkd3d-proton/0015` | 64K-aligned heap offsets for UE5 |
 
-*Each preset is a separate folder in the Steam Compatibility list (e.g., “FineWine (KosmicKrisp)”).*
+#### Requirements
 
-*Advantages*:  
-- One‑click switching between variants.  
-- No need to edit launch options; the tool handles the environment variables internally.  
-
-**Limitations**:  
-- Only a few combinations are available (Vulkan driver + Direct3D 12 backend, etc.).  
-- Combinations that require both a Vulkan driver and a D3D12 backend cannot be combined in a single preset.
-
-### 3.3 Option D – FineWine per‑game editor
-
-*FineWine* ships a **per‑game editor** (`Settings → Steam` in the app) that lets the user edit any of the `FINEWINE_*` variables directly in the prefix’s registry.  
-
-*Advantages*:  
-- Full control over every variable.  
-- Settings are saved as part of the prefix, not just the launch options, so they survive Steam updates.  
-
-*Limitations*:  
-- Requires the user to open the FineWine app and edit the prefix manually.  
-- Not visible in the Steam client UI (the Steam page still shows the default row).  
+- **KosmicKrisp mandatory**: MoltenVK lacks transform feedback, denorm controls
+- **macOS 26+**: KosmicKrisp requires Metal 4
+- **ARM64X build**: Uses llvm-mingw with `build-arm64x.txt` cross file
 
 ---
 
-## 5. How Values Reach the Game
+### 5. MoltenVK (Vulkan → Metal)
 
-1. **Steam launch options** → Steam launches the game with the command line containing the environment variables.  
-2. The **wrapper** (`runForSteam`) reads the environment, validates the variable names, and writes the values into the prefix’s `finewine.json` (or directly into the registry).  
-3. The **prefix** reads `finewine.json` (or the registry) and applies the settings to the game’s runtime configuration (e.g., `CX_GRAPHICS_BACKEND`, `CX_VULKAN`, `CX_SYNC`).  
-4. The **game launcher** (`runForSteam`) reads the runtime configuration, selects the appropriate backend, and launches the game.
+**Status**: Production Vulkan driver, default for Vulkan games  
+**Version**: 1.4.2 (patched) — CrossOver bundles 1.2.10 (has swapchain bug)
 
-### 3.1 Example Flow (Option A)
+#### Architecture
 
-```bash
+- Vulkan 1.1/1.2 → Metal translation
+- Open source (Khronos), MIT licensed
+- FineWine bundles patched 1.4.2 with ray tracing support
 
-# 1. Steam launch options:
+#### FineWine Patches
 
-# /usr/bin/env FINEWINE_GRAPHICS=kosmicrisp FINEWINE_VULKAN=kosmicrisp %command%
+| Patch | Purpose |
+|-------|---------|
+| `patches/moltenvk/0001-0003` | Ray queries, acceleration structures, ray tracing pipelines |
+| `patches/moltenvk/0004` | MetalFX/DLSS command interception |
+| `patches/moltenvk/0006` | MetalFX spatial upscaling |
+| `patches/moltenvk/0007` | Report features for DXVK (`FINEWINE_DXVK_FEATURES=1`) |
+| `patches/moltenvk/0008` | Shader compilation overlay counters |
+| `patches/moltenvk/0009` | HDR swapchain metadata |
+| `patches/moltenvk/0010` | Progress bar support in overlay |
 
-# 2. Wrapper reads env:
+#### Known Issues (Fixed in 1.4.2+)
 
-# FINEWINE_GRAPHICS = kosmicrisp
-
-# FINEWINE_VULKAN = kosmicrisp
-
-# 3. Wrapper writes into prefix:
-
-# finewine.json → {"graphics": "kosmicrisp", "vulkan": "kosmicrisp"}
-
-# 4. Game launcher reads finewine.json → selects KosmicKrisp Vulkan backend
-
-# 5. Game launches with the correct backend.
-
-```javascript
-
-### 3.2 Example Flow (Option B – NotProton)
-
-1. User selects **CrossOver 26.3 - Endfield FineWine - Rosetta** in Steam Compatibility.  
-2. NotProton reads the row `FINEWINE_GRAPHICS = kosmicrisp` from its plugin file.  
-3. NotProton writes `FINEWINE_GRAPHICS=kosmicrisp` into the prefix’s `finewine.json`.  
-4. Wrapper reads the variable, applies it, and launches the game with KosmicKrisp Vulkan.
+- **Swapchain recreation bug**: Changing FPS/V-Sync left window black ([KhronosGroup/MoltenVK#2722](https://github.com/KhronosGroup/MoltenVK/pull/2722))
+- **Pipeline cache stale**: Must delete `vulkan_pso_cache.bin` after MoltenVK update
 
 ---
 
-## 5. Coexistence and Update Risks
+### 6. KosmicKrisp (Vulkan → Metal via Mesa)
 
-| Risk | Description | Mitigation |
-|------|-------------|------------|
-| **NotProton version change** | A new NotProton version may change the plugin file format or drop support for a variable. | Keep a copy of the current `50-finewine.conf`; test after each NotProton update. |
-| **Steam launch‑option changes** | Steam may reset launch options after a game update. | Use the **FineWine per‑game editor** (Option D) to store persistent settings, or add a **post‑update script** that re‑applies the variables. |
-| **Variable name collisions** | A game may already use a `FINEWINE_*` variable that conflicts with a NotProton row. | The wrapper validates variable names against a whitelist; unknown names are ignored. |
-| **NotProton removal** | If the user removes NotProton, the rows disappear and the game falls back to launch‑option values. | Ensure the user has a fallback (e.g., Option A) in the launch options. |
-| **Steam client updates** | Steam may change the location of the launch‑options field. | Verify the field location after each Steam update; the wrapper works with both the *text* field and the *environment* form. |
+**Status**: Default for new prefixes on macOS 26+, Vulkan 1.4 conformant  
+**Source**: LunarG/Mesa (`src/kosmickrisp`), MIT licensed  
+**Pinned at**: `8212596` (Mesa main 2026-12-07)
 
----
+#### Architecture
 
-## 5. Settings Coverage Table
+- Mesa's Vulkan driver on Metal (not a translation layer)
+- Full Vulkan 1.4 conformance (passed CTS Sept 2026)
+- Direct Metal 4 backend, no MoltenVK overhead
 
-| PrefixSetting | Kind | Proposed name | A (launch option) | B (NotProton row) | C (preset) | D (editor) |
-|---------------|------|-------------|-------------------|-------------------|------------|------------|
-| `metalHUD` | Launch | `FINEWINE_HUD` | yes | yes (toggle) | no | yes |
-| `vulkanDriver` (MoltenVK / KosmicKrisp) | Launch, needs “prefix not running” | `FINEWINE_VULKAN` | yes | yes (list) | yes | yes |
-| `direct3D12Backend` (vkd3d / vkd3d‑proton) | Launch | `FINEWINE_D3D12` | yes | yes (list) | yes | yes |
-| `graphicsBackend` | Launch | `FINEWINE_GRAPHICS` | yes | yes (list) | possible | yes |
-| `syncMode` (MSync) | Launch, needs “prefix not running” | `FINEWINE_SYNC` | yes | yes (list) | no | yes |
-| `dlssThroughMetalFX` | Launch | `FINEWINE_DLSS` | yes | yes (toggle) |
+#### Configuration
+
+```ini
+
+# Prefix settings (FineWine app)
+
+vulkanDriver = "kosmickrisp"
+direct3D12Backend = "vkd3d-proton"  # Recommended pairing
+```text
+
+#### FineWine Patches (48 patches)
+
+| Patch Range | Purpose |
+|-------------|---------|
+| `0001-0004` | vkd3d-proton gates: transform feedback,

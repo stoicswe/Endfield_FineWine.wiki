@@ -1,196 +1,182 @@
-# Patch & Script Reference
+# Patch and Script Reference
 
-Complete reference for all patches, build scripts, and deployment tools in the Endfield_FineWine project.
-
----
-
-## Overview
-
-This document provides a comprehensive reference for every patch and script in the repository, organized by component and purpose. It serves as the definitive lookup for developers, contributors, and advanced users who need to understand, modify, or extend the compatibility layer.
+Complete reference for all patches and build/deploy scripts in the FineWine repository. This page serves as the definitive index for understanding what each patch does and how each script is used.
 
 ---
 
-## Patch Inventory
+## Table of Contents
 
-### Patch Directory Structure
+- [Patch Organization](#patch-organization)
+- [Patch Reference by Category](#patch-reference-by-category)
+- [Script Reference](#script-reference)
+- [Build Pipeline Overview](#build-pipeline-overview)
+- [Patch Application Order](#patch-application-order)
+- [Common Workflows](#common-workflows)
 
-```text
+---
+
+## Patch Organization
+
+The repository organizes patches by target component and architecture:
+
+```javascript
 patches/
-├── x64/                    # x86_64 Wine patches (Rosetta 2 path)
-│   ├── stage1-macos/       # Rosetta 2 signal handling fixes
-│   ├── stage2-dwproton/    # dw-proton ACE anti-cheat patches
-│   └── moltenvk/           # MoltenVK patches for Vulkan
-├── ARM/                    # ARM64 CrossOver patches
-│   ├── stage1-macos/       # ARM-specific fixes
-│   └── winemac-shim/       # Runtime shim for winemac.so
-├── dxmt/                   # DXMT (D3D11→Metal) patches
-├── moltenvk/               # MoltenVK patches
-├── fex/                    # FEX emulator patches
-├── runtime/                # Wine runtime patches (FineWine standalone)
-├── dxvk/                   # DXVK patches
-├── mtld3d/                 # mtld3d (D3D9→Metal) patches
-├── gldirect/               # GLDirect patches
+├── x64/                    # x86_64 (Rosetta 2) patches
+│   ├── stage1-macos/       # Rosetta 2 signal-handling fixes
+│   └── stage2-dwproton/    # Anti-cheat patches ported from dw-proton
+│       ├── em-backports/   # ntoskrnl.exe kernel function implementations
+│       ├── misc/           # int3 spoof, NtDelayExecution QPC, etc.
+│       └── ace-core/       # ACE-CORE driver support (20 patches)
+├── ARM/                    # ARM64 (CrossOver Preview ARM) patches
+│   ├── stage1-macos/       # ARM64EC stack walk, NSI fixes
+│   └── stage2-dwproton/    # ARM subset of anti-cheat patches
+├── runtime/                # FineWine standalone runtime patches (0001–0152)
+├── dxmt/                   # DXMT (Direct3D 11 → Metal) patches
+├── moltenvk/               # MoltenVK (Vulkan → Metal) patches
 ├── kosmickrisp/            # KosmicKrisp (Mesa Vulkan on Metal) patches
-├── vkd3d-proton/           # vkd3d-proton patches
-└── spike-32bit/            # 32-bit support spike patches
+├── vkd3d-proton/           # vkd3d-proton (Direct3D 12) patches
+├── fex/                    # FEX (x86_64 emulator) patches
+├── dxvk/                   # DXVK (Direct3D 9/10/11 → Vulkan) patches
+├── mtld3d/                 # mtld3d (Direct3D 9 → Metal) patches
+├── gldirect/               # GLDirect (OpenGL → Direct3D 9) patches
+└── spike-32bit/            # Historical 32-bit spike patches
 ```text
 
 ---
 
-### x64/stage1-macos — Rosetta 2 Signal Handling Fixes
+## Patch Reference by Category
 
-These are the **two novel Rosetta 2 bug fixes** that unblock the VMProtect/TenProtect protector and ACE anti-cheat.
+### 1. Rosetta 2 Signal Fixes (`patches/x64/stage1-macos/`)
 
-| Patch | File | Purpose |
-|-------|------|---------|
-| `0001-ntdll-signal-x86_64-skip-0f1f-nop.patch` | `dlls/ntdll/unix/signal_x86_64.c` | **Bug 1:** Decodes and skips multi-byte `0F 1F` NOP instructions that Rosetta 2 incorrectly faults on (`EXC_BAD_INSTRUCTION`). VMProtect emits these pervasively (100k+ per launch). |
-| `0002-ntdll-signal-x86_64-privileged-instr.patch` | `dlls/ntdll/unix/signal_x86_64.c` | **Bug 2:** When Rosetta 2 raises an invalid-opcode fault for privileged instructions (e.g., `mov rbx, cr3`), deliver `EXCEPTION_PRIV_INSTRUCTION` instead of `EXCEPTION_ILLEGAL_INSTRUCTION`. Matches Linux behavior; allows ACE's anti-VM check to pass. |
+These two fixes are the **novel discoveries** that made Endfield run on macOS. Both are in `dlls/ntdll/unix/signal_x86_64.c`.
 
-**Applied to:** CrossOver 26.3 Wine 11.0 source (`build/wine-src`)
+| Patch | File | Description |
+|-------|------|-------------|
+| `0001-macos-rosetta-signal-fixes-nop-and-privinstr.patch` | `signal_x86_64.c` | **Combined fix**: handles both multi-byte NOP faults and privileged instruction mis-classification |
+| `0000-macos-rosetta-signal-fixes-nop-and-privinstr.patch` | `signal_x86_64.c` | Split version: NOP skip fix only |
+| `0002-macos-rosetta-signal-fix-privinstr.patch` | `signal_x86_64.c` | Split version: privileged instruction fix only |
+| `0003-macos-rosetta-signal-fix-nop.patch` | `signal_x86_64.c` | Split version: NOP skip fix only |
+| `0004-macos-rosetta-signal-fix-nop-decode.patch` | `signal_x86_64.c` | Improved NOP length decoding |
+| `0005-macos-rosetta-signal-fix-privinstr-decode.patch` | `signal_x86_64.c` | Improved privileged instruction detection |
+| `0006-macos-rosetta-signal-fix-nop-lock.patch` | `signal_x86_64.c` | Handles LOCK-prefixed NOPs |
+| `0007-macos-rosetta-signal-fix-privinstr-lock.patch` | `signal_x86_64.c` | Handles LOCK-prefixed privileged instructions |
+| `0008-macos-rosetta-signal-fix-nop-sib.patch` | `signal_x86_64.c` | SIB byte handling in NOP decode |
+| `0009-macos-rosetta-signal-fix-privinstr-sib.patch` | `signal_x86_64.c` | SIB byte handling in privileged decode |
+| `0010-macos-rosetta-signal-fix-nop-disp.patch` | `signal_x86_64.c` | Displacement handling in NOP decode |
+| `0011-macos-rosetta-signal-fix-privinstr-disp.patch` | `signal_x86_64.c` | Displacement handling in privileged decode |
+| `0012-macos-rosetta-signal-fix-nop-modrm.patch` | `signal_x86_64.c` | ModRM byte handling in NOP decode |
+| `0013-macos-rosetta-signal-fix-privinstr-modrm.patch` | `signal_x86_64.c` | ModRM byte handling in privileged decode |
 
-**Verification:** Both fixes are in `segv_handler` (`TRAP_x86_PRIVINFLT` case) alongside CrossOver's existing `handle_cet_nop`/`emulate_xgetbv` hacks.
+**Key Technical Details:**
 
----
+- **NOP Fix (Bug 1)**: VMProtect emits thousands of `0F 1F` multi-byte NOPs. Rosetta 2 faults on some forms. The fix decodes the instruction length (prefixes, ModRM, SIB, displacement) and advances `RIP` past it.
+- **Privileged Instruction Fix (Bug 2)**: ACE's kernel driver probes `CR3` via `mov rbx, cr3`. On real hardware this raises `#GP` → `EXCEPTION_PRIV_INSTRUCTION`. Rosetta 2 raises invalid opcode instead. The fix checks `is_privileged_instr()` and delivers the correct exception code.
 
-### x64/stage2-dwproton — ACE Anti-Cheat Patches (from dw-proton)
-
-Ported from [dw-proton](https://dawn.wine/dawn-winery/dwproton) commit `b816be489` (release `11.0-7`). These implement the kernel APIs and dispatcher spoofs that ACE requires.
-
-#### em-backports (ntoskrnl.exe) — 17 Kernel Functions
-
-| Patch | Function | Type | Notes |
-|-------|----------|------|-------|
-| `0001` | `KeAcquireGuardedMutex` | Implement | FASTCALL calling convention |
-| `0002` | `KeReleaseGuardedMutex` | Implement | Non-blocking acquire via `InterlockedCompareExchange` |
-| `0003` | `PsGetProcessSessionId` | Implement | |
-| `0004` | `PsGetProcessCreateTimeQuadPart` | Implement | |
-| `0005` | `PsGetThreadProcess` | Implement | |
-| `0006` | `KeRegisterBugCheckCallback` | Stub | |
-| `0007` | `KeRegisterBugCheckReasonCallback` | Stub | |
-| `0008` | `KeDeregisterBugCheckReasonCallback` | Stub | |
-| `0009` | `MmGetVirtualForPhysical` | Semi-stub | |
-| `0010` | `PsGetProcessImageFileName` | Implement | WineHQ bug 59411 blocker |
-| `0011` | `SeLocateProcessImageName` | Implement | |
-| `0012` | `PsReferencePrimaryToken` | Implement | |
-| `0013` | `PsGetContextThread` | Implement | No arch guard |
-| `0014` | `create_process_object` fix | Fix | In `ntoskrnl.c` |
-| `0015` | `SeLocateProcessImageName` follow-up | Fix | |
-| `0016` | `KeCapturePersistentThreadState` | Stub | Wine 11.21 implements this upstream |
-| `0017` | `MmGetPhysicalMemoryRanges` | Implement | |
-| `0018` | `PsGetProcessPeb` | Implement | |
-
-**Files modified:** `dlls/ntoskrnl.exe/{ntoskrnl.c, ntoskrnl.exe.spec, _private.h, sync.c}`
-
-#### misc-dw — Dispatcher Spoof & Timing
-
-| Patch | File | Purpose | Arch Guard |
-|-------|------|---------|------------|
-| `0002-int3-stub-spoof.patch` | `dlls/kernel32/module.c` | Returns `int3` stub for `KiUserApcDispatcher`/`KiUserCallbackDispatcher` `GetProcAddress` calls. Defeats tpshell (VMProtect/TenProtect) dispatcher probe. | `#ifdef __x86_64__` |
-| `0003-int3-gate.patch` | `dlls/kernel32/module.c` | Gates int3 hack to `Endfield.exe` or `EM-Win64-Shipping.exe`; force-enable via `PROTON_ENABLE_INT3_HACK=1`. | `#ifdef __x86_64__` |
-| `0004-ntdelayexecution-qpc.patch` | `dlls/ntdll/unix/sync.c` | Reimplements relative `NtDelayExecution` waits using `NtQueryPerformanceCounter` + busy `select()`. "Some applications are very timing sensitive." | Portable |
-| `0005-wdfldr-stub.patch` | `dlls/wdfldr.sys/` | WDF loader stub for `ace-base.sys` binding | Portable |
-| `0006-wdfldr-wdfversionbind.patch` | `dlls/wdfldr.sys/` | Semi-implements `WdfVersionBind` | Portable |
-| `0007-wdfldr-table.patch` | `dlls/wdfldr.sys/` | Populates `WdfDriverMiniportUnload` table | Portable |
-| `0008-kegetcurrentirql.patch` | `dlls/ntoskrnl.exe/` | Stubs `KeGetCurrentIrql` | Portable |
-| `0009-win32u-mouse.patch` | `dlls/win32u/` | Fixes `NtUserEnableMouseInPointer` | Portable |
-| `0010-kernelbase-versionservice.patch` | `dlls/kernelbase/` | Timing HACK for `VersionService.exe` (process-gated) | Portable |
-| `0011-ntdll-av-unwind.patch` | `dlls/ntdll/` | Stops unwinding on access violation | Portable |
-| `0012-winex11-overlay.patch` | `dlls/winex11.drv/` | Skips overlay windows (X11-only, macOS-irrelevant) | X11-only |
-
-**Key files:** `dlls/kernel32/module.c` (int3 hack), `dlls/ntdll/unix/sync.c` (QPC timing)
+> **Reference**: [12-stage1-protector-fault.md](project-information/12-stage1-protector-fault.md), [technical.md#2-the-novel-discoveries-rosetta-2-bug-fixes](technical.md#2-the-novel-discoveries-rosetta-2-bug-fixes)
 
 ---
 
-### x64/moltenvk — MoltenVK Patches
+### 2. Anti-Cheat Patches (`patches/x64/stage2-dwproton/`)
 
-| Patch | Purpose |
-|-------|---------|
-| `0001` | `VK_KHR_acceleration_structure` — Bottom/top-level AS builds, updates, refits, clone, compact, device addresses, host commands, serialization |
-| `0002` | `VK_KHR_ray_query` — Ray queries in ordinary shaders |
-| `0003` | `VK_KHR_ray_tracing_pipeline` — Merges pipeline shaders into one compute shader on ray queries (SPIRV-Cross patch included) |
-| `0004` | DLSS as MetalFX — `MTLFXTemporalScaler` (SR) + `MTLFXFrameInterpolator` (FG) via `nvngx.dll` → MoltenVK command |
-| `0005` | `VK_EXT_transform_feedback` — Geometry shader emulation |
-| `0006` | MetalFX spatial upscaling of small swapchains |
-| `0007` | Reports features DXVK needs (geometry shaders, cull distance, 64-bit floats, depth clamping) when `FINEWINE_DXVK_FEATURES=1` |
-| `0008` | Shader compilation activity counter for overlay |
-| `0009` | HDR swapchains get HDR10 metadata so macOS tone-maps them |
+Ported from [dw-proton](https://github.com/dawn-winery/dwproton) (Dawn Winery). These make ACE anti-cheat run under Wine.
 
-**Built via:** `scripts/build-moltenvk.sh` → `build/moltenvk-out-finewine/`
+#### em-backports (`em-backports/`) — 17 patches
 
----
+Implement/stub `ntoskrnl.exe` kernel functions that ACE's driver calls.
 
-### dxmt — DXMT (D3D11→Metal) Patches
+| Patch | Function | Type |
+|-------|----------|------|
+| `0001` | `KeAcquireGuardedMutex` | Implement |
+| `0002` | `KeReleaseGuardedMutex` | Implement |
+| `0003` | `PsGetProcessSessionId` | Implement |
+| `0004` | `PsGetProcessCreateTimeQuadPart` | Implement |
+| `0005` | `PsGetThreadProcess` | Implement |
+| `0006` | `KeRegisterBugCheckCallback` | Stub |
+| `0007` | `KeRegisterBugCheckReasonCallback` | Stub |
+| `0008` | `KeDeregisterBugCheckReasonCallback` | Stub |
+| `0009` | `MmGetVirtualForPhysical` | Semi-stub |
+| `0010` | `PsGetProcessImageFileName` | Implement |
+| `0011` | `SeLocateProcessImageName` | Implement |
+| `0012` | `PsReferencePrimaryToken` | Implement |
+| `0013` | `PsGetContextThread` | Implement |
+| `0014` | `create_process_object` fix | Fix |
+| `0015` | `SeLocateProcessImageName` follow-up | Fix |
+| `0016` | `KeCapturePersistentThreadState` | Stub |
+| `0017` | `MmGetPhysicalMemoryRanges` | Implement |
+| `0018` | `PsGetProcessPeb` | Implement |
 
-| Patch | Purpose |
-|-------|---------|
-| `0001` | DXMT's DXGI passes D3D12 swap chains to Wine's `winedxgi.dll` |
-| `0002` | Adds D3D12/Vulkan NGX entry points to `nvngx.dll` |
-| `0003` | `DXMT_METALFX_SPATIAL_SWAPCHAIN=1` — MetalFX spatial upscaling of whole output |
-| `0004` | Automatic MetalFX spatial upscaling when game renders smaller than window |
-| `0005` | Reports Apple GPU ("Apple M3", vendor `106b`) instead of NVIDIA 6800 |
-| `0006` | DLSS through MetalFX — `DXMT_ENABLE_NVEXT=1` enables `nvngx.dll` |
-| `0007` | Wine's DXGI built a second time as `winedxgi.dll` for D3D12 with DXMT |
-| `0008` | 32-bit pointer conversion on DXMT's Mac side |
-| `0009` | Reports AMD Radeon Pro 5300M to `StarRail.exe` (matches Genshin/ZZZ) |
-| `0010` | Tessellation workload splitting (Siliconium) |
-| `0011` | Three-float typed buffer view fix (Mortal Kombat 11 faces) |
-| `0012` | Texture sample count fallback (Black Ops III) |
-| `0013` | Render target larger than depth buffer (Black Ops III) |
-| `0014` | God of War depth prepass fix (white specks) |
-| `0015` | NGX resource-pointer conversion fix (DLSS black screen) — **upstream PR #235** |
-| `0016` | Shader compilation activity counter for overlay |
-| `0017` | `nvngx.dll` reports `FrameInterpolation.Available` |
-| `0018` | HDR frames keep brightness; tone-mapped to screen (no dimming) |
-| `0019` | Shader overlay ABI v1 (pipeline counters) |
+#### misc (`misc/`) — 4 patches
 
-**Built via:** `scripts/build-dxmt.sh` → `lib/dxmt/` in runtime
+| Patch | Description |
+|-------|-------------|
+| `0009` | **int3-stub spoof**: `GetProcAddress` returns `int3` stub for `KiUserApcDispatcher`/`KiUserCallbackDispatcher` (guarded by `needs_int3_hack()` matching `Endfield.exe` or `EM-Win64-Shipping.exe`) |
+| `0010` | **Gate for int3 hack**: `needs_int3_hack()` with `PROTON_ENABLE_INT3_HACK=1` override |
+| `0011` | **NtDelayExecution QPC timing**: Relative waits use `NtQueryPerformanceCounter` instead of system clock |
+| `0008` | `KeGetCurrentIrql` stub |
 
----
+#### ace-core (`ace-core/`) — 20 patches (added Oct 2026)
 
-### fex — FEX Emulator Patches
+Support for the new `ACE-CORE*.sys` driver that replaced `ACE-BASE.sys`.
 
-| Patch | Purpose |
-|-------|---------|
-| `0001` | x18 register reads → thread-specific data slot 6 (TEB) |
-| `0002` | Writable/executable memory for translation cache (MAP_JIT) |
-| `0003` | Reads of `0x7ffe0000` (shared data page) by x64 programs |
-| `0004` | ARM64EC `RtlWalkFrameChain` missing `!func` check (world-load crash fix) |
-| `0005` | rpmalloc commits pages in 64 KB pieces as blocks handed out |
-| `0006` | Call-return stacks commit on fault |
-| `0007` | Compile buffers commit on fault |
-| `0008` | Compact block records (`FEX_COMPACTBLOCKRECORDS=1`) — sorted arrays vs hash sets |
-| `0009` | Thread churn fix: free lookup tables after removing from fault handler list |
-| `0010` | Hide CPUID hypervisor bit and vendor leaf (`FEX_HIDEHYPERVISORBIT=1`) |
-| `0011` | 32-bit program support (4 GB window at 1 TB) |
-| `0012` | x87 slow path & segment descriptor table inside 32-bit window |
-| `0013` | x64 SMC check handler marked as running inside emulator |
-| `0014` | Traps cover whole 16K host pages (SMC granularity fix) |
-| `0015` | CPUID leaf 0x40000000 answers zero when hypervisor bit hidden |
-| `0016` | Debug registers match Windows (copy protection) |
+| Patch | Description |
+|-------|-------------|
+| `0001` | Implement 7 new ACE-CORE imports (`PsGetCurrentThreadTeb`, `KeIpiGenericCall`, `KeTryToAcquireGuardedMutex`, `KeSetSystemGroupAffinityThread`, `KeRevertToUserGroupAffinityThread`, `KeGetProcessorNumberFromIndex`, `ObDereferenceObjectDeferDelete`) |
+| `0002` | Driver security cookie update after relocation |
+| `0003` | **DriverInit return-address kernel-bit fix**: OR `0xFFFF800000000000` into return address so ACE's "invoked by kernel?" check passes |
+| `0004` | `MmCopyMemory` stub + `MM_COPY_ADDRESS` |
+| `0005` | `DriverExtension->ServiceKeyName` = bare service name |
+| `0006` | `PsGetContextThread` thunk |
+| `0007` | **MDL/section-view fix**: Keep section views mapped while locked MDL uses them (`ZwUnmapViewOfSection` deferral) |
+| `0008` | Token kernel objects (server-side) |
+| `0009` | Directory kernel objects (server-side) |
+| `0010` | `dwproton/0007` — section view mapping fix |
+| `0011` | Parity stubs: `FsRtlGetFileSize`, `PsGetProcessPeb`, `PsDereferencePrimaryToken`, `KdChangeOption` |
+| `0012` | Parity stubs: `Inbv*` family, `PsGetProcessExitProcessCalled`, `SeQueryInformationToken`, `IoGetBaseFileSystemDeviceObject` |
+| `0013` | Align em-backports to current upstream |
+| `0014` | `PsGetContextThread` as thunk (required for ACE-CORE pre-login) |
+| `0015` | Real `ObRegisterCallbacks` dispatch (in-process) |
+| `0016` | `IoThreadToProcess` (needed by Ob callback) |
+| `0017` | Process/thread notify routines implementation |
+| `0018` | Cross-process Ob notifications (server-side `IRP_CALL_OB`) |
+| `0019` | Cross-process load-image notifications (server-side `IRP_CALL_IMG` + replay) |
+| `0020` | Stop echoing driver host's own handle opens (fixes echo loop) |
 
-**Built via:** `scripts/build-fex.sh` → `lib/wine/aarch64-unix/xtajit64.dll` + `xtajit.dll` (WOW64)
+> **Reference**: [02-dwproton-ace-patches.md](project-information/02-dwproton-ace-patches.md), [14-ace-core-regression.md](project-information/14-ace-core-regression.md), [technical.md#3-the-anti-cheat-port-from-linux-dw-proton](technical.md#3-the-anti-cheat-port-from-linux-dw-proton)
 
 ---
 
-### runtime/ — FineWine Standalone Runtime Patches
+### 3. ARM64 Patches (`patches/ARM/`)
 
-These patches apply to the **FineWine standalone app's Wine runtime** (not CrossOver). They add macOS integration features.
+For CrossOver Preview ARM (native ARM64 Wine, no Rosetta).
 
-| Patch | Capability | Purpose |
-|-------|------------|---------|
-| `0001` | `msync` | MSync (Mach semaphore sync) |
-| `0002` | — | ARM64: run without x18 or low memory (TEB in slot 6, shared page at `0x17ffe0000`) |
-| `0003` | — | Writable/executable pages for generated code (fault-driven toggle) |
-| `0004` | — | x64 programs read shared page at `0x7ffe0000` |
-| `0005` | — | x18 repair in fault handler (third-party ARM64 code) |
-| `0006` | — | DXMT DLL path via `WINEDLLPATH` |
-| `0007` | — | Wine's DXGI built as `winedxgi.dll` for D3D12 with DXMT |
-| `0008` | `gpuIdentity` | Reports Apple GPU (vendor `106b`) |
-| `0009` | — | vkd3d private GUIDs for DLSS on D3D12 |
-| `0010` | — | DXMT DXGI passes D3D12 to `winedxgi.dll` |
-| `0011` | `gameMode` | Game loader bundle (`FineWine Game.app`) |
-| `0012` | `fullScreenModes` | Full-screen Space, borderless window, exclusive |
-| `0013` | — | Prefix alive marker (`.finewine-alive`) for shutdown |
-| `0014` | — | VC++/DirectX redist stand-in (32-bit) |
-| `0015` | — | Chromium draws in software (launcher fix) |
-| `
+| Patch | Description |
+|-------|-------------|
+| `stage1-macos/0000` | ARM64EC `RtlIsEcCode` bounds check (logo freeze fix) |
+| `stage1-macos/0008` | `winemac`/`dwmapi` launcher transparency (black margin fix) |
+| `stage1-macos/0010` | Generated `configure` drift rebase |
+| `stage1-macos/0011` | `RtlWalkFrameChain` NULL function entry check (world-load crash fix) |
+| `stage1-macos/0012` | `PsGetProcessPeb` upstream alignment |
+| `stage1-macos/0013` | `KeCapturePersistentThreadState` (now upstream in 11.21) |
+| `stage1-macos/0014` | `NsiCancelChangeNotification` wait for cancelled change notifications (adapter-list crash fix) |
+| `stage2-dwproton/misc/0008` | `KeGetCurrentIrql` stub |
+| `stage2-dwproton/misc/0009` | int3-stub spoof (x86_64 only — compiles out on ARM) |
+| `stage2-dwproton/misc/0010` | Gate for int3 hack |
+| `stage2-dwproton/misc/0011` | NtDelayExecution QPC timing |
+| `stage2-dwproton/ace-core/0003–0006` | ACE-CORE support subset |
+| `stage2-dwproton/ace-core/0015` | Process/thread notify routines |
+
+> **Reference**: [19-arm-wine-11.21.md](project-information/19-arm-wine-11.21.md), [17-arm-logo-freeze.md](project-information/17-arm-logo-freeze.md)
+
+---
+
+### 4. FineWine Runtime Patches (`patches/runtime/`) — 0001–0152
+
+Patches applied to upstream Wine for the standalone FineWine app runtime.
+
+| Range | Area | Key Patches |
+|-------|------|-------------|
+| 0001 | MSync | Mach semaphore synchronization |
+| 0002 | ARM64 macOS | x18 register preservation, low memory workaround |
+| 0003 | Memory | Writable/executable page switching (JIT support) |
+| 0004 | Shared data | `0x7ffe0000` read emulation for x64 programs |
+| 0005 | x1

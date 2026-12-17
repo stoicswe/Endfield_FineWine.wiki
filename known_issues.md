@@ -1,237 +1,211 @@
-# Known Issues
+# FineWine — Known Issues (Troubleshooting)
 
-This page documents known issues with **FineWine** and **FineWine Patcher** when running **Arknights: Endfield** on Apple Silicon macOS. Issues are categorized by component and include status, workarounds, and links to detailed documentation.
+## Overview
 
-> **Last Updated:** 2026-12-04  
-> **FineWine Version:** 1.2.3+  
-> **CrossOver Version:** 26.3 (patched)
+This page documents the **known issues** and common failures when running Windows games (particularly Arknights: Endfield) on Apple Silicon Macs using FineWine. The content is organized by category for easy reference and includes links to detailed documentation for each issue.
 
----
-
-## 📋 Quick Reference Table
-
-| Category | Issue | Status | Workaround |
-|----------|-------|--------|------------|
-| **Launcher** | QtWebEngine renderer crashes on GUI launch | 🔴 Unresolved | Launch via `wine --cx-app` |
-| **Launcher** | Black window on direct `Endfield.exe` launch | 🟡 Known | Use Gryphline launcher |
-| **Graphics** | DLSS black screen on stock DXMT 0.80 | 🟡 Workaround | Use TAAU or AMD FSR3 |
-| **Graphics** | White screen after resolution/V-Sync change | 🟡 Workaround | Use Fullscreen Window mode |
-| **Graphics** | Vulkan: logout on Snowy Forest teleport | 🟢 Fixed (patched MoltenVK) | Use DX11 or patched MoltenVK |
-| **Performance** | Memory-pressure freeze on 16 GB Macs | 🟡 Mitigated | Close background apps, lower settings |
-| **Anti-Cheat** | ACE "driver error 13" | 🟢 Fixed | Use patched CrossOver |
-| **Input** | Keys not working with Chinese IME | 🟢 Fixed (runtime 0061/0114) | Switch to ABC/English input |
-| **Installation** | Stock CrossOver launchers open instead of patched | 🟢 Fixed | Delete `~/Applications/CrossOver/` stubs |
-| **D3DMetal** | CN launcher crash on D3DMetal 4.0b3+ | 🟢 Fixed | Patcher repairs automatically |
+> **Status**: This page is actively maintained and updated as new issues are discovered and resolved. See the [documentation index](../README.md) for the full table of contents.
 
 ---
 
-## 🎮 Launcher Issues
+## Performance Issues
 
-### 1. Gryphline Launcher QtWebEngine Renderer Crash
+### Memory Management on 16 GB Macs
 
-**Status:** 🔴 **Unresolved** — Under investigation  
-**Affects:** FineWine Patcher (CrossOver 26.3), FineWine Standalone  
-**Symptoms:** Launcher window opens for 1–2 seconds then closes. `QtWebEngineProcess.exe` crashes with `0xe0000008` (Chromium OOM fatal).  
-**Root Cause:** Chromium compositor tile workers fail shared-memory allocation under Wine. No Wine syscall fails — the OOM is decided inside Chromium.  
-**Workaround:** Launch the launcher via direct `wine` command instead of CrossOver GUI:
-```bash
-CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
-"$CXR/bin/wine" --bottle "Arknights Endfield" --wait-children \
-  --cx-app "C:/Program Files/GRYPHLINK/Launcher.exe"
-```bash
-**Details:** [15-launcher-qtwebengine-crash.md](project-information/15-launcher-qtwebengine-crash.md) | [troubleshooting.md#setup--deployment](troubleshooting.md#setup--deployment)
+| Issue | Symptoms | Resolution |
+|-------|----------|------------|
+| **Memory-pressure freeze** | Game freezes while sound continues; swap usage climbs past 6 GB with near-zero free memory | Quit background apps; cap frame rate at 60 FPS; lower texture quality to Medium or lower |
+| **Emulator memory growth** | Footprint grows from 1 GB to 40+ GB over time | Fixed in FEX patches 0005–0008; commit emulator memory on fault rather than pre-committing |
+| **Shader cache bloat** | Unnecessary shader compilation stutters | Use MetalFX upscaling; keep shader caches clean |
 
----
+> **Reference**: [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md) — measured numbers and settings for 16 GB Macs
 
-### 2. Direct Game Launch Stops at Black Window
+### Frame Rate Performance by Mac Tier
 
-**Status:** 🟡 **Known Limitation** — Not a supported workflow  
-**Affects:** FineWine Standalone, FineWine Patcher  
-**Symptoms:** Running `Endfield.exe` directly (via `launch-endfield.sh` or `wine`) shows a black window and never reaches login.  
-**Cause:** The Gryphline launcher sets up the game's working directory, session tokens, and renderer selection. Direct launch bypasses this.  
-**Resolution:** Always start the game from the **Gryphline launcher** → **Launch with DirectX 11**.  
-**Details:** [installation.md#5-run-the-game](installation.md#5-run-the-game) | [troubleshooting.md#general](troubleshooting.md#general)
+| Mac Tier | Expected FPS (DXMT + `-force-d3d11`) | Notes |
+|----------|--------------------------------------|-------|
+| **M4 Pro / M3 Pro / M4 Max (24 GB+)** | ~120 FPS on Max settings | Occasional minor stutters |
+| **M4 Pro / M3 Pro (D3DMetal fallback)** | ~60 FPS on Medium, 100% render scale | D3DMetal backend |
+| **Base M3 (8-core, 24 GB)** | ~45–60 FPS (GPU-bound above 1440p) | GPU becomes co-bottleneck |
+| **Base M1/M2/M3/M4 (16 GB)** | ~45–60 FPS on Medium/Low | Memory is the limit, not GPU |
+| **MacBook Air (any chip)** | Not recommended | No fan → thermal throttling |
 
----
+> **Reference**: [performance.md](performance.md) — FPS targets per chip, thermals, swap pressure and tuning
 
-### 3. Two Game Instances Running Simultaneously
+### Thermal and CPU Behavior
 
-**Status:** 🟡 **User Error** — Preventable  
-**Symptoms:** "The process cannot access the file…" in `Player.log`; game files locked.  
-**Cause:** Starting the game via both the launcher and a direct `launch-endfield.sh` command.  
-**Fix:** Quit both instances, ensure only one is running.  
-**Details:** [troubleshooting.md#general](troubleshooting.md#general)
+- **CPU utilization**: Expect maxed-out cores (~100% sustained) due to Rosetta 2 translation overhead
+- **Temperatures**: ~90°C under sustained play on actively cooled machines (normal for Apple Silicon)
+- **Swap pressure**: Gameplay dictated by CPU single-core strength and RAM capacity/bandwidth, not GPU
+
+> **Reference**: [technical.md](technical.md) — Rosetta 2 signal handling and timing fixes
 
 ---
 
-## 🖥️ Graphics & Rendering
+## Graphics and Backend Issues
 
-### 4. DLSS Black Screen on Stock DXMT 0.80 (CrossOver 26.3)
+### Backend Selection and Compatibility
 
-**Status:** 🟡 **Workaround Available** — Upstream fix pending  
-**Affects:** FineWine Patcher (CrossOver 26.3 bundled DXMT)  
-**Symptoms:** Enabling DLSS in-game turns the scene black. Log shows `NGX: missing evaluation parameter Color`.  
-**Cause:** DXMT 0.80 cannot retrieve textures stored via `SetVoidPointer` as `ID3D11Resource*`.  
-**Workaround:** Use **TAAU** or **AMD FSR3** upscaling instead of DLSS.  
-**Fix Tracking:** Upstream PR [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235) adds the resource-pointer conversion.  
-**Details:** [technical.md#dlss-under-dxmt-stock-and-patched-builds](technical.md#dlss-under-dxmt-stock-and-patched-builds) | [troubleshooting.md#in-game-graphics](troubleshooting.md#in-game-graphics)
+| Backend | Status | Notes |
+|---------|--------|-------|
+| **DXMT** (`CX_GRAPHICS_BACKEND=dxmt`) | ✅ Recommended | Best performance; ~50% lower memory use; DLSS requires NGX fix |
+| **D3DMetal** | ✅ Works | Slower than DXMT; GPTK4 upgrades D3DMetal 3.0 → 4.0 |
+| **DXVK** | ⚠️ Partial | Vulkan path; shader compilation stutter; EFMI injection fails |
+| **Vulkan (MoltenVK)** | ✅ Works | Through patched MoltenVK 1.4.2; black window on FPS/V-Sync changes (stock 1.2.10) |
+| **DirectX 12** | ❌ Broken | `vkd3d` can't compile DXIL shaders → white screen |
 
----
+> **Reference**: [graphics-performance.md](graphics-performance.md) — choosing a renderer and backend, GPTK4
 
-### 5. White Screen After Resolution / V-Sync / Display Mode Change
+### DLSS Compatibility
 
-**Status:** 🟡 **Workaround Available** — Wine backport fixes swapchain recreation  
-**Affects:** DXMT on CrossOver 26.3 (Wine 11.0)  
-**Symptoms:** Changing resolution, V-Sync, or returning from focus loss turns the screen white.  
-**Cause:** Wine leaves an older macOS client surface behind when Endfield recreates its swapchain.  
-**Workaround:** Use **Fullscreen Window** mode and avoid changing V-Sync mid-session.  
-**Registry Fix** (if V-Sync stuck off):
-```bash
-wine reg add "HKCU\\Software\\Hypergryph\\Endfield" \
-  /v video_quality_vsync_v2_2_h1194426206 /t REG_DWORD /d 1 /f
-```bash
-**Fix:** Wine backport `patches/x64/stage1-macos/0011-win32u-reuse-client-surfaces-on-swapchain-recreation.patch` — rebuild and reapply patched Wine modules.  
-**Details:** [troubleshooting.md#in-game-graphics](troubleshooting.md#in-game-graphics)
+| DXMT Build | DLSS Upscaling | Recommendation |
+|------------|----------------|----------------|
+| **Stock CrossOver 26.3 / DXMT 0.80** | ❌ Black screen (`NGX: missing evaluation parameter Color`) | Use **TAAU** or **AMD FSR3** |
+| **DXMT with NGX fix** | ✅ Works | Turn on bottle's **DLSS (MetalFX)** toggle |
+| **D3DMetal** | ✅ Via MetalFX | Works out of the box |
 
----
+> **Reference**: [technical.md](technical.md#dlss-under-dxmt-stock-and-patched-builds) — DLSS compatibility
 
-### 6. White/Blank Screen After Game Update (Renderer Reset to DX12)
+### Vulkan Renderer Issues
 
-**Status:** 🟢 **Known Cause + Fix** — Common after updates  
-**Affects:** All configurations  
-**Symptoms:** Game launches to white screen; log shows `Cannot load DXIL conversion library`.  
-**Cause:** Game update resets renderer to **DirectX 12**, which fails under CrossOver 26.3 (`vkd3d` cannot compile DXIL/SM6 shaders).  
-**Fix:** Force **DirectX 11**:
-- In Gryphline launcher: **Launch with DirectX 11** (dropdown next to Start button)
-- Or launch with `-force-d3d11` flag
-**⚠️ Do NOT** overwrite `d3d11/d3d12/dxgi.dll` with `apple_gptk` copies — breaks `unityplayer.dll` init (error 1114).  
-**Details:** [troubleshooting.md#in-game-graphics](troubleshooting.md#in-game-graphics) | [graphics-performance.md](graphics-performance.md)
+- **Black window after FPS/V-Sync change**: Stock MoltenVK 1.2.10 has swapchain-recreation bug; patched 1.4.2 fixes this
+- **Pipeline cache staleness**: Deleting `vulkan_pso_cache.bin` after module changes fixes rendering artifacts
+- **Sampler attribute bounds**: `VkShaderModule 'sampler' attribute parameter is out of bounds: must be between 0 and 15` — upstream MoltenVK limitation
+
+> **Reference**: [graphics-performance.md](graphics-performance.md#the-vulkan-renderer) — detailed Vulkan information
+
+### GPTK4 Integration
+
+- **Optional upgrade**: GPTK4 upgrades D3DMetal 3.0 → 4.0 (Metal 4, MetalFX frame generation, HDR)
+- **macOS requirement**: GPTK4 is macOS 27-era software; on macOS 26, stay on bundled D3DMetal 3.0
+- **Installation**: Mount Apple's "Evaluation environment for Windows games" DMG; use Patcher or `swap-into-crossover.sh`
+
+> **Reference**: [graphics-performance.md](graphics-performance.md#installing-gptk4-optional) — GPTK4 installation steps
 
 ---
 
-### 7. Vulkan: Logout on Snowy Forest Teleport (GPU Hang)
+## Anti-Cheat and Protector Issues
 
-**Status:** 🟢 **Fixed** — Patched MoltenVK 1.4.2+  
-**Affects:** Vulkan renderer (MoltenVK)  
-**Symptoms:** Teleporting to Snowy Forest hangs GPU → macOS kills WindowServer → user logged out.  
-**Fix:** FineWine Patcher bundles patched MoltenVK 1.4.2 (from `patches/x64/moltenvk`). Re-patch if on older version.  
-**Alternative:** Play Snowy Forest area in **DirectX 11** mode.  
-**Details:** [graphics-performance.md#the-vulkan-renderer](graphics-performance.md#the-vulkan-renderer) | [troubleshooting.md#in-game-graphics](troubleshooting.md#in-game-graphics)
+### ACE Anti-Cheat
 
----
+| Issue | Symptoms | Resolution |
+|-------|----------|------------|
+| **Driver error 13** | `KeBugCheckEx 65636157` at driver entry | Fixed by stage-1 Rosetta signal fixes + stage-2 dw-proton patches |
+| **"Tace" watchdog** | `KeBugCheckEx 65636154` from background thread ~1 s after init | Cosmetic only; gameplay unaffected; user-mode ACE path keeps running |
+| **ACE-CORE driver not loading** | Services report `STOPPED` / exit code 1067 | Fixed by `lsass.exe` stub + kernel object implementations |
 
-### 8. Vulkan: Stretched/Blocky Bushes & Grass After MoltenVK Update
+> **Reference**: [14-ace-core-regression.md](14-ace-core-regression.md) — ACE-CORE regression documentation
 
-**Status:** 🟡 **Known Cause + Manual Fix** — Stale pipeline cache  
-**Affects:** Vulkan renderer after MoltenVK module swap  
-**Symptoms:** Vegetation renders as stretched polygons or blocky lines.  
-**Cause:** `vulkan_pso_cache.bin` compiled with previous MoltenVK build; descriptor/shader mismatch.  
-**Fix:** Delete the cache and let it rebuild:
-```bash
-rm "$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield/drive_c/users/crossover/AppData/LocalLow/Gryphline/Endfield/vulkan_pso_cache.bin"
-```python
-**Note:** Next launch slower while pipelines recompile. Only Vulkan affected.  
-**Details:** [troubleshooting.md#in-game-graphics](troubleshooting.md#in-game-graphics)
+### VMProtect/TenProtect Protector
 
----
+| Issue | Symptoms | Resolution |
+|-------|----------|------------|
+| **0x6CD268 execute-fault loop** | Repeated `c0000005` → collided unwind → stack overflow (273×) | Fixed by Rosetta 2 NOP-skip + privileged-instruction fix in `signal_x86_64.c` |
+| **Privileged instruction mis-classification** | `mov rbx, cr3` raises `EXCEPTION_ILLEGAL_INSTRUCTION` instead of `EXCEPTION_PRIV_INSTRUCTION` | Fixed by checking `is_privileged_instr()` before defaulting to illegal-instruction path |
 
-### 9. Vulkan: Pipeline Compilation Failures (Sampler Limit)
+> **Reference**: [12-stage1-protector-fault.md](12-stage1-protector-fault.md) — stage 1 protector fault investigation
 
-**Status:** 🟡 **Upstream Limitation** — MoltenVK descriptor binding limit  
-**Affects:** Vulkan renderer  
-**Symptoms:** `VkShaderModule … 'sampler' attribute parameter is out of bounds: must be between 0 and 15`  
-**Cause:** MoltenVK binds push-descriptor sets individually; Metal argument buffers disabled → 16-slot limit exceeded.  
-**Impact:** Usually unused material permutations; visible objects may be missing/black.  
-**Workaround:** Use **DirectX 11** (DXMT) instead.  
-**Details:** [troubleshooting.md#in-game-graphics](troubleshooting.md#in-game-graphics)
+### Reconciliation with Linux/dw-proton
+
+- **Stage 1 (protector fault)**: Fixed by Rosetta 2 signal fixes; macOS-specific issue not present on Linux
+- **Stage 2 (dw-proton port)**: Requires ntoskrnl em-backports + int3 dispatcher spoof; known-good on Linux
+- **Two-stage model**: Stage 1 must clear before Stage 2 patches apply
+
+> **Reference**: [10-milestone-1-results.md](10-milestone-1-results.md) — milestone 1 results; [13-working-solution.md](13-working-solution.md) — working solution
 
 ---
 
-### 10. `unityplayer.dll` "Missing or Corrupt" (Error 1114)
+## Launcher and Startup Issues
 
-**Status:** 🟢 **Known Cause + Fix** — DLL swap side effect  
-**Affects:** Configurations where graphics DLLs were manually replaced  
-**Symptoms:** Game fails to start with Windows error 1114.  
-**Cause:** Overwriting CrossOver's `d3d11/d3d12/dxgi.dll` with `apple_gptk` (D3DMetal) copies. These only work through CrossOver's backend mechanism.  
-**Fix:** Restore CrossOver's default `d3d11/d3d12/dxgi.dll` from stock `CrossOver.app` and launch via Gryphline launcher.  
-**Details:** [troubleshooting.md#in-game-graphics](troubleshooting.md#in-game-graphics) | [13-working-solution.md#operational-notes](13-working-solution.md#operational-notes-graphics-renderer--game-updates-learned-2026-07-15)
+### Gryphline Launcher Crashes
 
----
+| Issue | Symptoms | Resolution |
+|-------|----------|------------|
+| **QtWebEngine renderer crash** | Launcher opens then immediately closes | **Workaround**: Start through `wine --cx-app` instead of GUI Start button |
+| **Chromium/QtWebEngineProcess.exe crashes** | `0xe0000008` in renderer threads | Unrelated to ACE; no bottle setting fixes it; use direct `wine` path |
 
-### 11. High Resolution Mode (Retina) → White Screen
+> **Reference**: [15-launcher-qtwebengine-crash.md](15-launcher-qtwebengine-crash.md) — launcher QtWebEngine crash details
 
-**Status:** 🟢 **Known Issue** — Leave disabled  
-**Affects:** Bottle Advanced Settings → High Resolution Mode  
-**Symptoms:** White screen when enabled.  
-**Fix:** Keep **High Resolution Mode OFF**.  
-**Details:** [#2](https://github.com/stoicswe/Endfield_FineWine/issues/2) | [troubleshooting.md#in-game-graphics](troubleshooting.md#in-game-graphics)
+### Direct vs Launcher Path
 
----
+| Path | Status | Notes |
+|------|--------|-------|
+| **Through Gryphline launcher** | ✅ Supported | Use **Launch with DirectX 11** from dropdown; launcher manages working directory |
+| **Direct `Endfield.exe` launch** | ⚠️ Not supported | Can stop at black window on recent game builds; use launcher path instead |
+| **`scripts/launch-endfield.sh`** | ⚠️ Unsupported direct launch | Kept for reference only |
 
-### 12. Black Screen on Later Launches
+> **Reference**: [installation.md](installation.md#5-run-the-game) — running the game steps
 
-**Status:** 🟡 **Workaround Reported** — Registry reset  
-**Affects:** Some configurations  
-**Symptoms:** Game launches to black screen after first successful run.  
-**Workaround:** Delete game registry data and log in again:
-```bash
+### Black Screen Issues
 
-# Via CrossOver → Run Command → regedit
+| Cause | Resolution |
+|-------|------------|
+| **Game update resets renderer to DX12** | Run game with **Launch with DirectX 11** or `-force-d3d11` |
+| **White/blank screen after update** | Same as above; DX12 fails under CrossOver 26.3 |
+| **Overwriting DLLs with GPTK copies** | ❌ **Do not do this**; breaks `unityplayer.dll` init (error 1114) |
 
-# Delete: HKCU\Software\Gryphline\Endfield
-
-# Delete: HKCU\Software\Gryphline\sdk_data\...
-
-```text
-**Details:** [#2](https://github.com/stoicswe/Endfield_FineWine/issues/2) | [troubleshooting.md#in-game-graphics](troubleshooting.md#in-game-graphics)
+> **Reference**: [troubleshooting.md](troubleshooting.md#white-or-blank-screen-very-common-after-a-game-update) — white screen fixes
 
 ---
 
-### 13. CN Launcher Crash on D3DMetal 4.0b3+ (Glue Mismatch)
+## Memory and Resource Management
 
-**Status:** 🟢 **Fixed** — Patcher installs matching DLLs  
-**Affects:** Chinese Gryphline launcher (`Games.exe`) on patched CrossOver with GPTK 4.0b3+  
-**Symptoms:** Launcher never shows window with D3DMetal; works with DXMT.  
-**Cause:** D3DMetal 4.0b3+ framework requires its own DLLs (jump table); CrossOver 26.3's 3.0 DLLs pass garbage.  
-**Fix:** FineWine Patcher **Automated Setup** repairs automatically. Manual repair via **Repair D3DMetal** button.  
-**Details:** [18-d3dmetal-glue-mismatch.md](project-information/18-d3dmetal-glue-mismatch.md) | [troubleshooting.md#setup--deployment](troubleshooting.md#setup--deployment)
+### Emulator Memory on macOS
 
----
+| Issue | Details |
+|-------|---------|
+| **Committed vs. used memory** | Under Wine on macOS, committed (readable) unused memory counts in footprint; Linux shares zero pages |
+| **FEX lookup tables** | Previously committed 272 MB per thread; fixed in FEX patch 0005 (commit-on-fault) |
+| **Code map** | 4 GB table with one bit per page; fixed in runtime patch 0035 (reserve on macOS, commit on first read) |
 
-## ⚡ Performance & Memory
+> **Reference**: [30-emulator-memory-on-macos.md](30-emulator-memory-on-macos.md) — emulator memory analysis
 
-### 14. Memory-Pressure Freeze on 16 GB Macs
+### Zero Pages
 
-**Status:** 🟡 **Mitigated** — Manageable with settings  
-**Affects:** Base M1–M4 Macs with 16 GB unified memory  
-**Symptoms:** Picture freezes, sound continues, swap climbs >6 GB, free memory ~0. Never recovers.  
-**Cause:** Unified memory — game's 5–6 GB GPU allocations compete with OS/apps for same 16 GB pool.  
-**Mitigations:**
-- **Close all background apps** (browsers, Discord, Creative Cloud, AI assistants)
-- **Lower Texture Quality** to Low/Medium (main memory lever)
-- **Use DXMT backend** (~50% less RAM than D3DMetal)
-- **Cap FPS at 60** (reduces memory bandwidth contention)
-- **Lower resolution** to 1080p-class or 70–80% render scale
-- **Disable Volumetric Fog/Cloud** (expensive GPU effects)
-**Early Warning:** Swap >6 GB with free memory near zero → force-quit and relaunch.  
-**Details:** [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md) | [troubleshooting.md#general](troubleshooting.md#general)
+- **FINEWINE_ZERO_PAGES=1**: Makes reads free by backing committed memory with private mappings of zero-file pages
+- **Speed trade-off**: First write to page slower (1.9 µs vs 0.9 µs); overall benefit depends on game behavior
+
+> **Reference**: [project-information/30-emulator-memory-on-macos.md](project-information/30-emulator-memory-on-macos.md) — zero pages prototype
 
 ---
 
-### 15. MacBook Air — Thermal Throttling
+## Installation and Deployment Issues
 
-**Status:** 🟢 **Documented Limitation** — Not recommended  
-**Affects:** All MacBook Air models (no active cooling)  
-**Symptoms:** Sustained play → 90°C → severe throttling → stuttering/freezes.  
-**Guidance:** Use actively cooled Mac (MacBook Pro, Mac Studio, Mac mini). If on Air: lower settings, cap FPS, use cooling pad/hard surface.  
-**Details:** [performance.md](performance.md) | [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md)
+### Code Signing and Bundle Integrity
+
+| Issue | Symptoms | Resolution |
+|-------|----------|------------|
+| **Bundle seal broken** | "CrossOver_Endfield_Patch is damaged and can't be opened" | Re-run `swap-into-crossover.sh`; use `codesign --force --sign - --preserve-metadata=entitlements` |
+| **Quarantine flag** | Helper binaries killed at start (exit 137) | Patcher strips quarantine flag; manual copy needs `xattr -drs com.apple.quarantine` |
+| **Ad-hoc signature expires** | New app to TCC on every rebuild | Developer ID + notarization recommended for distribution |
+
+> **Reference**: [59-signing-and-notarization.md](59-signing-and-notarization.md) — signing and notarization guide
+
+### Module Swapping
+
+| Issue | Symptoms | Resolution |
+|-------|----------|------------|
+| **Missing rpath on ntdll.so** | `cxcompatdb.so` silently fails; D3DMetal initialization fails | `install_name_tool -add_rpath "@loader_path/../../../lib64" ntdll.so` then re-sign |
+| **Launcher helper templates** | Bottle launchers open stock CrossOver instead of patched copy | Patch `Menu Helper.cpbz2` and `Bottle Helper.cpbz2` to target `com.codeweavers.CrossOvEF` |
+
+> **Reference**: [05-swapping-into-crossover.md](05-swapping-into-crossover.md) — getting custom Wine into CrossOver
+
+### CrossOver ARM (Experimental)
+
+| Issue | Status | Notes |
+|-------|--------|-------|
+| **ACE drivers don't start on ARM** | Experimental; ACE service stops without creating driver services | World-load crash fixed; adapter-list crash fixed in patch 0014 |
+| **Vulkan renderer** | Works through patched MoltenVK 1.4.2 (arm64) | First launch looks frozen during shader compilation |
+| **DXMT not available** | ARM64-only; D3DMetal not available on ARM | Use Vulkan renderer instead |
+
+> **Reference**: [19-arm-wine-11.21.md](19-arm-wine-11.21.md) — CrossOver ARM on Wine 11.21
 
 ---
 
-### 16. Launcher CPU Usage Behind Game (GRYPHLINK)
+## Other Known Issues
 
-**Status:** 🟡 **Known** — Background renderer consumes cores  
-**Affects:** GRYPHLINK launcher running behind game  
-**Symptoms:** `QtWebEngineProcess` uses 1.2 cores; `Games.exe` uses 0.6 cores at background priority.  
-**Impact:** Takes efficiency cores, memory bandwidth, heat.  
-**Workaround:** No direct fix
+### CJK Text Support
+
+- **Fonts not rendering**: 27 fonts drew as empty boxes; fixed in runtime patch 0029 (wider for Wine 12)
+- **Input methods**: Chinese input method causes keyboard issues in HoYoverse games; fixed in runtime patches 0061, 0114, 0140–0143
+- **Language for non-Unicode

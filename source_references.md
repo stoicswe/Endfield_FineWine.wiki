@@ -1,112 +1,208 @@
-# Source References
+# Source References — FineWine Wiki
 
-This page consolidates the primary sources, upstream projects, patches, and citations that underpin **Endfield_FineWine** — a project that runs *Arknights: Endfield* and other Windows games on Apple Silicon macOS through a custom-patched CrossOver Wine.
+This page is the central reference for all external sources, upstream projects, dependencies, and attribution used by **FineWine**. It is intended for contributors, auditors, and anyone who wants to verify where the code in FineWine comes from, how it is licensed, and how to obtain the original sources.
 
-It is the wiki companion to [`docs/project-information/references.md`](https://github.com/stoicswe/Endfield_FineWine/blob/main/docs/project-information/references.md) and the per-subsystem bibliographies in the engineering write-ups. Every claim in the documentation traces back to one or more entries here.
+> [!TIP]
+> If you are looking for the step-by-step installation guide, see [installation.md](../installation.md). If you want the engineering write-ups, see the [project-information index](../project-information/README.md).
+
+---
+
+## Contents
+
+- [About FineWine](#about-finewine)
+- [Upstream Projects & Dependencies](#upstream-projects--dependencies)
+- [Source Code Repositories](#source-code-repositories)
+- [Patches & Ports](#patches--ports)
+- [Licensing & Attribution](#licensing--attribution)
+- [Verifying Sources](#verifying-sources)
+- [How to Contribute Sources](#how-to-contribute-sources)
+- [Related Documentation](#related-documentation)
+- [Troubleshooting Source Issues](#troubleshooting-source-issues)
+
+---
+
+## About FineWine
+
+FineWine is a compatibility project for running Windows games on Apple Silicon (ARM) Macs. It consists of two independent projects that share the goal of running **Arknights: Endfield** and other Windows games without CrossOver or Rosetta 2 where possible:
+
+| Project | What it is | Games | Needs CrossOver | macOS |
+|---|---|---|---|---|
+| **FineWine (standalone)** | Menu bar app with its own Wine runtime (Wine 12 + FEX + DXMT) | Many (Endfield, Control Resonant, Zenless Zone Zero, Genshin Impact, Cities: Skylines II, Minecraft, Roblox) | No | 26 or newer |
+| **FineWine Patcher** | Patches a licensed copy of CrossOver 26.3 so Endfield's ACE anti-cheat runs | Arknights: Endfield only | Yes, 26.3 (licensed) | 15 or newer |
+
+Project website: **[endfield-finewine.web.app](https://endfield-finewine.web.app)**  
+Source repository: **[github.com/stoicswe/Endfield_FineWine](https://github.com/stoicswe/Endfield_FineWine)**
+
+> [!WARNING]
+> FineWine is provided as-is. It does not bypass anti-cheat; it changes the Wine environment so the game's own anti-cheat services run uninterrupted. Using it is your choice and the risk is yours. FineWine is not affiliated with Gryphline/Hypergryph, Tencent, CodeWeavers, or Apple. The repository does not contain or redistribute CrossOver, Apple's Game Porting Toolkit, or any game.
+
+---
+
+## Upstream Projects & Dependencies
+
+FineWine builds on or integrates with the following upstream projects. This table lists the project, what FineWine uses it for, where to find the source, and the license.
+
+| Project | Used for | Source | License |
+|---|---|---|---|
+| **Wine** | Windows compatibility layer (64-bit x86_64 under Rosetta 2, and ARM64EC) | [winehq.org](https://www.winehq.org/) / [gitlab.winehq.org](https://gitlab.winehq.org/wine/wine) | LGPL-2.1 |
+| **CrossOver** | Base for the FineWine Patcher path (Wine modules, D3DMetal/GPTK payload) | [codeweavers.com](https://www.codeweavers.com/crossover) | Proprietary (Wine portions LGPL-2.1) |
+| **FEX-Emu** | x86_64 and x86 emulation on Apple Silicon (no Rosetta 2) | [github.com/FEX-Emu/FEX](https://github.com/FEX-Emu/FEX) | BSD-3-Clause / GPL |
+| **DXMT** | Direct3D 10/11 → Metal translation layer | [github.com/3Shain/dxmt](https://github.com/3Shain/dxmt) | MIT |
+| **MoltenVK** | Vulkan → Metal implementation | [github.com/KhronosGroup/MoltenVK](https://github.com/KhronosGroup/MoltenVK) | Apache-2.0 |
+| **KosmicKrisp** | Vulkan driver on Metal (second Vulkan driver option) | [lunarg.com/products/kosmickrisp](https://www.lunarg.com/products/kosmickrisp/) | MIT |
+| **vkd3d / vkd3d-proton** | Direct3D 12 → Vulkan translation | [github.com/HansKristian-Work/vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton) | LGPL-2.1 |
+| **dw-proton** | Anti-cheat (ACE) patches ported from Linux | [dawn.wine](https://dawn.wine/) (Anubis-walled); mirrors on GitHub | Various |
+| **GPTK4 / D3DMetal** | Optional DirectX 12 → Metal 4 upgrade (Apple) | [developer.apple.com](https://developer.apple.com/games/game-porting-toolkit/) | Apple evaluation license |
+| **CXPatcher** | Reference for bundle editing and graphics payload swaps | [github.com/italomandara/CXPatcher](https://github.com/italomandara/CXPatcher) | MIT |
+| **SDL2** | Controller support in the FineWine runtime | [libsdl.org](https://libsdl.org/) | zlib |
+| **GStreamer + FFmpeg** | Media playback (Media Foundation, DirectShow) | [gstreamer.freedesktop.org](https://gstreamer.freedesktop.org/) / [ffmpeg.org](https://ffmpeg.org/) | LGPL / various |
+| **GLDirect** | OpenGL 1.x on Direct3D 9 (32-bit programs) | [github.com/MrRendroc/gldirect](https://github.com/MrRendroc/gldirect) | MIT |
+| **mtld3d** | Direct3D 9 straight to Metal | [github.com/athei/mtld3d](https://github.com/athei/mtld3d) | Zlib |
 
 > [!NOTE]
-> **Confidence and caveats** are tagged inline throughout the docs as `[confidence: high/medium/low]`. Sources marked ⚠️ blocked automated fetching (Anubis proof-of-work wall or HTTP 403) — open them in a browser.
+> FineWine does **not** bundle CrossOver, Apple's GPTK, or any game. You must obtain those yourself under their respective licenses.
 
 ---
 
-## Table of Contents
+## Source Code Repositories
 
-1. [How to Use This Page](#how-to-use-this-page)
-2. [ACE Anti-Cheat & Endfield](#ace-anti-cheat--endfield)
-3. [dw-proton / GE-Proton / Wine ntoskrnl Patches](#dw-proton--ge-proton--wine-ntoskrnl-patches)
-4. [CrossOver Wine Architecture & Building](#crossover-wine-architecture--building)
-5. [Swapping into CrossOver, Code-Signing & SIP](#swapping-into-crossover-code-signing--sip)
-6. [Graphics: GPTK / D3DMetal / DXMT / DXVK / MoltenVK / KosmicKrisp](#graphics-gptk--d3dmetal--dxmt--dxvk--moltenvk--kosmickrisp)
-7. [Rosetta 2, FEX & Windows Detection](#rosetta-2-fex--windows-detection)
-8. [Performance & Hardware](#performance--hardware)
-9. [Mod Injection (XXMI / EFMI)](#mod-injection-xxmi--efmi)
-10. [Proton Features & Fixes](#proton-features--fixes)
-11. [macOS Platform Integration](#macos-platform-integration)
-12. [Upstream Projects & Licenses](#upstream-projects--licenses)
-13. [Blocked & Inaccessible Sources](#blocked--inaccessible-sources)
-14. [Legal, Scope & Ethics](#legal-scope--ethics)
-15. [Related Documentation](#related-documentation)
+### FineWine Repositories
 
----
+| Repository | Purpose | Link |
+|---|---|---|
+| **Endfield_FineWine** | Main repository (FineWine app, Patcher, build scripts, patches, docs) | <https://github.com/stoicswe/Endfield_FineWine> |
+| **FineWine Patcher** | GUI application that patches CrossOver | Inside the main repo, `patcher-app/` |
+| **FineWine App** | Standalone menu bar application | Inside the main repo, `finewine-app/` |
 
-## How to Use This Page
+### Upstream Mirrors (for dw-proton / Wine forks)
 
-- **Starting from a claim in the docs?** Find the topic section below, then the specific source. Each entry says what it *proves*, not just that it exists.
-- **Looking for something to build against?** See [Upstream Projects & Licenses](#upstream-projects--licenses) for the components bundled into the runtime and their licenses.
-- **Hitting a wall fetching a link?** Check [Blocked & Inaccessible Sources](#blocked--inaccessible-sources) for the workaround (GitHub mirrors, blob-less clones).
-- **Following the history of the work?** The engineering write-ups in `docs/project-information/` are numbered in the order the work was done; each ends with its own source list.
+Because the primary dw-proton Gitea instance is behind an Anubis proof-of-work wall, the following GitHub mirrors are used to read current sources:
 
----
+| Mirror | Purpose | Link |
+|---|---|---|
+| **dawn-winery/dwproton-mirror** | dw-proton release mirror | <https://github.com/dawn-winery/dwproton-mirror> |
+| **NelloKudo/wine-dwproton** | Wine fork proxy (read current sources) | <https://github.com/NelloKudo/wine-dwproton> |
+| **TomerGamerTV/dwproton** | Historical `patches/wine/` tree mirror | <https://github.com/TomerGamerTV/dwproton> |
+| **Etaash-mathamsetty/wine-ntoskrnl** | Reference ntoskrnl implementations | <https://github.com/Etaash-mathamsetty/wine-ntoskrnl> |
 
-## ACE Anti-Cheat & Endfield
+> [!NOTE]
+> The primary source `dawn.wine/dawn-winery/dwproton` and `dawn.wine/dawn-winery/wine-dwproton` are behind an Anubis proof-of-work wall. Use a browser or the GitHub mirrors above.
 
-The game's blocker is **ACE (Anti-Cheat Expert)**, a rebrand of TenProtect ("TP" / "tpshell"). These are the primary sources on ACE internals, the Endfield-specific failure signatures, and the fixes.
+### Patch Sources Within the FineWine Repo
 
-| Source | What it establishes |
+All patches applied by FineWine live in the `patches/` directory:
+
+| Directory | Contents |
 |---|---|
-| [Endfield_FineWine issue #43](https://github.com/stoicswe/Endfield_FineWine/issues/43) | The Oct-2026 `ACE-CORE` regression report + two independent investigations (CORE-vs-BASE comparison; WoA `ACE-CORE.sysa` observation). |
-| [`mary-ext/crossover-wine-endfield`](https://github.com/mary-ext/crossover-wine-endfield) | ⭐ Downstream fork with the working ACE-CORE fix (`dwproton/0004` + `macos/0007`). |
-| [dwproton `_dw` commit `09a9cb034e`](https://dawn.wine/dawn-winery/wine-dwproton/commit/09a9cb034e50048e3ebeef6faf92ada4fe6c21ef.patch) | `DriverInit` return-address kernel-bit fix (defeats the `0x65636157` "Wace" bugcheck). |
-| [GE-Proton issue #433](https://github.com/GloriousEggroll/proton-ge-custom/issues/433) | Identifies dw-proton commit `b816be489…` as the fix; the only documented stock-Proton Endfield abort is `msimg32.dll.AlphaBlend`. |
-| [dw-proton fix commit `b816be489…`](https://dawn.wine/dawn-winery/dwproton/commit/b816be489049a10453b470c6a12dcf552ea41773.patch) | The "4 misc patches" (int3 dispatcher spoof, gate, `NtDelayExecution` QPC, wintrust rename). |
-| [PCGamingWiki: Anti-Cheat Expert](https://www.pcgamingwiki.com/wiki/Anti-Cheat_Expert) · [Arknights: Endfield](https://www.pcgamingwiki.com/wiki/Arknights:_Endfield) | ACE user-mode-only variants on Wine; no-driver mode by design. |
-| [Wikipedia: Anti-Cheat Expert](https://en.wikipedia.org/wiki/Anti-Cheat_Expert) | ACE = rebranded TenProtect, 2021. |
-| [CVE-2024-22830](https://nvd.nist.gov/vuln/detail/CVE-2024-22830) · [GHSA-q4jw-jxm3-52jh](https://github.com/advisories/GHSA-q4jw-jxm3-52jh) · [loldrivers](https://www.loldrivers.io/) | `ACE-BASE.sys` kernel driver identity (signer "High Morale Developments Limited"). |
-| [AreWeAntiCheatYet #1905](https://github.com/AreWeAntiCheatYet/AreWeAntiCheatYet/issues/1905) | Endfield "launches with latest Proton-DW" status. |
-| [rhea.dev: Endfield on Linux](https://rhea.dev/articles/2026-01/windows-games-on-linux-endfield) | The canonical Linux baseline (dwproton) this project compares against. |
-| ⚠️ [WineHQ bug 59411](https://bugs.winehq.org/show_bug.cgi?id=59411) | "Endfield crashes on unimplemented function ntoskrnl.exe" (body behind Anubis wall). |
-| [xia0ji233: 某FPS游戏反作弊分析](https://xia0ji233.github.io/2026/03/05/Game7/index.html) | RE of a "Neac"-generation ACE kernel driver: `DriverEntry` order, `MmGetVirtualForPhysical` signature check, `KeServiceDescriptorTableShadow`, IDT `KiPageFault`, IPI scans. |
-| [`LaggyTMD/nte-driver-analysis`](https://github.com/LaggyTMD/nte-driver-analysis) | Tencent ACE driver roles. |
-| [`crystalidea/qt6windows7`](https://github.com/crystalidea/qt6windows7) | Documents Chromium's `0xE0000008` = shared-memory OOM ("the first paint kills the renderer" without a working GPU) — the launcher crash. |
+| `patches/x64/stage1-macos/` | Rosetta 2 signal fixes (NOP skip, privileged instructions) |
+| `patches/x64/stage2-dwproton/` | dw-proton ACE patches (em-backports, int3 spoof, QPC timing) |
+| `patches/x64/stage2-dwproton/ace-core/` | ACE-CORE driver support patches |
+| `patches/ARM/` | CrossOver ARM port patches |
+| `patches/runtime/` | FineWine runtime patches (UI, memory, input, etc.) |
+| `patches/fex/` | FEX emulator patches for macOS |
+| `patches/dxmt/` | DXMT patches (DLSS, MetalFX, HDR) |
+| `patches/moltenvk/` | MoltenVK patches (ray tracing, HDR, MetalFX) |
+| `patches/kosmickrisp/` | KosmicKrisp patches (Vulkan driver features) |
+| `patches/vkd3d-proton/` | vkd3d-proton patches (RE Engine, reserved resources) |
+| `patches/dxvk/` | DXVK patches (Direct3D 9 on Vulkan) |
+| `patches/mtld3d/` | mtld3d patches (32-bit memory window) |
+| `patches/gldirect/` | GLDirect patches |
 
-**Related docs:** [01 — ACE Anti-Cheat & Endfield](https://github.com/stoicswe/Endfield_FineWine/blob/main/docs/project-information/01-ace-anticheat-and-endfield.md) · [10 — Milestone 1 results](https://github.com/stoicswe/Endfield_FineWine/blob/main/docs/project-information/10-milestone-1-results.md) · [14 — The ACE-CORE regression](https://github.com/stoicswe/Endfield_FineWine/blob/main/docs/project-information/14-ace-core-regression.md)
-
----
-
-## dw-proton / GE-Proton / Wine ntoskrnl Patches
-
-The Linux fixes that were ported. The load-bearing patches implement missing `ntoskrnl.exe` exports, spoof the `KiUser*Dispatcher` probe, and reimplement `NtDelayExecution` via QPC.
-
-| Source | What it establishes |
-|---|---|
-| ⚠️ [dw-proton repo (Gitea, Anubis-walled)](https://dawn.wine/dawn-winery/dwproton) · [Wine fork `base`](https://dawn.wine/dawn-winery/wine-dwproton) | The patches now live in the Wine fork, not `patches/wine/` (deleted between `11.0-1` and `11.0-2`). |
-| [dw-proton GitHub mirror](https://github.com/dawn-winery/dwproton-mirror) · [Wine-fork proxy mirror](https://github.com/NelloKudo/wine-dwproton) · [Historical `patches/wine/` tree](https://github.com/TomerGamerTV/dwproton) | Accessible mirrors used to read current sources (dawn.wine is Anubis-walled). |
-| [`Etaash-mathamsetty/wine-ntoskrnl`](https://github.com/Etaash-mathamsetty/wine-ntoskrnl) | Reference em-backport implementations (synchronization barriers, `KeIpiGenericCall`, `MmMapLockedPagesSpecifyCache`, flag/`INT` emulation). Marked dead/being upstreamed. |
-| [Valve Proton issue #9331](https://github.com/ValveSoftware/Proton/issues/9331) | ACE `KeTryToAcquireGuardedMutex` family; "cherry-picks are not enough." |
-| [Wine MR 2044](https://gitlab.winehq.org/wine/wine/-/merge_requests/2044) | Guarded-mutex implementations (merged upstream). |
-| [Wine bug 49224](https://bugs.winehq.org/show_bug.cgi?id=49224) | Denuvo `KeGenericCallDpc` family (analogous executive-primitive gap). |
-| ⚠️ [dw-proton issue #30](https://dawn.wine/dawn-winery/dwproton/issues/30) | Endfield `PsGetProcessExitStatus` abort (Anubis-walled). |
-| [wine-staging `ntdll-Hide_Wine_Exports`](https://github.com/wine-staging/wine-staging/blob/master/patches/ntdll-Hide_Wine_Exports/0001-ntdll-Add-support-for-hiding-wine-version-informatio.patch) · [ntoskrnl stubs](https://github.com/wine-compholio/wine-staging/tree/master/patches/ntoskrnl-Stubs) | The `HideWineExports` lever and ntoskrnl stubs. |
-| [Wine `dlls/ntdll/version.c`](https://github.com/wine-mirror/wine/blob/master/dlls/ntdll/version.c) · [Proton version-spoof commit](https://github.com/ValveSoftware/wine/commit/e9264df6e63b5df87d81e950675df7290ad43615) | OS-version spoofing surface (`RtlGetVersion`, `CurrentVersion` keys). |
-
-**Related docs:** [02 — dw-proton ACE patches inventory](https://github.com/stoicswe/Endfield_FineWine/blob/main/docs/project-information/02-dwproton-ace-patches.md) · [07 — Rosetta 2 & Windows spoofing](https://github.com/stoicswe/Endfield_FineWine/blob/main/docs/project-information/07-rosetta-and-windows-spoofing.md)
+See [`patches/README.md`](../patches/README.md) for a complete inventory of every patch and what it does.
 
 ---
 
-## CrossOver Wine Architecture & Building
+## Patches & Ports
 
-CrossOver is a commercial Wine distribution (LGPL-2.1 for the Wine portions). On Apple Silicon its Wine is an **x86_64 build translated by Rosetta 2**, using `win32on64` for 32-bit guest code.
+FineWine ports several patch sets from other projects. The most important are:
 
-| Source | What it establishes |
-|---|---|
-| [CrossOver source](https://www.codeweavers.com/crossover/source) · ⚠️ [tarball dir](https://media.codeweavers.com/pub/crossover/source/) | Source tarballs (directory listing 403s automated fetches). |
-| [`tbodt/crossover-wine`](https://github.com/tbodt/crossover-wine) · [`Gcenx/winecx`](https://github.com/Gcenx/winecx) · [`Gcenx/wine-on-mac`](https://github.com/Gcenx/wine-on-mac) · [`Gcenx/macOS_Wine_builds`](https://github.com/Gcenx/macOS_Wine_builds) | Git mirrors and the community build fork. |
-| [sarimarton compile gist](https://gist.github.com/sarimarton/471e9ff8046cc746f6ecb8340f942647) · [Alex4386 gist](https://gist.github.com/Alex4386/4cce275760367e9f5e90e2553d655309) | Canonical DIY build recipes. |
-| [`GabLeRoux/macos-crossover-wine-cloud-builder`](https://github.com/GabLeRoux/macos-crossover-wine-cloud-builder) | Cloud builder (issue #51: `cx-llvm` bottle unavailable). |
-| [MacPorts wine-crossover](https://ports.macports.org/port/wine-crossover/) · [carette.xyz CrossOver deep-dive](https://carette.xyz/posts/deep_dive_into_crossover/) | Packaging and architecture background. |
-| [CrossOver 27 "what's in/out"](https://www.codeweavers.com/blog/mjohnson/2026/6/11/whats-in-and-whats-out-for-crossover-27) · ⚠️ [ARM64 preview](https://www.codeweavers.com/blog/mjohnson/2025/11/6/twist-our-arm64-heres-the-latest-crossover-preview) | The arm64 transition; Rosetta 2 phase-out; 32-bit/Intel retirement. |
-| [CrossOver 25 / Wine 10 (Phoronix)](https://www.phoronix.com/news/CrossOver-25.0-Released) · [Wikipedia: CrossOver](https://en.wikipedia.org/wiki/CrossOver_(software)) · [AppleGamingWiki: CrossOver](https://www.applegamingwiki.com/wiki/CrossOver) | Release history and background. |
+### dw-proton ACE Patches
 
-**Related docs:** [03 — CrossOver Wine architecture](https://github.com/stoicswe/Endfield_FineWine/blob/main/docs/project-information/03-crossover-wine-architecture.md) · [04 — Building CrossOver Wine from source](https://github.com/stoicswe/Endfield_FineWine/blob/main/docs/project-information/04-building-crossover-wine.md)
+The Linux dw-proton project (Dawn Winery) made Arknights: Endfield launchable on Linux. FineWine ports these patches to CrossOver 26.3's Wine:
+
+1. **`ntoskrnl.exe` em-backports** — Implementations/stubs for kernel functions ACE calls (guarded mutexes, process/session metadata, token/security, bug-check callbacks, memory/thread tracking).
+2. **`KiUser*Dispatcher` int3 spoof** — Defeats the tpshell/VMProtect dispatcher probe by returning an `int3` stub for `KiUserApcDispatcher` and `KiUserCallbackDispatcher`.
+3. **`NtDelayExecution` via QPC** — Timing-sensitive relative waits computed from `NtQueryPerformanceCounter`.
+4. **ACE-CORE support** — Patches for the late-2026 `ACE-CORE*.sys` driver, including `lsass.exe` stub, kernel object support, and MDL/section-view fixes.
+
+Source: [`patches/x64/stage2-dwproton/`](../patches/x64/stage2-dwproton/)  
+Reference: [`project-information/02-dwproton-ace-patches.md`](../project-information/02-dwproton-ace-patches.md)
+
+### Rosetta 2 Signal Fixes
+
+Two novel fixes in `dlls/ntdll/unix/signal_x86_64.c` that work around Rosetta 2 faults:
+
+1. **Multi-byte NOP (`0F 1F`) skip** — VMProtect emits these pervasively; Rosetta faults on them. The fix decodes the instruction length and advances `RIP` past it.
+2. **Privileged instruction reclassification** — `mov reg, cr3` raises an invalid-opcode fault under Rosetta instead of `#GP`. The fix delivers `EXCEPTION_PRIV_INSTRUCTION` as on Linux.
+
+Source: [`patches/x64/stage1-macos/`](../patches/x64/stage1-macos/)  
+Reference: [`project-information/12-stage1-protector-fault.md`](../project-information/12-stage1-protector-fault.md)
 
 ---
 
-## Swapping into CrossOver, Code-Signing & SIP
+## Licensing & Attribution
 
-**SIP does not protect `CrossOver.app`** — user-installed apps in `/Applications` are freely modifiable. The real barriers are code-signing integrity and Gatekeeper/quarantine.
+FineWine itself is released under the licenses found in the repository root (`LICENSE`, `LICENSES/`, etc.). Because FineWine integrates many upstream projects, each component retains its own license:
 
-| Source | What it establishes |
-|---|---|
-| [`italomandara/CXPatcher`](https://github.com/italomandara/CXPatcher) · [Discussion #239](https://github.com/italomandara/CXPatcher/discussions/239) | CXPatcher's mechanism (strips signature, swaps graphics payloads) and its inability to inject low-level components. |
-| [`Gcenx/CrossOver-fixes`](https://github.com/Gcenx/CrossOver-fixes) | Community single-file swap precedent (e.g. `wine64-preloader`). |
-| [CodeWeavers: change bottle directory](https://support.codeweavers.com/change-the-bottle-directory-in-crossover-mac) · [advanced config](https://support.codeweavers.com/advanced-crossover-mac-configuration) | `CX_BOTTLE
+- **Wine portions**: LGPL-2.1 (source must be made available)
+- **FEX**: BSD-3-Clause / GPL
+- **DXMT**: MIT
+- **MoltenVK**: Apache-2.0
+- **KosmicKrisp**: MIT
+- **vkd3d-proton**: LGPL-2.1
+- **SDL2**: zlib
+- **GStreamer/FFmpeg**: LGPL / various
+- **GLDirect**: MIT
+- **mtld3d**: Zlib
+
+> [!IMPORTANT]
+> CrossOver and Apple's GPTK are **proprietary**. FineWine does not redistribute them. You must obtain CrossOver 26.3 (licensed) and GPTK4 (Apple Developer account) yourself.
+
+### Attribution Requirements
+
+When redistributing FineWine or its runtime:
+
+1. Include the FineWine license file.
+2. Include upstream license files for each bundled component (found in `<runtime>/share/finewine/licenses`).
+3. Include `SOURCES.txt` naming each source archive, its address, and checksum.
+4. Do not claim affiliation with CodeWeavers, Apple, Gryphline, or Tencent.
+
+---
+
+## Verifying Sources
+
+FineWine's build scripts verify the integrity of downloaded sources. Here is how you can verify them yourself.
+
+### Verifying the CrossOver Source Tarball
+
+```bash
+
+# Download the CrossOver 26.3.0 source tarball
+
+curl -LO https://media.codeweavers.com/pub/crossover/source/crossover-sources-26.3.0.tar.gz
+
+# Verify SHA-256 (check the value against the build script or release notes)
+
+shasum -a 256 crossover-sources-26.3.0.tar.gz
+```bash
+
+The build script `scripts/build-wine.sh fetch` performs this check automatically and fails if the checksum does not match.
+
+### Verifying Wine Source
+
+```bash
+git clone https://gitlab.winehq.org/wine/wine.git wine-src
+cd wine-src
+git checkout wine-12.0-rc1   # or the version pinned in finewine-sources.lock
+```bash
+
+### Verifying Patch Application
+
+```bash
+
+# From the FineWine repository root
+
+./scripts/build-wine.sh apply
+```bash
+
+This applies all patches under `patches/x64/` in order. Each
