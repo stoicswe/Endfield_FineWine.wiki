@@ -1,185 +1,148 @@
-# FineWine Wiki: Running Arknights: Endfield
+# Running Games
 
-## Getting Started with FineWine
-
-This page provides comprehensive guidance for running **Arknights: Endfield** on Apple Silicon Macs using the FineWine suite. Whether you're using the standalone FineWine app or the FineWine Patcher for CrossOver, this guide covers everything from initial setup to performance optimization.
-
-## Quick Start: FineWine (Standalone)
-
-### Prerequisites
-
-- Apple Silicon Mac (M1/M2/M3/M4)
-- macOS 26 or newer
-- Arknights: Endfield licensed copy
-
-### Installation Steps
-
-1. Download the newest **FineWine** zip from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases)
-2. Unzip and move `FineWine.app` to `/Applications`
-3. Open FineWine from the menu bar
-4. Click **Add New** (+) → **New Prefix**
-5. Name your prefix and select **FineWine Defaults**
-6. Right-click the prefix → **Run Installer…** → select the game's Windows installer
-7. Start programs from the list or use **Make Shortcut App** to create a Finder/Launchpad/Dock entry
-
-### Importing Existing CrossOver Bottles
-
-If you already have the game in a CrossOver bottle:
-- Add New → **Import CrossOver Bottle…** creates a FineWine prefix from a copy
-- The original bottle remains unchanged
+FineWine lets you run Windows games on Apple Silicon Macs in two different ways. This page walks you through both methods, from creating a prefix or bottle to launching the game and tuning graphics settings.
 
 > [!NOTE]
-> 32-bit Windows programs run too, but 32-bit games have much lower compatibility. See the [detailed readme](finewine-app/README.md) for more information.
+> This page is a **Getting Started** guide. For the full technical details behind each step, see the linked documentation pages throughout.
 
-## Quick Start: FineWine Patcher (CrossOver)
+---
+
+## Choose Your Method
+
+FineWine has two independent projects. Pick the one that fits your game and setup:
+
+| | **FineWine (standalone)** | **FineWine Patcher** |
+|---|---|---|
+| **What it is** | Menu bar app with its own Wine runtime | Patches a licensed copy of CrossOver 26.3 |
+| **Games supported** | Many (Endfield, Control Resonant, Zenless Zone Zero, Genshin Impact, Cities: Skylines II, Minecraft, Roblox, and more) | **Arknights: Endfield only** |
+| **Needs CrossOver** | No | Yes (licensed 26.3) |
+| **Needs Rosetta 2** | No (uses FEX for x64 code) | Yes (for the x64 variant) |
+| **macOS** | 26 or newer | 15 or newer |
+| **State** | Beta | Established way to play Endfield |
+| **Best for** | Most games, set-it-and-forget-it | Endfield specifically, if you already own CrossOver |
+
+> [!WARNING]
+> Neither method bypasses anti-cheat. They adjust the Wine/compatibility environment so the game's own anti-cheat services can run. Using them is your choice, and the risk is yours. Running a game in an unsupported configuration may violate its Terms of Service.
+
+---
+
+## Method 1: FineWine (Standalone)
+
+FineWine standalone is a menu bar application that manages Wine prefixes, installs Windows programs into them, and can create macOS app bundles for each game.
 
 ### Prerequisites
 
-- CrossOver 26.3 (licensed) installed
-- Rosetta 2 installed: `softwareupdate --install-rosetta --agree-to-license`
-- Apple Silicon Mac (M1/M2/M3/M4)
-- macOS 15 or newer
+- Apple Silicon Mac (M1, M2, M3, M4, or later)
+- macOS 26 or newer
+- No CrossOver or Rosetta 2 required
 
-### Installation Steps
+### Step-by-Step
 
-#### 1. Build and Deploy Patched CrossOver
+#### 1. Install FineWine
 
-```bash
+1. Download the newest **FineWine** zip from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases).
+2. Unzip it and move `FineWine.app` to `/Applications`.
+3. Open FineWine. It lives in the menu bar; its main window opens from there.
 
-# Build the patched Wine modules
+#### 2. Create a New Prefix
 
-./scripts/build-wine.sh all
+A *prefix* is a self-contained Windows environment (like a bottle in CrossOver).
 
-# Deploy into CrossOver (creates /Applications/CrossOver_Endfield_Patch.app)
+1. In the FineWine window, click **Add New** (**+**) in the toolbar.
+2. Choose **New Prefix**.
+3. Give it a name (for example, `Arknights Endfield`).
+4. Keep **FineWine Defaults** or select one of your own profiles. Game-specific requirements are applied automatically.
 
-./scripts/swap-into-crossover.sh
-```python
+#### 3. Install the Game
 
-#### 2. Create Bottle and Install Game
+1. Right-click the prefix and choose **Run Installer…**.
+2. Select the game's Windows installer (`.exe` or `.msi`).
+3. Follow the installer as you would on Windows.
+4. When installation finishes, the installed programs appear in the prefix's program list.
 
-> [!IMPORTANT]
-> **Order matters:** Patch CrossOver **first**, then create the bottle and install the Gryphline launcher **from the patched app**.
+#### 4. Run the Game
 
-```bash
+- Start a program directly from the prefix's program list, or from the FineWine menu bar.
+- To make the game easy to launch from Finder, Launchpad, or the Dock, right-click the program and choose **Make Shortcut App**. This places it in `~/Applications/FineWine`.
 
-# Create the bottle (D3DMetal + DLSS + MSync by default)
+#### 5. Importing an Existing CrossOver Bottle
 
-./scripts/create-bottle.sh
+If you already have the game installed in a CrossOver bottle:
 
-# Install the Gryphline launcher
-
-/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine \
-  --bottle "Arknights Endfield" --wait-children ~/Downloads/GRYPHLINK_<version>.exe
-
-# Launch the game from the Gryphline launcher
-
-# Choose "Launch with DirectX 11" from the dropdown next to Start
-
-```bash
-
-#### Alternative: Scripted Full Install
-
-```bash
-./scripts/build-wine.sh all          # 1. build the patched Wine
-./scripts/swap-into-crossover.sh     # 2. deploy into a copy of CrossOver
-./scripts/create-bottle.sh           # 3. create the "Arknights Endfield" bottle, then install the launcher into it
-open /Applications/CrossOver_Endfield_Patch.app   # 4. run the game from the patched app
-```bash
-
-### Graphics Backend Selection
-
-In CrossOver, select the **Arknights Endfield** bottle → **Advanced Settings → Graphics**:
-
-| Backend | Translates | Notes |
-|---|---|---|
-| **D3DMetal** | DirectX 11/12 → Metal | DLSS upscaling served by MetalFX |
-| **DXMT** | DirectX 11 → Metal | Recommended for performance; DLSS through MetalFX with NGX fix |
-| **DXVK** | DirectX 10/11 → Vulkan → MoltenVK | Fallback; extra hop, no DLSS |
+1. Click **Add New** (**+**) → **Import CrossOver Bottle…**.
+2. Select the bottle. FineWine creates a prefix from a copy of it; the original bottle is not changed.
 
 > [!TIP]
-> **Recommended:** DXMT + `-force-d3d11` for best performance and memory efficiency
+> 32-bit Windows programs and installers also run under FineWine standalone, though 32-bit games have been tested less extensively. See the [FineWine standalone readme](../finewine-app/README.md) for details.
 
-## Performance Considerations
+---
 
-### Expected FPS by Mac Tier
+## Method 2: FineWine Patcher (Patched CrossOver)
 
-| Mac Tier | Configuration | Expected FPS |
-|---|---|---|
-| M4 Pro / M3 Pro / M4 Max (24 GB+) | Max settings, DXMT + `-force-d3d11` + TAAU | **~120 FPS** |
-| M4 Pro / M3 Pro (D3DMetal fallback) | Medium, 100% render scale, D3DMetal | ~60 FPS |
-| Base M3 (8-core), 14" MBP, 24 GB | Custom; D3DMetal or DXMT, cap at 60 FPS, 1080p-class | ~45–60 FPS |
-| Base M1/M2/M3/M4 (16 GB) | Medium/Low, DXMT + `-force-d3d11` + TAAU | ~45–60 FPS |
-| MacBook Air (any chip) | **Not recommended** | — |
-
-### Memory Management (16 GB Macs)
-
-- **Quit other apps** before playing: browsers, chat, Creative Cloud, AI assistants
-- **Texture Quality** is the main memory lever: Low or Medium on 16 GB
-- **Resolution** matters less than texture quality for memory usage
-- **DLSS/FSR3** upscaling helps maintain frame rates at higher resolutions
-
-### Performance Tuning Tips
-
-1. **Cap the frame rate** at 60 FPS for steadier pacing
-2. **Lower render scale** to 70–80% if seeing stutters
-3. **Set texture quality** to Medium (16 GB) or Low
-4. **Lower volumetric fog/cloud** settings
-5. **Close background apps** to free memory
-6. **Use Metal Performance HUD** for real-time diagnostics
-
-> [!WARNING]
-> **MacBook Air is not recommended** for this workload due to thermal throttling without active cooling.
-
-## Graphics Backend Configuration
-
-### DirectX 11 (Recommended)
-
-- **Backend:** DXMT or D3DMetal
-- **Launch flag:** `-force-d3d11` (dropdown in Gryphline launcher)
-- **Upscaling:** TAAU or AMD FSR3 (DXMT stock 26.3 needs TAAU/FSR3; DLSS requires NGX fix)
-- **Performance:** Best FPS, lower memory usage (~8–12 GB vs ~16 GB for D3DMetal)
-
-### DirectX 12 (Not Recommended)
-
-- **Status:** Fails under CrossOver 26.3 → white screen
-- **Cause:** `vkd3d` can't compile the game's DXIL/SM6 shaders
-- **Workaround:** Use Vulkan renderer instead
-
-### Vulkan Renderer
-
-- **Status:** Works through patched MoltenVK 1.4.2
-- **Performance:** Smoother frame pacing, uses ~half the GPU memory of DX11
-- **Upscaling:** TAAU and AMD FSR3 (no DLSS under Vulkan)
-- **Setup:** Start with launcher's plain **Start** (Vulkan is default renderer)
+The FineWine Patcher turns a licensed copy of **CrossOver 26.3** into a patched build that runs **Arknights: Endfield** (and its ACE anti-cheat) on macOS. Your original CrossOver is never modified.
 
 > [!IMPORTANT]
-> After swapping MoltenVK or changing `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS`, **delete the game's pipeline cache**:
-> ```bash
-> rm "$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield/drive_c/users/crossover/AppData/LocalLow/Gryphline/Endfield/vulkan_pso_cache.bin"
-> ```
+> This method supports **Arknights: Endfield only**. For other games, use FineWine standalone.
 
-## ACE Anti-Cheat Considerations
+### Prerequisites
 
-### How ACE Works with FineWine
+- Apple Silicon Mac (M-series)
+- macOS 15 (Sequoia) or newer
+- **CrossOver 26.3** (licensed, from [codeweavers.com](https://www.codeweavers.com/crossover))
+- **Rosetta 2** installed:
+  ```bash
+  softwareupdate --install-rosetta --agree-to-license
+```bash
+- Xcode Command Line Tools: `xcode-select --install`
+- Homebrew (Apple Silicon, `/opt/homebrew`)
+- A licensed copy of Arknights: Endfield
 
-- FineWine patches CrossOver to satisfy ACE's requirements
-- **Two Rosetta 2 signal-handling fixes** prevent crashes from multi-byte NOPs and privileged instructions
-- **dw-proton ACE patches** port Linux anti-cheat fixes to CrossOver
-- **ACE-CORE driver** (post-October 2026 game update) requires additional patches
+### Step-by-Step
 
-### Common ACE Issues & Fixes
+#### 1. Install and Patch CrossOver
 
-| Issue | Fix |
-|---|---|
-| "driver error 13" | Ensure patched CrossOver, not stock |
-| ACE service stops immediately | Re-patch with current Patcher; ensure `lsass.exe` stub present |
-| Black screen on launch | Use `Launch with DirectX 11`, not plain Start |
-| Game freezes with sound still playing | Memory-pressure freeze (see 16 GB Macs section) |
-| Launcher crashes immediately | Start through `wine --cx-app` instead of GUI Start button |
+1. Install CrossOver 26.3 if you haven't already.
+2. Download the newest **FineWine Patcher** from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases) and open it.
+3. Choose **Automated Setup…**. This:
+  - Creates the patched copy at `/Applications/CrossOver_Endfield_Patch.app`;
+  - Optionally installs Apple's GPTK4 / D3DMetal 4 (you provide the DMG download yourself);
+  - Asks for the Gryphline installer, creates the bottle, and starts the installer.
 
-### Launcher Workaround
+   Alternatively, choose **Create Patched Copy…** to only create the patched CrossOver app.
 
-The Gryphline launcher's Chromium/QtWebEngine renderer crashes on the GUI path. Use instead:
+> [!IMPORTANT]
+> **Fresh installs: order matters.** Patch CrossOver **first**, then create the bottle and install the Gryphline launcher **from the patched app**. CrossOver stamps every program launcher with the bundle identifier of the app that created it, so a bottle or launcher made in the stock app keeps opening the stock CrossOver. Delete any launchers the stock app created (`~/Applications/CrossOver/…`) and re-create them from the patched copy.
+
+#### 2. Create the Bottle
+
+If you used Automated Setup, the bottle is created for you. Otherwise:
+
+- **Script:**
+  ```bash
+  ./scripts/create-bottle.sh
+```bash
+  This creates the `Arknights Endfield` bottle (Windows 11 64-bit, D3DMetal + DLSS (MetalFX) + MSync).
+
+- **CrossOver by hand:** Create a **Windows 11 64-bit** bottle named `Arknights Endfield`. In its Advanced Settings, set Graphics → D3DMetal, DLSS → on, MSync → on. Leave High Resolution Mode off.
+
+#### 3. Install the Gryphline Launcher
+
+1. Download the Windows launcher from [endfield.gryphline.com](https://endfield.gryphline.com).
+2. Install it into the bottle:
+  - From CrossOver: **Arknights Endfield** → *Install Application into Bottle*; or
+  - From Terminal:
+     ```bash
+     /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine \
+       --bottle "Arknights Endfield" --wait-children ~/Downloads/GRYPHLINK_<version>.exe
+```javascript
+3. Keep the default install location, log in, and let the launcher download the game.
+
+#### 4. Run the Game
+
+1. Open the launcher from the patched CrossOver's bottle page (**Start**).
+2. Choose **Launch with DirectX 11** from the dropdown next to Start.
+
+If the launcher window closes immediately, start it through the `wine` command instead (its Chromium renderer crashes on the GUI path):
 
 ```bash
 CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
@@ -188,178 +151,42 @@ CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver
 ```bash
 
 > [!CAUTION]
-> Starting `Endfield.exe` directly, without the Gryphline launcher, is **not supported**. On recent game builds it can stop at a black window.
+> Starting `Endfield.exe` directly (without the Gryphline launcher) is **not supported** and can stop at a black window on recent game builds. Use the launcher whenever possible.
 
-## Troubleshooting Common Issues
+---
 
-### White/Blank Screen After Game Update
+## Graphics & Renderer Configuration
 
-**Cause:** Game update resets renderer to DirectX 12, which doesn't work under CrossOver 26.3.
+Once the game launches, the renderer and graphics backend have the biggest impact on performance and stability.
 
-**Fix:** Run game in DirectX 11:
-- Start with launcher's **Launch with DirectX 11** dropdown
-- Or launch Unity with `-force-d3d11`
+### Recommended Setup
+
+| Setting | Value |
+|---|---|
+| **Game renderer** | DirectX 11 (`-force-d3d11`) |
+| **CrossOver backend** | DXMT (`CX_GRAPHICS_BACKEND=dxmt`) |
+| **Upscaling** | TAAU or AMD FSR3 (stock DXMT); DLSS via MetalFX with the NGX fix |
+| **MSync** | On |
+
+Start the game with the launcher's **Launch with DirectX 11** option, which passes `-force-d3d11`.
+
+### Backend Comparison
+
+| Backend | Flag | Rendering | Mods (EFMI) | Performance | Notes |
+|---|---|---|---|---|---|
+| **DXMT** | `-force-d3d11` | ✅ Full 3D | ✅ Working | ⭐ Best | **Recommended.** Smooth and fast |
+| **D3DMetal** | `-force-metal` | ✅ Full 3D | ✅ Working | 🔶 Slower | Works, but lower FPS than DXMT |
+| **D3DMetal** | `-force-d3d11` | ✅ Full 3D | ✅ Working | 🔶 OK | Works, but DXMT outperforms it |
+| **DXMT** | *(no flag)* | ⚠️ 2D only | ❌ N/A | N/A | Black/grey screen; no 3D without the flag |
+| **DXVK** | `-force-d3d11` | ⚠️ Partial | ❌ Fails | 🔴 Slow | Heavy shader stutter; EFMI won't load |
+| **DirectX 12** | N/A | ❌ Broken | ❌ N/A | N/A | `Cannot load DXIL conversion library`: white screen |
 
 > [!WARNING]
-> Do **not** overwrite CrossOver's `d3d11/d3d12/dxgi.dll` with `apple_gptk` copies — this breaks `unityplayer.dll` init (error 1114).
+> **CrossOver 26.3's bundled DXMT 0.80 has an NGX bug** that causes a black screen with DLSS in Endfield. Use **TAAU** or **AMD FSR3** on that build. DLSS upscaling works through MetalFX only with a DXMT build that includes the [NGX resource-parameter fix](technical.md#dlss-under-dxmt-stock-and-patched-builds).
 
-### DXMT Turns White After Changing Resolution/D-VSync
+### Bottle Settings
 
-**Cause:** CrossOver 26.3 Wine 11.0 leaves older macOS client surface behind when Endfield recreates swapchain.
+In CrossOver, select the **Arknights Endfield** bottle → **Advanced Settings → Graphics** (or use the Patcher's **Tools → Bottle Settings…**):
 
-**Fix:**
-- Use **Fullscreen Window** and avoid changing V-Sync
-- If V-Sync was saved broken: restore via Patcher → **Tools → Bottle Settings → Reset V-Sync to On**
-- Or via Terminal:
-  ```bash
-  wine reg add "HKCU\Software\Hypergryph\Endfield" /v video_quality_vsync_v2_2_h1194426206 /t REG_DWORD /d 1 /f
-```bash
-
-### DLSS Turns Scene Black
-
-**Cause:** CrossOver 26.3's DXMT 0.80 can't read textures stored through NGX's `SetVoidPointer`.
-
-**Fix:** Use **TAAU** or **AMD FSR3** with stock DXMT 26.3. DLSS requires NGX fix (not included in FineWine Patcher).
-
-### Vulkan: Logged Out After Teleporting to Snowy Forest
-
-**Cause:** GPU hang making macOS kill WindowServer.
-
-**Fix:** Use DirectX 11 renderer instead of Vulkan, or ensure patched MoltenVK 1.4.2 is installed.
-
-### Vulkan: Stretched Polygons After Updating MoltenVK
-
-**Cause:** Stale Vulkan pipeline cache from previous module build.
-
-**Fix:** Delete cache and let it rebuild:
-```bash
-rm "$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield/drive_c/users/crossover/AppData/LocalLow/Gryphline/Endfield/vulkan_pso_cache.bin"
-```python
-
-### Black Screen on Later Launches
-
-**Cause:** Game's registry data may be corrupted.
-
-**Fix:** Delete game's registry data and log in again:
-```bash
-
-# Through CrossOver: Run Command → regedit
-
-# Delete: HKCU\Software\Gryphline\Endfield and ...\Gryphline\sdk_data\
-
-```bash
-
-### Game Freezes for Good (FineWine)
-
-While frozen, take hang snapshot:
-- **With FineWine app:** Prefix settings → Diagnostics → **Take Hang Snapshot**
-- **Without app:** Run `scripts/capture-hang.sh` (saves report on Desktop)
-
-### Something Else?
-
-Capture failure log and open issue:
-```bash
-scripts/01-capture-failure.sh
-```bash
-
-## Advanced Configuration
-
-### Per-Prefix Settings
-
-FineWine prefixes support extensive configuration:
-
-| Setting | Category | Description |
-|---|---|---|
-| `FINEWINE_METALFX_AUTO` | Upscaling | Automatic MetalFX upscaling |
-| `FINEWINE_RENDER_SCALE` | Render size | Custom render scale |
-| `FINEWINE_DLSS` | DLSS | DLSS through MetalFX |
-| `FINEWINE_SYNC` | MSync | Multi-threaded synchronization |
-| `FINEWINE_HUD` | Metal HUD | Metal Performance HUD toggle |
-| `FINEWINE_NVIDIA` | GPU identity | Report NVIDIA GPU |
-| `FINEWINE_FULLSCREEN` | Full screen | Full screen mode |
-| `FINEWINE_GAME_MODE` | Game Mode | macOS Game Mode enablement |
-
-### Steam Integration (NotProton)
-
-For running through Steam with NotProton:
-1. Register FineWine in NotProton: `./scripts/notproton-register.sh`
-2. Restart Steam and select compatibility tool **CrossOver 26.3 - Endfield FineWine - Rosetta**
-3. Set launch options: `-force-d3d11` only
-4. Launch from Steam
-
-> [!IMPORTANT]
-> **Do not add `%command%` or environment variables** to Steam's launch options — only `-force-d3d11`.
-
-## Building from Source
-
-### Full Build Pipeline
-
-```bash
-
-# 1. Build patched Wine
-
-./scripts/build-wine.sh all
-
-# 2. Deploy to CrossOver
-
-./scripts/swap-into-crossover.sh
-
-# 3. Create bottle and install
-
-./scripts/create-bottle.sh
-
-# 4. Launch game
-
-open /Applications/CrossOver_Endfield_Patch.app
-```bash
-
-### Custom Runtime Build
-
-```bash
-
-# Build FineWine runtime
-
-scripts/build-finewine.sh app
-
-# Or full build with signing
-
-CODESIGN_ID="Developer ID Application" NOTARIZE=1 NOTARY_PROFILE=finewine-notary scripts/build-finewine.sh app
-```text
-
-## Documentation Links
-
-| Topic | Documentation |
-|---|---|
-| Installation & setup | [installation.md](installation.md) |
-| Graphics backends & performance | [graphics-performance.md](graphics-performance.md) |
-| Performance tuning | [performance.md](performance.md) |
-| 16 GB Mac specifics | [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md) |
-| ACE anti-cheat details | [technical.md](technical.md) |
-| Troubleshooting | [troubleshooting.md](troubleshooting.md) |
-| NotProton Steam integration | [notproton.md](notproton.md) |
-| FineWine standalone app | [finewine-app/README.md](finewine-app/README.md) |
-| Runtime format | [finewine-runtime-format.md](finewine-runtime-format.md) |
-| Engineering notes | [project-information/README.md](project-information/README.md) |
-
-## Getting Help
-
-### Community Resources
-
-- **GitHub Issues:** [Endfield_FineWine/issues](https://github.com/stoicswe/Endfield_FineWine/issues)
-- **CodeWeavers Support:** [crossover support](https://support.codeweavers.com)
-- **Discord:** FineWine community channel
-
-### Before Reporting Issues
-
-1. Ensure you're using the latest FineWine release
-2. Capture failure logs: `scripts/01-capture-failure.sh`
-3. Note your macOS version, CrossOver build, and graphics backend
-4. Check if the issue persists with different settings (MSync on/off, backend changes)
-
-### What to Include in Issue Reports
-
-- macOS version and CrossOver build number
-- Graphics backend and renderer setting
-- Whether the issue occurs with direct launch or launcher path
-- Failure logs (`~/endfield-debug/...` or `~/Library/Application Support/FineWine/Logs/...`)
-- Whether the problem is
+- **Enable MSync.**
+- **For DLSS ups

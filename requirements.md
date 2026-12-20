@@ -1,223 +1,167 @@
 # Requirements
 
-FineWine has two installation paths with different system requirements. This page lists what you need for each, how to verify your Mac meets them, and what is optional.
+This page lists the hardware, software, and account requirements for running **Arknights: Endfield** on Apple Silicon Macs with FineWine. FineWine is distributed in two forms, and each has different requirements:
+
+- **[FineWine (standalone)](#finewine-standalone-requirements)** — a menu bar app with its own Wine runtime. No CrossOver or Rosetta 2 needed.
+- **[FineWine Patcher](#finewine-patcher-requirements)** — patches a copy of CrossOver 26.3 so Endfield and its ACE anti-cheat run. Requires a licensed CrossOver and Rosetta 2.
 
 > [!TIP]
-> Not sure which path to choose? Use **[FineWine (standalone)](finewine-app/README.md)** for most games, including Arknights: Endfield. Use the **[FineWine Patcher](patcher-app/README.md)** only if you specifically need the patched CrossOver route for Endfield and already own a licensed CrossOver 26.3.
-
----
-
-## Requirements at a glance
-
-| Requirement | FineWine (standalone) | FineWine Patcher |
-|---|---|---|
-| Mac | Apple Silicon (M-series) | Apple Silicon (M-series) |
-| macOS | 26 or newer | 15 or newer |
-| CrossOver | Not required | **26.3 (licensed)** |
-| Rosetta 2 | Not required | **Required** |
-| Xcode Command Line Tools | Not required | Required (for building) |
-| Homebrew | Not required | Required (for building) |
-| Disk space | ~1 GB for the app | ~5 GB for the build tree |
-| Licensed game | Yes | Yes (Arknights: Endfield) |
-
----
-
-## Hardware requirements
-
-### Apple Silicon Mac
-
-FineWine runs Windows games through translation layers that target Apple Silicon. **Intel Macs are not supported.**
-
-| Component | Minimum | Recommended |
-|---|---|---|
-| Processor | Apple M1 | Apple M3 or later |
-| Memory | 8 GB | 16 GB or more |
-| Storage | 1 GB free (app only) | 5 GB free (if building from source) |
-
-### Memory guidance
-
-> [!NOTE]
-> **MacBook Air is supported, but 16 GB of RAM or more is recommended.** MacBook Air models have no fan, so they thermal-throttle under sustained load. Expect temperatures around 90 °C and frame rates that start high and drop after several minutes of play. Lower settings, a frame-rate cap, MetalFX upscaling, a cooling pad, or a hard flat surface help. This applies to both FineWine and the patched CrossOver.
-
-Unified memory means the game's GPU allocations (typically 5–6 GB) compete directly with macOS and other apps for the same physical RAM. On 16 GB machines, quit browsers, Discord, and other heavy background apps before launching.
-
----
-
-## Operating system requirements
-
-### FineWine (standalone)
-
-- **macOS 26 or newer**
-- Apple Silicon only
-
-The standalone app bundles its own Wine runtime (Wine 12, native ARM64) with FEX, DXMT, KosmicKrisp/MoltenVK, and other components. It does not depend on CrossOver or Rosetta 2.
-
-### FineWine Patcher
-
-- **macOS 15 (Sequoia) or newer**
-- Tested on macOS 26.5 and 27.0
-- Apple Silicon only
-
-The patched modules are built for macOS 15.0 and later. The patched Wine is x86_64 and runs under Rosetta 2.
+> If you just want to play Endfield and do not need to build anything, start with the [FineWine Patcher app](../patcher-app/README.md) or the [standalone FineWine app](../finewine-app/README.md) quick starts. This page is for understanding what your Mac needs before you begin.
 
 ---
 
 ## FineWine (standalone) requirements
 
-### What you need
+FineWine standalone ships its own Wine runtime (Wine 12, FEX, DXMT, KosmicKrisp, etc.) and does not depend on CrossOver.
 
-1. An Apple Silicon Mac running macOS 26 or newer.
-2. The latest FineWine release from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases).
-3. A licensed copy of the Windows game you want to play.
+| Requirement | Details |
+|---|---|
+| **Mac** | Apple Silicon (M-series). Intel Macs are not supported. |
+| **macOS** | **26 or newer**. FineWine.app and its runtime require macOS 26 (`LSMinimumSystemVersion` and `MACOS_MIN` are 26.0). |
+| **Rosetta 2** | Not required. x64 Windows code runs through FEX, not Rosetta 2. |
+| **CrossOver** | Not required. FineWine brings its own Wine build. |
+| **The game** | A licensed copy of Arknights: Endfield (or another supported Windows game), installed via its Windows installer. |
+| **Disk space** | Varies by game; the FineWine app itself is a normal macOS application. |
+| **RAM** | 16 GB or more recommended. See [16 GB Macs](#memory-considerations) below. |
 
-### What you do NOT need
-
-- CrossOver (of any version)
-- Rosetta 2
-- Xcode or Homebrew
-- Apple's Game Porting Toolkit (GPTK)
-
-### Quick start
-
-1. Download the newest FineWine zip from the [releases page](https://github.com/stoicswe/Endfield_FineWine/releases).
-2. Unzip it and move `FineWine.app` to `/Applications`.
-3. Open it. FineWine lives in the menu bar; its main window opens from there.
-4. Click **Add New** (**+**) → **New Prefix**, give it a name, and keep **FineWine Defaults**.
-5. Right-click the prefix → **Run Installer…** and select the game's Windows installer.
-
-Full details: [finewine-app/README.md](finewine-app/README.md).
+> [!NOTE]
+> FineWine standalone is in **Beta**. It supports many games beyond Endfield (Control Resonant, Zenless Zone Zero, Genshin Impact, Cities: Skylines II, Minecraft, Roblox, and others), but compatibility varies by title.
 
 ---
 
 ## FineWine Patcher requirements
 
-The FineWine Patcher turns a copy of **CrossOver 26.3** into a patched build that runs Arknights: Endfield with its ACE anti-cheat. Your original CrossOver is never changed.
+The FineWine Patcher path patches a copy of **CrossOver 26.3** so Arknights: Endfield and its ACE anti-cheat run on Apple Silicon. This route supports Endfield only.
 
-### Required software
-
-| Component | Requirement | How to install / verify |
-|---|---|---|
-| **CrossOver** | 26.3, licensed | [codeweavers.com/crossover](https://www.codeweavers.com/crossover) |
-| **Rosetta 2** | Required | `softwareupdate --install-rosetta --agree-to-license` |
-| **Xcode Command Line Tools** | Required | `xcode-select --install` |
-| **Homebrew** | Required (Apple Silicon, `/opt/homebrew`) | [brew.sh](https://brew.sh) |
-| **The game** | Licensed Arknights: Endfield | [endfield.gryphline.com](https://endfield.gryphline.com) |
+| Requirement | Details |
+|---|---|
+| **Mac** | Apple Silicon (M-series). Intel is not supported. |
+| **macOS** | **15 (Sequoia) or newer**. The patched modules are built for macOS 15.0 and later; tested on macOS 27.0 and 26.5. |
+| **Rosetta 2** | **Required.** The patched Wine is x86_64 and runs under Rosetta 2. Install it with:<br>`softwareupdate --install-rosetta --agree-to-license` |
+| **CrossOver** | **26.3 specifically**, licensed, from [codeweavers.com](https://www.codeweavers.com/crossover). The swapped Wine modules must match CrossOver 26.3's Wine ABI. |
+| **Xcode Command Line Tools** | `xcode-select --install` |
+| **Homebrew** | [brew.sh](https://brew.sh) (Apple Silicon, `/opt/homebrew`) |
+| **The game** | A licensed Arknights: Endfield, installed through the Gryphline launcher into a CrossOver bottle. |
+| **Disk / time** | About **5 GB** for the build tree. The script quotes about **10 minutes** on an M4 with 10 cores; smaller machines take longer. |
+| **GPTK4** *(optional)* | Apple's Game Porting Toolkit 4 upgrades the D3DMetal backend only (DXMT does not use it). See [graphics-performance.md](../graphics-performance.md#installing-gptk4-optional). |
 
 > [!IMPORTANT]
-> The swapped Wine modules must match CrossOver 26.3's Wine ABI. Do not use CrossOver 26.2, 27, or any other version for the patcher path.
-
-### Disk space and build time
-
-- About **5 GB** for the build tree.
-- The build script quotes about **10 minutes** on an M4 with 10 cores; smaller machines take longer.
-
-### Build dependencies
-
-`scripts/build-wine.sh` installs these via Homebrew:
-
-- `bison` (version 3.0 or newer; must be ahead of macOS's system bison 2.3 on PATH)
-- `mingw-w64`
-- `pkgconf`
-- `ccache`
-
-Run:
-
-```bash
-./scripts/build-wine.sh deps
-```bash
+> CrossOver 26.3 is required because the patched Wine modules are built against its Wine ABI. Other CrossOver versions (including 27 or the ARM preview) are not supported by the x64 patcher path without additional work.
 
 ---
 
-## Optional requirements
+## NotProton integration requirements (optional)
 
-### GPTK4 (Game Porting Toolkit 4)
+If you want to launch Endfield from **Steam** using NotProton and the FineWine-patched CrossOver:
 
-GPTK4 is **optional** and upgrades only the D3DMetal backend. It is **not** required for the DXMT path (the recommended configuration).
-
-- Apple's GPTK is evaluation-only software. Download it yourself from [developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit/); it cannot be redistributed.
-- Targets macOS 27. On macOS 26, stay on CrossOver's bundled D3DMetal 3.0.
-- The FineWine Patcher can install it for you if you mount the GPTK DMG, or you can apply it manually with `swap-into-crossover.sh`.
-
-Full details: [graphics-performance.md](docs/graphics-performance.md#installing-gptk4-optional).
-
----
-
-## What is NOT required
-
-| Item | FineWine standalone | FineWine Patcher |
+| Component | Requirement | Notes |
 |---|---|---|
-| CrossOver | ❌ Not needed | ✅ Required (26.3) |
-| Rosetta 2 | ❌ Not needed | ✅ Required |
-| Xcode / Homebrew | ❌ Not needed | ✅ Needed for building |
-| GPTK4 | ❌ Not needed | ⚠️ Optional |
-| Wine source code | ❌ Not needed | ⚠️ Needed only if building manually |
-| A second Windows license | ❌ Not needed | ❌ Not needed |
+| **Mac** | Apple Silicon (M-series) | M1/M2/M3/M4; 16 GB+ recommended |
+| **macOS** | 15 (Sequoia) or newer | Tested on macOS 26.5 and 27.0 |
+| **Rosetta 2** | Installed | `softwareupdate --install-rosetta --agree-to-license` |
+| **Patched CrossOver** | CrossOver 26.3 with FineWine patches | Made by `scripts/swap-into-crossover.sh` or the FineWine Patcher |
+| **Steam for macOS** | Installed | Default path `~/Library/Application Support/Steam` |
+| **NotProton** | Installed | Default path `~/Library/Application Support/notproton` |
+
+See [notproton.md](../notproton.md) for the full setup guide.
+
+---
+
+## Hardware recommendations
+
+FineWine is CPU- and memory-bound, not GPU-bound. Gameplay performance is dictated mostly by **CPU single-core strength and RAM capacity/bandwidth**, because Rosetta 2 translates x86_64 code at runtime and the game's GPU allocations share unified memory with the rest of the system.
+
+### Recommended
+
+| Component | Recommendation |
+|---|---|
+| **Mac model** | MacBook Pro, Mac Studio, or Mac mini (actively cooled) |
+| **Chip** | M4 Pro, M3 Pro, M4 Max, or better |
+| **Memory** | 16 GB unified memory or more |
+| **Storage** | SSD with at least 5–10 GB free for the build and game files |
+
+### MacBook Air: not recommended
 
 > [!WARNING]
-> Neither FineWine nor the FineWine Patcher bypasses anti-cheat. They change the Wine environment so the game's own anti-cheat services run uninterrupted. Using them is your choice and the risk is yours. Running a game in an unsupported configuration may violate its Terms of Service. Not affiliated with Gryphline/Hypergryph, Tencent, CodeWeavers, or Apple.
+> **MacBook Air is not recommended for this workload.** MacBook Airs have **no fan**. Sustained CPU translation under Rosetta 2 generates continuous heat, and the machine thermal-throttles into heavy stuttering, freezes, and stalls very quickly. Use an actively cooled Mac (MacBook Pro, Mac Studio, Mac mini) instead.
+
+This applies to both FineWine standalone and the patched CrossOver.
+
+### 16 GB Macs
+
+> [!NOTE]
+> Endfield runs on 16 GB Macs, but **memory is the limit, not the GPU**. Unified memory means the game's 5–6 GB of GPU allocations come out of the same 16 GB as everything else. A PC with 16 GB of RAM plus an 8 GB graphics card has effectively more memory available.
+
+- Quit other apps before playing (browsers, chat, Creative Cloud, AI assistants).
+- With other apps open, a 16 GB Mac can be deep in swap before the game gets going.
+- Measured settings and how to recognize the memory-pressure freeze: [14-performance-on-16gb-macs.md](../14-performance-on-16gb-macs.md).
 
 ---
 
-## Verifying your system
+## Software prerequisites
 
-Run these commands in Terminal to check your setup:
+If you plan to build the patched Wine modules yourself (FineWine Patcher path), install these first:
+
+### 1. Rosetta 2
 
 ```bash
+softwareupdate --install-rosetta --agree-to-license
+```
 
-# Check Apple Silicon
+### 2. Xcode Command Line Tools
 
-uname -m
+```bash
+xcode-select --install
+```
 
-# Expected: arm64
+### 3. Homebrew
 
-# Check macOS version
+Install [Homebrew](https://brew.sh) for Apple Silicon (defaults to `/opt/homebrew`), then install the build dependencies:
 
-sw_vers
+```bash
+brew install bison mingw-w64 pkgconf ccache
+```
 
-# FineWine standalone: 26 or newer
-
-# FineWine Patcher: 15 or newer
-
-# Check memory
-
-sysctl hw.memsize
-
-# Divide by 1024^3 to get GB; 16 GB+ recommended
-
-# Check Rosetta 2 (Patcher path only)
-
-/usr/bin/pgrep oahd >/dev/null && echo "Rosetta 2 is running" || echo "Rosetta 2 may not be installed"
-
-# Or: softwareupdate --install-rosetta --agree-to-license
-
-# Check CrossOver version (Patcher path only)
-
-defaults read /Applications/CrossOver.app/Contents/Info.plist CFBundleShortVersionString
-
-# Expected: 26.3
-
-# Check Homebrew
-
-brew --version
-
-# Check Xcode CLT
-
-xcode-select -p
-```sql
+The build script (`./scripts/build-wine.sh deps`) handles this for you.
 
 ---
 
-## Troubleshooting requirements issues
+## Build requirements (FineWine Patcher only)
 
-| Problem | Likely cause | Fix |
-|---|---|---|
-| `uname -m` returns `x86_64` | Intel Mac | FineWine does not support Intel Macs. |
-| macOS older than 26 (standalone) | OS too old | Use macOS 26+, or use the Patcher path on macOS 15+. |
-| CrossOver version is not 26.3 | Wrong CrossOver | Install CrossOver 26.3 from CodeWeavers. |
-| Rosetta 2 not installed | Missing component | Run `softwareupdate --install-rosetta --agree-to-license`. |
-| `brew: command not found` | Homebrew missing | Install from [brew.sh](https://brew.sh). |
-| `xcode-select: error` | Xcode CLT missing | Run `xcode-select --install`. |
-| Not enough disk space | Build tree needs ~5 GB | Free space or use the pre-built Patcher app instead. |
+If you are building from source rather than using the FineWine Patcher app with pre-built modules:
+
+| Item | Requirement |
+|---|---|
+| **Source** | Clone the repository: `git clone <your-fork-url> Endfield_FineWine` |
+| **CrossOver source** | Downloaded automatically by `./scripts/build-wine.sh fetch` (~150 MB, SHA-256 verified) |
+| **Build tree** | About 5 GB of disk space |
+| **Build time** | ~10 minutes on an M4 with 10 cores; longer on smaller machines |
+| **Environment overrides** | `CX_VER` (default `26.3.0`), `BUILD_DIR`, `JOBS`, `CX_SHA256` |
+
+Build steps:
+
+```bash
+./scripts/build-wine.sh deps   # Homebrew dependencies
+./scripts/build-wine.sh fetch  # Download and verify CrossOver 26.3 source
+./scripts/build-wine.sh apply  # Apply the 53 patches
+./scripts/build-wine.sh configure  # 64-bit-only configure
+./scripts/build-wine.sh build  # Build the swapped modules
+```
+
+See [installation.md](../installation.md#1-build-the-patched-wine) for the full build guide.
+
+---
+
+## Getting started checklist
+
+1. [ ] Verify you have an **Apple Silicon Mac** running **macOS 15 or newer** (macOS 26+ for FineWine standalone).
+2. [ ] Install **Rosetta 2** if using the FineWine Patcher path.
+3. [ ] Install **CrossOver 26.3** (licensed) if using the FineWine Patcher path.
+4. [ ] Install **Xcode Command Line Tools** and **Homebrew** if building from source.
+5. [ ] Obtain a licensed copy of **Arknights: Endfield** and the Gryphline launcher installer.
+6. [ ] Follow the [FineWine Patcher quick start](../patcher-app/README.md#quick-start) or the [FineWine standalone quick start](../README.md#finewine-standalone).
+7. [ ] Create the bottle and install the game from the **patched** CrossOver app (order matters — patch first, then create the bottle).
+8. [ ] Launch the game with **Launch with DirectX 11**.
 
 ---
 
@@ -225,15 +169,26 @@ xcode-select -p
 
 | For | Read |
 |---|---|
-| FineWine standalone quick start | [README.md](../README.md#finewine-standalone) |
-| FineWine Patcher quick start | [README.md](../README.md#finewine-patcher) |
-| Installing the patched CrossOver | [docs/installation.md](docs/installation.md) |
-| Graphics backends and GPTK4 | [docs/graphics-performance.md](docs/graphics-performance.md) |
-| Performance expectations by Mac tier | [docs/performance.md](docs/performance.md) |
-| Building the patched Wine | [project-information/04-building-crossover-wine.md](project-information/04-building-crossover-wine.md) |
-| Contributing | [CONTRIBUTING.md](../CONTRIBUTING.md) |
+| FineWine Patcher setup | [installation.md](../installation.md) |
+| FineWine Patcher app | [patcher-app/README.md](../patcher-app/README.md) |
+| FineWine standalone app | [finewine-app/README.md](../finewine-app/README.md) |
+| Graphics backends and GPTK4 | [graphics-performance.md](../graphics-performance.md) |
+| Performance by Mac tier | [performance.md](../performance.md) |
+| 16 GB Mac settings | [14-performance-on-16gb-macs.md](../14-performance-on-16gb-macs.md) |
+| NotProton / Steam integration | [notproton.md](../notproton.md) |
+| Troubleshooting | [troubleshooting.md](../troubleshooting.md) |
 
 ---
 
-> [!NOTE]
-> This page covers system requirements only. For step-by-step installation instructions, see the [Getting Started](../README.md) section or the [installation guide](docs/installation.md) for the patched CrossOver path.
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| `"CrossOver.app is version X, expected 26.3"` | Wrong CrossOver version | Install CrossOver 26.3 specifically. |
+| Rosetta 2 not installed | Missing Rosetta 2 | Run `softwareupdate --install-rosetta --agree-to-license`. |
+| Build fails on `bison` | System bison is too old (2.3) | `brew install bison` and ensure it is first on `PATH`. |
+| Not enough disk space | Build tree needs ~5 GB | Free space or build to an external drive. |
+| Game unplayable / stutters on MacBook Air | Thermal throttling | Use an actively cooled Mac; see [MacBook Air](#macbook-air-not-recommended). |
+| Memory-pressure freeze | 16 GB Mac under memory pressure | Quit background apps; lower Texture Quality; see [16 GB Macs](#16-gb-macs). |
+
+If something is not listed here, capture a failure log with [`scripts/01-capture-failure.sh`](../scripts/01-capture-failure.sh) and open an issue.

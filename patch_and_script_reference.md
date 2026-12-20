@@ -1,201 +1,279 @@
-# Patch and Script Reference
-
-Complete reference for all patches and scripts in the FineWine project, organized by purpose and execution order.
-
----
+# FineWine Patch and Script Reference
 
 ## Overview
 
-The FineWine project uses a **patch-based approach** to modify Wine/CrossOver for Arknights: Endfield compatibility. Patches are applied in a specific order during the build process, and scripts automate building, deployment, and runtime operations.
+This page serves as a comprehensive reference for all patches and scripts in the FineWine project. FineWine consists of two main components:
 
-### Patch Categories
+- **FineWine (standalone)** — a menu bar app with its own Wine runtime for running many Windows games on Apple Silicon
+- **FineWine Patcher** — patches a copy of CrossOver 26.3 so Arknights: Endfield and its ACE anti-cheat run on macOS
 
-| Category | Directory | Purpose |
-|----------|-----------|---------|
-| **Stage 1: macOS/Rosetta Fixes** | `patches/x64/stage1-macos/` | Fix Rosetta 2 signal delivery bugs |
-| **Stage 2: Anti-Cheat (dw-proton)** | `patches/x64/stage2-dwproton/` | Port Linux dw-proton ACE patches |
-| **ACE-CORE Support** | `patches/x64/stage2-dwproton/ace-core/` | Support for updated ACE kernel driver |
-| **ARM64 CrossOver** | `patches/ARM/` | Patches for CrossOver ARM preview |
-| **Runtime (FineWine App)** | `patches/runtime/` | FineWine standalone runtime patches |
-| **Graphics Layers** | `patches/dxmt/`, `patches/moltenvk/`, `patches/kosmickrisp/`, `patches/vkd3d-proton/` | Graphics translation fixes |
-| **FEX Emulator** | `patches/fex/` | x86/x64 emulation fixes |
-
----
+This reference documents all the patches and scripts that make these projects possible, organized by category for easy navigation.
 
 ## Patch Reference
 
-### Stage 1: macOS/Rosetta Fixes (`patches/x64/stage1-macos/`)
+### Stage 1: VMProtect/TenProtect Protector Fixes
 
-These patches fix two critical Rosetta 2 bugs that prevent the VMProtect/TenProtect protector from running.
-
-| Patch | File | Description |
-|-------|------|-------------|
-| `0000` | `signal_x86_64.c` | **NOP skip fix**: Decodes and skips multi-byte `0F 1F` NOPs that Rosetta 2 incorrectly faults on |
-| `0001` | `signal_x86_64.c` | **Privileged instruction fix**: Delivers `EXCEPTION_PRIV_INSTRUCTION` for `mov cr3` instead of `EXCEPTION_ILLEGAL_INSTRUCTION` |
-| `0002` | `loader.c` | Fix `cxcompatdb.so` loading by adding `lib64` rpath to `ntdll.so` |
-| `0003` | `virtual.c` | Writable/executable page switching for generated code |
-| `0004` | `signal_arm64.c` | Shared data page (`0x7ffe0000`) emulation for x64 programs |
-| `0005` | `signal_arm64.c` | x18 register repair for third-party ARM64 code |
-| `0006` | `dlls/win32u/vulkan.c` | DLL search path ordering for DXMT/DXVK coexistence |
-| `0007` | `dlls/dxgi/factory.c` | Wine DXGI built as `winedxgi.dll` for D3D12 with DXMT |
-| `0008` | `dlls/win32u/vulkan.c` | Apple GPU reporting (vendor 106b) |
-| `0009` | `dlls/winemac.drv/cocoa_window.m` | Launcher transparency: layered window alpha support |
-| `0010` | `dlls/dwmapi/dwmapi.c` | `DwmEnableBlurBehindWindow` stub for launcher rounded corners |
-| `0011` | `dlls/ntdll/unix/signal_x86_64.c` | Reuse client surfaces on swapchain recreation (DXMT fix) |
-| `0012` | `dlls/ntdll/unix/signal_x86_64.c` | `KeCapturePersistentThreadState` stub |
-| `0013` | `dlls/ntdll/unix/signal_x86_64.c` | `PsGetProcessPeb` implementation |
-
-**Application Order**: `0000` → `0001` → `0002` → ... → `0013`
-
----
-
-### Stage 2: dw-proton Anti-Cheat Port (`patches/x64/stage2-dwproton/`)
-
-Ported from [dw-proton](https://dawn.wine/dawn-winery/dwproton) (Dawn Winery) which solved Endfield on Linux.
-
-#### em-backports (17 patches) — `ntoskrnl.exe` kernel exports
-
-| Patch | Function | Type |
-|-------|----------|------|
-| `0001` | `KeAcquireGuardedMutex` | Implement |
-| `0002` | `KeReleaseGuardedMutex` | Implement |
-| `0003` | `PsGetProcessSessionId` | Implement |
-| `0004` | `PsGetProcessCreateTimeQuadPart` | Implement |
-| `0005` | `PsGetThreadProcess` | Implement |
-| `0006` | `KeRegisterBugCheckCallback` | Stub |
-| `0007` | `KeRegisterBugCheckReasonCallback` | Stub |
-| `0008` | `KeDeregisterBugCheckReasonCallback` | Stub |
-| `0009` | `MmGetVirtualForPhysical` | Semi-stub |
-| `0010` | `PsGetProcessImageFileName` | Implement |
-| `0011` | `SeLocateProcessImageName` | Implement |
-| `0012` | `PsReferencePrimaryToken` | Implement |
-| `0013` | `PsGetContextThread` | Implement |
-| `0014` | `create_process_object` fix | Fix |
-| `0015` | `SeLocateProcessImageName` follow-up | Fix |
-| `0016` | `KeCapturePersistentThreadState` | Stub |
-| `0017` | `MmGetPhysicalMemoryRanges` | Implement |
-| `0018` | `PsGetProcessPeb` | Implement |
-
-#### misc (4 patches) — Core anti-cheat workarounds
+These patches fix Rosetta 2 signal handling issues that prevent the VMProtect/TenProtect protector in `EndfieldBase.dll` from running correctly.
 
 | Patch | File | Description |
 |-------|------|-------------|
-| `0009` | `dlls/kernel32/module.c` | **int3 stub spoof**: Returns `int3` stub for `KiUserApcDispatcher`/`KiUserCallbackDispatcher` when process is `Endfield.exe` or `EM-Win64-Shipping.exe` |
-| `0010` | `dlls/kernel32/module.c` | **Gate**: `needs_int3_hack()` with `PROTON_ENABLE_INT3_HACK=1` override |
-| `0011` | `dlls/ntdll/unix/sync.c` | **NtDelayExecution QPC**: Relative waits via `NtQueryPerformanceCounter` |
-| `0008` | `dlls/ntoskrnl.exe/ntoskrnl.c` | `KeGetCurrentIrql` stub |
+| `0001-macos-rosetta-signal-fixes-nop-and-privinstr.patch` | `patches/x64/stage1-macos/0001-macos-rosetta-signal-fixes-nop-and-privinstr.patch` | Fixes two Rosetta 2 bugs: skipping multi-byte `0F 1F` NOPs and delivering correct exception type for privileged instructions (`mov cr3`) |
 
----
+**Key fixes:**
+- **NOP skip**: Decodes multi-byte `0F 1F` NOPs and moves RIP past them, preventing endless recursive fault loops
+- **Privileged instruction fix**: Checks if faulting instruction is privileged using `is_privileged_instr()` and delivers `EXCEPTION_PRIV_INSTRUCTION` instead of `EXCEPTION_ILLEGAL_INSTRUCTION`
 
-### ACE-CORE Support (`patches/x64/stage2-dwproton/ace-core/`)
+### Stage 2: dw-proton Anti-Cheat Patches
 
-Added after the October 2026 game update replaced `ACE-BASE.sys` with `ACE-CORE*.sys`.
+These patches port the Linux dw-proton anti-cheat fixes to CrossOver 26.3's Wine.
 
-| Patch | Description | Source |
-|-------|-------------|--------|
-| `0001` | New `ntoskrnl.exe` imports for ACE-CORE (7 functions) | FineWine |
-| `0002` | Driver security cookie update after relocation | `upstream/0006` |
-| `0003` | **DriverInit return address kernel bits** (fixes `KeBugCheckEx 0x65636157`) | `dwproton/0004` |
-| `0004` | `MmCopyMemory` stub + `MM_COPY_ADDRESS` | `dwproton/0005` |
-| `0005` | `DriverExtension->ServiceKeyName` = bare service name | `dwproton/0006` |
-| `0006` | `PsGetContextThread` thunk | `dwproton/0008` |
-| `0007` | **lsass.exe stub** + start from `wineboot` (ACE-CORE requires it) | `macos/0007` |
-| `0008` | Token kernel objects in wineserver | `upstream/0024` |
-| `0009` | Directory kernel objects in wineserver | `upstream/0002` |
-| `0010` | **MDL/section views**: Keep mapped while locked MDL uses them | `dwproton/0007` + `upstream/0037-0042` |
-| `0011` | Parity stubs: `FsRtlGetFileSize`, `PsGetProcessPeb`, etc. | FineWine |
-| `0012` | Parity stubs: `Inbv*`, `PsGetProcessExitProcessCalled`, etc. | FineWine |
-| `0013` | Align em-backports to current upstream | FineWine |
-| `0014` | `PsGetContextThread` 3-arg signature | FineWine |
-| `0015` | Real `ObRegisterCallbacks` dispatch | FineWine |
-| `0016` | `IoThreadToProcess` for Ob callbacks | FineWine |
-| `0017` | Process/thread notify routines implementation | FineWine |
-| `0018` | Cross-process Ob notifications (wineserver `IRP_CALL_OB`) | FineWine |
-| `0019` | Cross-process load-image notifications (wineserver `IRP_CALL_IMG`) | FineWine |
-| `0020` | Stop echoing driver host's own handle opens | FineWine |
+| Patch Category | File(s) | Description |
+|----------------|---------|-------------|
+| `em-backports` | `patches/x64/stage2-dwproton/em-backports/` | 17 patches implementing `ntoskrnl.exe` exports ACE needs: guarded mutex primitives, process metadata functions, token references, bug-check callbacks, memory tracking |
+| `misc` | `patches/x64/stage2-dwproton/misc/` | 4 patches: int3 dispatcher spoof, NtDelayExecution QPC timing fix, and two others |
+| `ace-core` | `patches/x64/stage2-dwproton/ace-core/` | 20+ patches for ACE-CORE driver support (late-2026 game update), including lsass.exe stub, kernel object support, and more |
 
----
+### Key dw-proton Patches
 
-### ARM64 CrossOver Patches (`patches/ARM/`)
+| Patch | Purpose |
+|-------|---------|
+| `0002-misc/0008` | int3-stub spoof of `KiUserApcDispatcher`/`KiUserCallbackDispatcher` - defeats ACE's environment probe |
+| `0003-misc/0009` | Gate the int3 hack - limits to `Endfield.exe`/`EM-Win64-Shipping.exe` processes + `PROTON_ENABLE_INT3_HACK=1` env var |
+| `0004-misc/0004` | `NtDelayExecution` relative wait via QPC - computes deadline from `NtQueryPerformanceCounter` |
+| `em-backports` | Implement missing `ntoskrnl.exe` functions ACE calls (guarded mutexes, process metadata, token references, etc.) |
 
-For CrossOver ARM Preview (Wine 11.21).
+### ACE-CORE Driver Updates (October 2026)
 
-| Patch | Description |
-|-------|-------------|
-| `stage1-macos/0000` | `RtlIsEcCode` bounds check (logo freeze fix) |
-| `stage1-macos/0008` | `winemac.drv` launcher transparency |
-| `stage1-macos/0010` | `configure` drift rebase |
-| `stage1-macos/0011` | `RtlWalkFrameChain` NULL func check (world-load crash) |
-| `stage1-macos/0012` | `PsGetProcessPeb` (now upstream) |
-| `stage1-macos/0013` | Kernel shared page reads |
-| `stage1-macos/0014` | `NsiCancelChangeNotification` wait (adapter-list crash) |
-| `stage2-dwproton/misc/0008` | `NtDelayExecution` QPC |
-| `stage2-dwproton/misc/0009` | int3 stub spoof (x86_64 only) |
-| `stage2-dwproton/misc/0010` | int3 gate |
-| `stage2-dwproton/misc/0011` | `wdfldr.sys` stubs |
-| `stage2-dwproton/ace-core/0003-0006` | ACE-CORE notify routines |
-| `stage2-dwproton/ace-core/0015` | `KeCapturePersistentThreadState` |
-| `stage2-dwproton/ace-core/0017` | Process/thread notify routines |
+These patches address the October 2026 game update that replaced `ACE-BASE.sys` with `ACE-CORE*.sys`:
 
----
+| Patch Series | Description |
+|--------------|-------------|
+| `ace-core/0001-0020` | Ported from `mary-ext/crossover-wine-endfield` downstream fork, fixes ACE-CORE driver entry bugs, kernel object support, and the "Tace" watchdog |
 
-### FineWine Runtime Patches (`patches/runtime/`)
+## Script Reference
 
-Patches for the standalone FineWine app's Wine runtime (Wine 12.0-rc1 + FEX-2612).
+### Build Scripts
 
-| Range | Area | Key Patches |
-|-------|------|-------------|
-| `0001` | MSync | Mach semaphore synchronization |
-| `0002` | ARM64 base | x18/low memory workarounds |
-| `0003` | Memory | Writable/executable page switching |
-| `0004` | Shared page | `0x7ffe0000` emulation |
-| `0005` | x18 repair | Third-party ARM64 code |
-| `0006` | DLL path | `WINEDLLPATH` for DXMT |
-| `0007` | DXGI | `winedxgi.dll` for D3D12 with DXMT |
-| `0008` | GPU IDs | Apple GPU reporting |
-| `0011` | Full screen | Mac full-screen Spaces |
-| `0012` | Shutdown | Force shut down, alive marker |
-| `0013` | Alive marker | `.finewine-alive` for prefix tracking |
-| `0024` | Per-program bundles | Dock icons, Game Mode |
-| `0025` | Camera housing | Display height adjustment |
-| `0026` | CJK fonts | Mac font replacements |
-| `0029` | CJK DirectWrite | Fallback chains |
-| `0031` | Thread creation | `mach_vm_region` stepping |
-| `0033` | Display re-scan | Avoid redundant display enumeration |
-| `0034` | Memory trace | `FINEWINE_MEMORY_TRACE` logging |
-| `0035` | Code map | Lazy commit for ARM64EC code map |
-| `0036` | Zero pages | `FINEWINE_ZERO_PAGES` file-backed memory |
-| `0037` | ARM64EC ranges | Lazy allocation fix |
-| `0040` | MetalFX upscaling | Automatic spatial upscaling |
-| `0043` | 32-bit window | 4 GB window at 1 TB |
-| `0044` | OpenGL 32-bit | Buffer binding rules |
-| `0045` | Memory alloc | Window-confined allocations |
-| `0046` | Failed imports | Unmap failed libraries |
-| `0047` | Display modes | Emulated modes in Space |
-| `0048` | Vulkan 32-bit | `VK_EXT_external_memory_host` |
-| `0053` | 32-bit wakeup | Lost wake-up fix |
-| `0056` | File panels | `NSOpenPanel`/`NSSavePanel` |
-| `0057` | Star Rail | Startup workarounds |
-| `0058` | Proton switches | `WINE_HEAP_*`, `WINE_CPU_TOPOLOGY`, etc. |
-| `0059` | Game fixes | Per-game compatibility switches |
-| `0060` | GStreamer | Media Foundation/DirectShow |
-| `0061` | Input method | Chinese IME key handling |
-| `0070` | Raw mouse | Windows-sized wheel steps |
-| `0095` | Second Vulkan | `FINEWINE_VULKAN_DRIVER=kosmickrisp` |
-| `0096` | DXGI swapchains | vkd3d-proton queue support |
-| `0097` | winevulkan | Layered API properties init |
-| `0098` | Shader overlay | Compilation activity counter |
-| `0099` | Streamline DLSS | `FINEWINE_TRUST_FINEWINE_NVNGX` |
-| `0103` | Mac controls | AppKit-drawn controls |
-| `0107` | Mac menus | `NSMenu` popups and menu bar |
-| `0108` | Dock/Notifications | Progress, badges, balloons |
-| `0109` | Task dialogs | `TaskDialogIndirect`, color/font panels |
-| `0110` | Live controls | Experimental AppKit overlay |
-| `0111` | Tab controls | Segmented control tabs |
-| `0112` | Combo boxes | Mac menu dropdowns |
-| `0113` | Overlay programs | Accessory app for launcher overlays |
-| `0114` | IME timeout | Post key to window thread |
-| `0115` | Scrolling | 48pt steps, no momentum |
-| `0116` | HDR | Swapchain colorspace + metadata |
-| `0117` | Shader detail | Compact/Detailed/Off levels |
-| `0118` | Privacy refusals | TCC refusal
+| Script | Purpose | Usage |
+|--------|---------|-------|
+| `scripts/build-wine.sh` | Build CrossOver Wine from source | `./scripts/build-wine.sh all` (one-shot) or step by step: `deps`, `fetch`, `apply`, `configure`, `build` |
+| `scripts/build-wine-arm.sh` | Build ARM64 CrossOver Wine | Defaults to `ARM_WINE_TAG=wine-11.21`, applies `patches/ARM` |
+| `scripts/build-dxmt.sh` | Build DXMT (Direct3D 11 → Metal) | `scripts/build-dxmt.sh all` |
+| `scripts/build-moltenvk.sh` | Build MoltenVK (Vulkan → Metal) | `scripts/build-moltenvk.sh all` |
+| `scripts/build-fex.sh` | Build FEX (x64 emulator) | `scripts/build-fex.sh` |
+| `scripts/build-steam-bridge.sh` | Build Steam bridge components | `scripts/build-steam-bridge.sh all` |
+
+### Deploy Scripts
+
+| Script | Purpose | Usage |
+|--------|---------|-------|
+| `scripts/swap-into-crossover.sh` | Deploy patched Wine into CrossOver copy | `./scripts/swap-into-crossover.sh` (full) or with flags: `--mod-chain`, `--bottle`, `--app` |
+| `scripts/create-bottle.sh` | Create game bottle in patched CrossOver | `./scripts/create-bottle.sh` with variables: `BACKEND`, `MSYNC`, `METAL_HUD`, `MAX_FPS` |
+| `scripts/notproton-register.sh` | Register FineWine in NotProton/Steam | `./scripts/notproton-register.sh` with flags: `--app`, `--display-name`, `--tool-name` |
+| `scripts/launch-endfield.sh` | Launch Endfield from patched CrossOver | `./scripts/launch-endfield.sh` or with `DEBUG=light` for lightweight logging |
+
+### Utility Scripts
+
+| Script | Purpose | Usage |
+|--------|---------|-------|
+| `scripts/01-capture-failure.sh` | Capture failure logs | `./scripts/01-capture-failure.sh` with `CX_LOG` and `--debugmsg` channels |
+| `scripts/capture-hang.sh` | Capture hang snapshots | `./scripts/capture-hang.sh` |
+| `scripts/test-finewine-runtime.sh` | Test FineWine runtime | Full test suite with various checks |
+| `scripts/lib/runtime-components.sh` | Write runtime.json components | Called by `build-finewine-runtime.sh` |
+| `scripts/lib/check-exit-thunks.py` | Check for empty exit thunks | `python3 -I tests/test-arm64ec-thunks.py` |
+
+## How to Apply Patches
+
+### Building and Applying Patches
+
+```bash
+
+# One-shot build and deploy
+
+git clone <your-fork-url> Endfield_FineWine
+cd Endfield_FineWine
+
+# One shot: deps -> fetch -> apply -> configure -> build
+
+./scripts/build-wine.sh all
+
+# Or step by step
+
+./scripts/build-wine.sh deps       # Homebrew: bison, mingw-w64, pkgconf, ccache
+./scripts/build-wine.sh fetch      # download CrossOver 26.3.0 source (~150 MB)
+./scripts/build-wine.sh apply      # git apply the 53 patches under patches/x64/
+./scripts/build-wine.sh configure  # 64-bit-only x86_64 configure (clang -arch x86_64)
+./scripts/build-wine.sh build      # make -j, only the modules that get swapped (FULL=1 builds whole tree)
+```yaml
+
+### Patch Application Order
+
+The `apply` step applies patches in this order:
+1. `stage2-dwproton/em-backports` (17 patches)
+2. `misc` (4 patches)
+3. `ace-core` (20 patches)
+4. `stage1-macos` (12 patches)
+
+Each step's full output goes to `build/<step>.log`.
+
+### Deploying into CrossOver
+
+```bash
+
+# Scripted (recommended)
+
+./scripts/swap-into-crossover.sh
+
+# Manual deployment (if needed)
+
+# Copy CrossOver (must be 26.3) so the original stays intact
+
+APP="/Applications/CrossOver_Endfield_Patch.app"
+ditto --noextattr --noqtn /Applications/CrossOver.app "$APP"
+
+# Swap patched modules into the copy
+
+./scripts/swap-into-crossover.sh
+```bash
+
+## How to Run Scripts
+
+### Creating a Bottle
+
+```bash
+
+# Scripted bottle creation
+
+./scripts/create-bottle.sh
+
+# With specific options
+
+BACKEND=dxmt MSYNC=1 METAL_HUD=0 UPDATE=1 ./scripts/create-bottle.sh
+
+# Common cases
+
+# Turn MSync off (launcher crash workaround)
+
+MSYNC=0 BACKEND=d3dmetal UPDATE=1 ./scripts/create-bottle.sh
+
+# Turn Metal HUD on for existing bottle
+
+UPDATE=1 METAL_HUD=1 ./scripts/create-bottle.sh
+```bash
+
+### Launching the Game
+
+```bash
+
+# Direct launch through patched CrossOver
+
+/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine \
+  --bottle "Arknights Endfield" --wait-children \
+  --cx-app "C:/Program Files/GRYPHLINK/Launcher.exe"
+
+# With debug logging
+
+CX_LOG="$OUTDIR/cxlog.txt" \
+  /Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/wine \
+    --bottle "Arknights Endfield" --debugmsg "err+all" --wait-children --cx-app "$TARGET"
+
+# Through NotProton/Steam
+
+./scripts/notproton-register.sh
+
+# Then in Steam: right-click game → Properties → Compatibility →
+
+# Force the use of a specific Steam Play compatibility tool →
+
+# CrossOver 26.3 - Endfield FineWine - Rosetta
+
+```bash
+
+### Debug Logging
+
+```bash
+
+# Light log (only error channels)
+
+"$CXBIN/wine" --bottle "Arknights Endfield" --debugmsg "err+all" --wait-children --cx-app "$TARGET" > wine.log 2>&1
+
+# Full log with CX_LOG
+
+CX_LOG="$OUTDIR/cxlog.txt" \
+  "$CXBIN/wine" --bottle "Arknights Endfield" --debugmsg "+process,+module,+seh,+unwind,+loaddll" --wait-children --cx-app "$TARGET"
+
+# With DXMT-specific channels
+
+"$CXBIN/wine" --bottle "Arknights Endfield" --debugmsg "+d3d,+dxgi,+d3d11" --wait-children --cx-app "$TARGET"
+```bash
+
+## Troubleshooting Common Issues
+
+### "CrossOver.app is version X, expected 26.3"
+
+The swap needs a matching Wine ABI. Install CrossOver 26.3 specifically.
+
+### "CrossOver_Endfield_Patch is damaged and can't be opened"
+
+1. Click **Cancel** (not *Move to Trash*)
+2. Re-run `./scripts/swap-into-crossover.sh`, which re-seals it
+3. If you edited files inside the patched app by hand, re-seal it yourself:
+   ```bash
+   codesign --force --sign - --preserve-metadata=entitlements /Applications/CrossOver_Endfield_Patch.app
+```bash
+
+### ACE "driver error 13" comes back
+
+Check the swap paths, and that you launched the *patched* app.
+
+### Clicking a bottle's program opens the *stock* CrossOver
+
+CrossOver bakes the creating app's bundle identifier into every program stub it generates. Delete the stubs under `~/Applications/CrossOver/…` and re-create them from the patched app.
+
+### Program stubs reported as damaged
+
+Start programs from the CrossOver window, not from the per-program app stubs CrossOver creates in `~/Applications/CrossOver/`.
+
+### "11" error with msync lines
+
+Status `11` is what macOS reports for a process killed by `SIGSEGV`. Run the same program through the patched app's `wine` from Terminal to see the real error.
+
+### GRYPHLINK not listed in the bottle
+
+Re-register shortcuts:
+```bash
+/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver/bin/cxmenu --bottle "Arknights Endfield" --install
+```bash
+
+### Launcher opens and immediately closes
+
+The launcher's Chromium/QtWebEngine renderer crashes on the GUI path. Start it through `wine --cx-app` instead:
+```bash
+CXR="/Applications/CrossOver_Endfield_Patch.app/Contents/SharedSupport/CrossOver"
+"$CXR/bin/wine" --bottle "Arknights Endfield" --wait-children \
+  --cx-app "C:/Program Files/GRYPHLINK/Launcher.exe"
+```bash
+
+## Related Documentation
+
+- [installation.md](installation.md) — Full requirements, building, deploying, bottle setup and launch options
+- [troubleshooting.md](troubleshooting.md) — Common failures and their fixes
+- [graphics-performance.md](graphics-performance.md) — Choosing a renderer and backend, GPTK4
+- [performance.md](performance.md) — FPS targets per chip, thermals, swap pressure and tuning
+- [14-performance-on-16gb-macs.md](14-performance-on-16gb-macs.md) — Measured behaviour on a 16 GB Mac
+- [technical.md](technical.md) — Technical architecture: how the patched CrossOver runs Endfield
+- [patches/README.md](../patches/README.md) — Every patch and what it does
+- [scripts/README.md](../scripts/README.md) — Every build, deploy, bottle, launch and test script
+- [project-information/](project-information/README.md) — Engineering write-ups, in the order the work was done
+
+## Additional Resources
+
+- [FineWine Patcher.app](../patcher-app/README.md) — GUI equivalent of the shell scripts
+- [finewine-app/README.md](../finewine-app/README.md) — The standalone FineWine app documentation
+- [docs/README.md](../docs/README.md) — Documentation index and entry points
+- [project-information/13-working-solution.md](project-information/13-working-solution.md) — The full story of the fix that made Endfield run
+- [project-information/04-building-crossover-wine.md](project-information/04-building-crossover-wine.md) — Building CrossOver Wine from source on Apple Silicon
+
+## Contributing
+
+PRs that improve the build and deploy scripts, the apps, and testing on more chips and macOS versions are welcome — see [CONTRIBUTING.md](../CONTRIBUTING.md). The two Rosetta signal-handling fixes are general CrossOver-on-Apple-Silicon bugs and are worth reporting to CodeWeavers (WineHQ bug 45083 is the reference).

@@ -1,137 +1,206 @@
-# source_references
+# Source References
 
-## Overview
+This page lists the upstream projects, source code locations, build dependencies, and reference documentation used by FineWine. It is the single place to look up where each component comes from, what license it carries, and where its version is pinned.
 
-This page consolidates all primary source references, links, and documentation relevant to the FineWine project. It serves as a comprehensive reference for developers, contributors, and users seeking to understand the project's foundations, dependencies, and related work.
+> [!NOTE]
+> This page is part of the **References** section of the FineWine wiki. For step-by-step build and install instructions, see [installation.md](installation.md). For the engineering history behind each component, see the [engineering write-ups index](../project-information/README.md).
 
-## Project Information & Repositories
+---
 
-### Primary Repositories
+## Contents
 
-| Repository | Description | Link |
-|------------|-------------|------|
-| `Endfield_FineWine` | Main FineWine repository containing both FineWine (standalone) and FineWine Patcher | [GitHub](https://github.com/stoicswe/Endfield_FineWine) |
-| `crossover-wine` | CrossOver Wine source fork | [GitHub](https://github.com/tbodt/crossover-wine) |
-| `wine-dwproton` | Dawn Winery Wine fork with ACE anti-cheat patches | [GitHub mirror](https://github.com/dawn-winery/dwproton-mirror) |
-| `dawn-winery` | dwproton source at dawn.wine | [Gitea](https://dawn.wine/dawn-winery/dwproton) |
+- [Purpose](#purpose)
+- [Upstream Components](#upstream-components)
+  - [Wine](#wine)
+  - [FEX (x86/x64 emulation)](#fex-x86x64-emulation)
+  - [DXMT (Direct3D 10/11 on Metal)](#dxmt-direct3d-1011-on-metal)
+  - [MoltenVK (Vulkan on Metal)](#moltenvk-vulkan-on-metal)
+  - [KosmicKrisp (Vulkan on Metal)](#kosmickrisp-vulkan-on-metal)
+  - [vkd3d-proton (Direct3D 12 on Vulkan)](#vkd3d-proton-direct3d-12-on-vulkan)
+  - [DXVK (Direct3D 9/10/11 on Vulkan)](#dxvk-direct3d-91011-on-vulkan)
+  - [mtld3d (Direct3D 9 on Metal)](#mtld3d-direct3d-9-on-metal)
+  - [GLDirect (OpenGL 1.x on Direct3D 9)](#gldirect-opengl-1x-on-direct3d-9)
+  - [Steam bridge / lsteamclient](#steam-bridge-lsteamclient)
+  - [Media libraries (GStreamer, FFmpeg, Xiph)](#media-libraries-gstreamer-ffmpeg-xiph)
+- [Build Dependencies](#build-dependencies)
+- [Version Pins (`finewine-sources.lock`)](#version-pins-finewine-sourceslock)
+- [License Summary](#license-summary)
+- [Reference Documentation](#reference-documentation)
+- [How to Update a Source Reference](#how-to-update-a-source-reference)
+- [Related Documentation](#related-documentation)
 
-### CodeWeavers & CrossOver
+---
 
-| Resource | Description | Link |
-|----------|-------------|------|
-| CodeWeavers Crossover source | Official Crossover source tarballs | [codeweavers.com/crossover/source](https://www.codeweavers.com/crossover/source) |
-| CrossOver 27 "what's in/out" | Feature matrix for CrossOver 27 | [codeweavers.com/blog](https://www.codeweavers.com/blog/mjohnson/2026/6/11/whats-in-and-whats-out-for-crossover-27) |
-| CodeWeavers forums | Support and discussion forums | [codeweavers.com/support/forums](https://www.codeweavers.com/support/forums) |
+## Purpose
 
-## Anti-Cheat & ACE References
+FineWine is built from many upstream projects. Some are patched and rebuilt (Wine, FEX, DXMT, KosmicKrisp, vkd3d-proton, MoltenVK, DXVK, mtld3d, GLDirect, GStreamer, FFmpeg, Xiph libraries); others are used as-is from the FineWine build or from CrossOver's own archives.
 
-### ACE Anti-Cheat Expert
+This page exists so that:
 
-| Resource | Description | Link |
-|----------|-------------|------|
-| Anti-Cheat Expert (Wikipedia) | General information about ACE | [Wikipedia](https://en.wikipedia.org/wiki/Anti-Cheat_Expert) |
-| PCGamingWiki: Anti-Cheat Expert | Documentation and status | [pcgamingwiki.com/wiki/Anti-Cheat_Expert](https://www.pcgamingwiki.com/wiki/Anti-Cheat_Expert) |
-| CVE-2024-22830 | ACE-BASE.sys vulnerability | [NVD](https://nvd.nist.gov/vuln/detail/CVE-2024-22830) |
-| AreWeAntiCheatYet #1905 | Endfield ACE status | [GitHub](https://github.com/AreWeAntiCheatYet/AreWeAntiCheatYet/issues/1905) |
-| rhea.dev: Endfield on Linux | Linux compatibility writeup | [rhea.dev](https://rhea.dev/articles/2026-01/windows-games-on-linux-endfield) |
+- Anyone can find the exact source a component was built from.
+- License obligations are visible in one place.
+- Version bumps are traceable to `finewine-sources.lock` and the build scripts.
+- New contributors know which projects are safe to fork, which must not be redistributed, and which are Apple-proprietary.
 
-### dw-proton & GE-Proton
+> [!WARNING]
+> **Apple's Game Porting Toolkit (GPTK / D3DMetal) is evaluation-only software.** It may not be redistributed. FineWine does not bundle it, and the build scripts do not download it. If you want GPTK4, you must download the DMG from Apple yourself and point the patcher at it. See [graphics-performance.md](graphics-performance.md#installing-gptk4-optional).
 
-| Resource | Description | Link |
-|----------|-------------|------|
-| dw-proton fix commit `b816be489` | The 4-patch set that made Endfield launch on Linux | [dawn.wine commit](https://dawn.wine/dawn-winery/dwproton/commit/b816be489049a10453b470c6a12dcf552ea41773.patch) |
-| GE-Proton issue #433 | The fix identification | [GitHub](https://github.com/GloriousEggroll/proton-ge-custom/issues/433) |
-| dw-proton issue #30 | Endfield `PsGetProcessExitStatus` | [dawn.wine issues](https://dawn.wine/dawn-winery/dwproton/issues/30) |
-| Valve Proton issue #9331 | `KeTryToAcquireGuardedMutex` family | [GitHub](https://github.com/ValveSoftware/Proton/issues/9331) |
-| Wine MR 2044 | Guarded-mutex implementations | [GitLab](https://gitlab.winehq.org/wine/wine/-/merge_requests/2044) |
+---
 
-## Graphics & Rendering References
+## Upstream Components
 
-### DXMT
+### Wine
 
-| Resource | Description | Link |
-|----------|-------------|------|
-| `3Shain/dxmt` | DXMT Direct3D 10/11 on Metal | [GitHub](https://github.com/3Shain/dxmt) |
-| DXMT README & wiki | Documentation and releases | [GitHub README](https://github.com/3Shain/dxmt) |
-| Endfield: force DX11 | Nerdschalk guide | [nerdschalk.com](https://nerdschalk.com/arknights-endfield-disable-vulcan-force-directx-11/) |
-| CodeWeavers compatibility: Endfield | Official compatibility page | [codeweavers.com](https://www.codeweavers.com/compatibility/crossover/arknights-endfield) |
+| Item | Detail |
+|------|--------|
+| **Role** | The Windows compatibility layer. FineWine's standalone runtime is built from upstream Wine; the patched CrossOver path uses CrossOver 26.3's Wine 11.0 fork plus FineWine patches. |
+| **Upstream** | <https://gitlab.winehq.org/wine/wine> |
+| **Mirror** | <https://github.com/wine-mirror/wine> |
+| **License** | LGPL-2.1 (Wine portions); see `COPYING.LIB` |
+| **Version pin** | `WINE_TAG` in `finewine-sources.lock` |
+| **Build script** | `scripts/build-finewine-runtime.sh` |
+| **Patches** | `patches/runtime/` |
 
-### MoltenVK & KosmicKrisp
+FineWine's runtime has moved from Wine 11.21 to Wine 12.0-rc1 ([doc 54](project-information/54-wine-12-rebase.md)). The patched CrossOver path remains on Wine 11.0 because the swapped modules must match CrossOver 26.3's ABI.
 
-| Resource | Description | Link |
-|----------|-------------|------|
-| MoltenVK | Vulkan on Metal implementation | [KhronosGroup/MoltenVK](https://github.com/KhronosGroup/MoltenVK) |
-| KosmicKrisp | Mesa-based Vulkan driver on Metal | [LunarG KosmicKrisp](https://www.lunarg.com/products/kosmickrisp/) |
-| Vulkan 1.4 conformance | LunarG conformance writeup | [lunarg.com](https://www.lunarg.com/kosmickrisp-achieves-vulkan-1-4-conformance-on-apple-silicon/) |
-| Metal 4 and ray tracing | Assessment document | [project-information/21-metal4-and-ray-tracing.md](project-information/21-metal4-and-ray-tracing.md) |
+### FEX (x86/x64 emulation)
 
-### GPTK / D3DMetal
+| Item | Detail |
+|------|--------|
+| **Role** | Translates x86_64 and 32-bit Windows code to ARM64 inside FineWine's ARM64 Wine process. Used by FineWine standalone; not by the patched CrossOver path (which uses Rosetta 2). |
+| **Upstream** | <https://github.com/FEX-Emu/FEX> |
+| **License** | BSD-2-Clause (FEX); see the FEX repository |
+| **Version pin** | `FEX_COMMIT` in `finewine-sources.lock` |
+| **Build script** | `scripts/build-fex.sh` |
+| **Patches** | `patches/fex/` |
 
-| Resource | Description | Link |
-|----------|-------------|------|
-| Apple Game Porting Toolkit | Official GPTK page | [developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit/) |
-| GPTK4 coverage | AppleInsider article | [appleinsider.com](https://appleinsider.com/articles/26/06/17/apples-game-porting-toolkit-4-is-a-big-improvement-for-modern-game-coders) |
-| CrossOver 26 Advanced Settings | D3DMetal configuration | [codeweavers.com](https://support.codeweavers.com/en_US/advanced-settings-in-crossover-mac-26) |
+Current pin: **FEX-2612** ([doc 53](project-information/53-fex-2612-update.md)). FEX upstream is Linux-only; FineWine carries local macOS patches (x18/TEB handling, writable/executable pages, 16K page support) that are not accepted upstream because FEX does not take AI-written code.
 
-## Rosetta 2 & Apple Silicon References
+### DXMT (Direct3D 10/11 on Metal)
 
-### Rosetta 2 Detection
+| Item | Detail |
+|------|--------|
+| **Role** | Direct3D 10/11 → Metal translation layer. Default graphics backend for FineWine prefixes. |
+| **Upstream** | <https://github.com/3Shain/dxmt> |
+| **License** | MIT (DXMT); NVAPI/NVNGX subcomponents have their own notices |
+| **Version pin** | `DXMT_COMMIT` (or equivalent) in `finewine-sources.lock` |
+| **Build script** | `scripts/build-dxmt.sh` |
+| **Patches** | `patches/dxmt/` |
 
-| Resource | Description | Link |
-|----------|-------------|------|
-| Apple Rosetta documentation | Apple's Rosetta translation environment | [developer.apple.com](https://developer.apple.com/documentation/apple-silicon/about-the-rosetta-translation-environment) |
-| hexacorn: detecting Wine | Wine detection via internal APIs | [hexacorn.com](https://www.hexacorn.com/blog/2016/03/27/detecting-wine-via-internal-and-legacy-apis/) |
-| Rosetta AVX SIGILL | M1 Rosetta 2 limitations | [medium.com](https://medium.com/macoclock/m1-rosetta-2-limitation-illegal-hardware-instruction-a3b48fae02e) |
-| Rosetta internals (Linux VM context) | Linux VM context analysis | [blog.inoki.cc](https://blog.inoki.cc/2026/02/28/Apple-Rosetta-Linux-VM-Secret-en/) |
+Latest tracked release: **v0.80** (2026-04-23). DXMT has no shipping D3D12. FineWine patches add MetalFX upscaling, DLSS-as-MetalFX, and shader-compilation overlay support.
 
-### CodeWeavers ARM64 Preview
+### MoltenVK (Vulkan on Metal)
 
-| Resource | Description | Link |
-|----------|-------------|------|
-| CodeWeavers ARM64 preview blog | ARM64 CrossOver preview | [codeweavers.com](https://www.codeweavers.com/blog/mjohnson/2025/11/6/twist-our-arm64-heres-the-latest-crossover-preview) |
-| CrossOver 27 "what's in/out" | Feature matrix | [codeweavers.com](https://www.codeweavers.com/blog/mjohnson/2026/6/11/whats-in-and-whats-out-for-crossover-27) |
+| Item | Detail |
+|------|--------|
+| **Role** | Vulkan → Metal translation. Used for Vulkan games, Direct3D 12 via vkd3d, and DXVK. |
+| **Upstream** | <https://github.com/KhronosGroup/MoltenVK> |
+| **License** | Apache-2.0 |
+| **Version pin** | `MVK_VER` (default 1.4.2) |
+| **Build script** | `scripts/build-moltenvk.sh` |
+| **Patches** | `patches/moltenvk/` |
 
-## Documentation & Engineering Notes
+CrossOver bundles MoltenVK 1.2.10, which has a swapchain-recreation bug. FineWine installs stock 1.4.2 by default, and ships its own patched 1.4.2 with ray query and ray tracing pipeline support ([doc 21](project-information/21-metal4-and-ray-tracing.md)).
 
-### Project Documentation Index
+### KosmicKrisp (Vulkan on Metal)
 
-| Section | Description | Link |
-|---------|-------------|------|
-| Documentation index | Main entry point for all documentation | [README.md](../README.md) |
-| Engineering write-ups | Numbered notes (00-60) | [project-information/README.md](project-information/README.md) |
-| Research phase (00-09) | Pre-implementation research | [00-EXECUTIVE-SUMMARY.md](project-information/00-EXECUTIVE-SUMMARY.md) |
-| The patched CrossOver (10-19) | CrossOver-specific fixes | [10-milestone-1-results.md](project-information/10-milestone-1-results.md) |
-| FineWine runtime (20-39) | Runtime-specific documentation | [20-finewine-runtime-spike.md](project-information/20-finewine-runtime-spike.md) |
-| FineWine app integration (40-57) | App-specific features | [41-mac-look-for-wine-windows.md](project-information/41-mac-look-for-wine-windows.md) |
+| Item | Detail |
+|------|--------|
+| **Role** | Mesa-based, Vulkan 1.4 conformant Vulkan driver on Metal. Second Vulkan driver beside MoltenVK; default for new prefixes on macOS 26+. |
+| **Upstream** | <https://www.lunarg.com/products/kosmickrisp/> (Mesa, LunarG) |
+| **License** | MIT |
+| **Version pin** | `MESA_COMMIT` in `finewine-sources.lock` |
+| **Build script** | `scripts/build-kosmickrisp.sh` |
+| **Patches** | `patches/kosmickrisp/` |
 
-### Key Engineering Documents
+Current pin: Mesa main `71b1ea6` (2026-12-07) ([doc 51](project-information/51-kosmickrisp-mesa-update-2026-12.md)). Requires macOS 26+. FineWine patches add transform feedback, single-texel alignment, denorm controls, min/max reductions, custom border colors, compute derivatives, 64-bit atomics, wireframe, MetalFX as a command, and GPU failure logging.
 
-| Document | Topic | Link |
-|----------|-------|------|
-| `01-ace-anticheat-and-endfield.md` | ACE anti-cheat and Endfield specifics | [project-information/01-ace-anticheat-and-endfield.md](project-information/01-ace-anticheat-and-endfield.md) |
-| `02-dwproton-ace-patches.md` | dw-proton ACE patches inventory | [project-information/02-dwproton-ace-patches.md](project-information/02-dwproton-ace-patches.md) |
-| `03-crossover-wine-architecture.md` | CrossOver Wine architecture | [project-information/03-crossover-wine-architecture.md](project-information/03-crossover-wine-architecture.md) |
-| `04-building-crossover-wine.md` | Building CrossOver Wine from source | [project-information/04-building-crossover-wine.md](project-information/04-building-crossover-wine.md) |
-| `05-swapping-into-crossover.md` | Getting custom Wine into CrossOver | [project-information/05-swapping-into-crossover.md](project-information/05-swapping-into-crossover.md) |
-| `06-graphics-and-gptk.md` | Graphics and GPTK overview | [project-information/06-graphics-and-gptk.md](project-information/06-graphics-and-gptk.md) |
-| `07-rosetta-and-windows-spoofing.md` | Rosetta 2 detection surface | [project-information/07-rosetta-and-windows-spoofing.md](project-information/07-rosetta-and-windows-spoofing.md) |
-| `08-risks-unknowns-open-questions.md` | Risk register and open questions | [project-information/08-risks-unknowns-open-questions.md](project-information/08-risks-unknowns-open-questions.md) |
-| `09-implementation-roadmap.md` | Implementation roadmap | [project-information/09-implementation-roadmap.md](project-information/09-implementation-roadmap.md) |
-| `10-milestone-1-results.md` | Milestone 1 results | [project-information/10-milestone-1-results.md](project-information/10-milestone-1-results.md) |
-| `11-linux-vs-macos-comparison.md` | Linux vs macOS comparison | [project-information/11-linux-vs-macos-comparison.md](project-information/11-linux-vs-macos-comparison.md) |
-| `12-stage1-protector-fault.md` | Stage 1 protector fault | [project-information/12-stage1-protector-fault.md](project-information/12-stage1-protector-fault.md) |
-| `13-working-solution.md` | The working solution | [project-information/13-working-solution.md](project-information/13-working-solution.md) |
-| `14-ace-core-regression.md` | ACE-CORE regression | [project-information/14-ace-core-regression.md](project-information/14-ace-core-regression.md) |
-| `15-launcher-qtwebengine-crash.md` | Launcher QtWebEngine crash | [project-information/15-launcher-qtwebengine-crash.md](project-information/15-launcher-qtwebengine-crash.md) |
-| `16-launcher-black-margin.md` | Launcher black margin fix | [project-information/16-launcher-black-margin.md](project-information/16-launcher-black-margin.md) |
-| `17-arm-logo-freeze.md` | ARM logo freeze fix | [project-information/17-arm-logo-freeze.md](project-information/17-arm-logo-freeze.md) |
-| `18-d3dmetal-glue-mismatch.md` | D3DMetal glue mismatch | [project-information/18-d3dmetal-glue-mismatch.md](project-information/18-d3dmetal-glue-mismatch.md) |
-| `19-arm-wine-11.21.md` | CrossOver ARM on Wine 11.21 | [project-information/19-arm-wine-11.21.md](project-information/19-arm-wine-11.21.md) |
-| `20-finewine-runtime-spike.md` | Wine on stock macOS ARM64 | [project-information/20-finewine-runtime-spike.md](project-information/20-finewine-runtime-spike.md) |
-| `21-metal4-and-ray-tracing.md` | Metal 4 and ray tracing assessment | [project-information/21-metal4-and-ray-tracing.md](project-information/21-metal4-and-ray-tracing.md) |
-| `22-performance.md` | Performance measurements | [project-information/22-performance.md](project-information/22-performance.md) |
-| `23-behaving-like-a-mac-game.md` | Behaving like a Mac game | [project-information/23-behaving-like-a-mac-game.md](project-information/23-behaving-like-a-mac-game.md) |
-| `24-steam-stand-in-for-hoyoverse.md` | Steam stand-in for HoYoverse games | [project-information/24-steam-stand-in-for-hoyoverse.md](project-information/24-steam-stand-in-for-hoyoverse.md) |
-| `25-32-bit-programs-and-installers.md` | 32-bit programs and installers | [project-information/25-32-bit-programs-and-installers.md](project-information/25-32-bit-programs-and-installers.md) |
-| `26-chinese-japanese-and-korean-text.md` | CJK text support | [project-information/26-chinese-japanese-and-korean-text.md](project-information/26-chinese-japanese-and-korean-text.md) |
-| `27-prefixes-on-external-drives.md` | Prefixes on external drives | [project-information/27-prefixes-on-external-drives.md](project-information/
+### vkd3d-proton (Direct3D 12 on Vulkan)
+
+| Item | Detail |
+|------|--------|
+| **Role** | Direct3D 12 → Vulkan → Metal. Second Direct3D 12 backend, used with KosmicKrisp for Shader Model 6.5+ and binding tier 3. |
+| **Upstream** | <https://github.com/HansKristian-Work/vkd3d-proton> |
+| **License** | LGPL-2.1 |
+| **Version pin** | `VKD3D_PROTON_*` in `finewine-sources.lock` |
+| **Build script** | `scripts/build-vkd3d-proton.sh` |
+| **Patches** | `patches/vkd3d-proton/` |
+
+Built as ARM64X using upstream's `build-arm64x.txt`. FineWine patches add RE Engine transient-buffer handling, reserved-resource fallback, and preprocessor pool changes.
+
+### DXVK (Direct3D 9/10/11 on Vulkan)
+
+| Item | Detail |
+|------|--------|
+| **Role** | Direct3D 9/10/11 → Vulkan → MoltenVK. Fallback backend for Direct3D 9 and older. |
+| **Upstream** | <https://github.com/doitsujin/dxvk> |
+| **License** | zlib/libpng |
+| **Version pin** | DXVK 1.10.3 (from CrossOver's source archive) |
+| **Build script** | `scripts/build-dxvk.sh` |
+| **Patches** | `patches/dxvk/` |
+
+FineWine patches fix sampler binding and push-constant issues for Portal 2 ([doc 31](project-information/31-direct3d-9-on-vulkan.md)).
+
+### mtld3d (Direct3D 9 on Metal)
+
+| Item | Detail |
+|------|--------|
+| **Role** | Direct3D 9 straight to Metal, no OpenGL or Vulkan in between. Third choice for "Direct3D 9 and older". |
+| **Upstream** | <https://github.com/athei/mtld3d> |
+| **License** | Zlib |
+| **Version pin** | `MTLD3D_VERSION` in `finewine-sources.lock` |
+| **Build script** | `scripts/build-mtld3d.sh` |
+| **Patches** | `patches/mtld3d/` |
+
+Current release: **v0.18.0**. The Windows side comes from release v0.15.5 (built with MSVC runtime); the Mac side is built by FineWine with a 32-bit address-window fix.
+
+### GLDirect (OpenGL 1.x on Direct3D 9)
+
+| Item | Detail |
+|------|--------|
+| **Role** | OpenGL 1.x → Direct3D 9 for 32-bit programs. Per-program choice, not a bottle-wide backend. |
+| **Upstream** | <https://github.com/MrRendroc/gldirect> |
+| **License** | MIT (GLDirect), Mesa 6.0, Siliconium changes |
+| **Version pin** | `GLDIRECT_COMMIT` in `finewine-sources.lock` |
+| **Build script** | `scripts/build-gldirect.sh` |
+| **Patches** | `patches/gldirect/0001` |
+
+Siliconium's patch ports GLDirect to mingw and adds S3TC textures, effect caching, and shader work. Offered per program only when both `gldirect` and `dxvk-d3d9` are present in the runtime ([docs/finewine-runtime-format.md](docs/finewine-runtime-format.md#opengl-on-direct3d-9-gldirect)).
+
+### Steam bridge / lsteamclient
+
+| Item | Detail |
+|------|--------|
+| **Role** | Steam client integration for FineWine's Steam tool. Provides `lsteamclient.dll` (overlay, achievements) and `steam.exe` stand-in. |
+| **Source** | `runtime-extras/steam-bridge/` (FineWine's fork of Valve's lsteamclient) |
+| **Upstream** | ValveSoftware/Proton (`experimental_11.0`, commit `9b2d233c`) |
+| **License** | Valve's Steam SDK terms; see the bridge source |
+| **Build script** | `scripts/build-steam-bridge.sh` |
+
+FineWine merges Valve's lsteamclient changes three-way with its own override files. See [doc 52](project-information/52-proton-11.0-3-update.md) and [doc 48](project-information/48-proton-update-2026-12.md).
+
+### Media libraries (GStreamer, FFmpeg, Xiph)
+
+| Item | Detail |
+|------|--------|
+| **Role** | Media Foundation and DirectShow decoding for WMV, WMA, VP8, VP9, Opus, Ogg, Theora, and older codecs. |
+| **GStreamer** | 1.24.4 (from CrossOver's archive), LGPL |
+| **FFmpeg** | 6.1.6, shared, decoders only, LGPL 2.1 |
+| **GLib** | 2.78, from CrossOver's archive |
+| **libogg / libvorbis / libtheora** | 1.3.6 / 1.3.7 / 1.2.0, from Xiph.org release archives, BSD-style |
+| **Build script** | `build-finewine-deps.sh` |
+| **Patches** | `patches/runtime/0060` (GStreamer wiring) |
+
+macOS provides H.264, HEVC, and AAC through VideoToolbox/AudioToolbox; FFmpeg does not decode those. See [doc 34](project-information/34-proton-features.md#media-playback-gstreamer-runtime-patch-0060) and [doc 36](project-information/36-fixes-from-siliconium-and-macgamefix.md#windows-media-and-vp9-video-ffmpeg).
+
+---
+
+## Build Dependencies
+
+These are tools needed to build FineWine's runtime and apps. They are **not** shipped in releases.
+
+| Dependency | Purpose | How to install |
+|------------|---------|----------------|
+| Xcode Command Line Tools | clang, headers, build tools | `xcode-select --install` |
+| Homebrew | Package manager for macOS | <https://brew.sh> |
+| bison (≥3.0) | Parser generator for Wine

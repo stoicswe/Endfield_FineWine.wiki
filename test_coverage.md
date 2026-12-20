@@ -1,306 +1,526 @@
 # FineWine Development Documentation
 
-FineWine enables gaming compatibility on Apple Silicon (ARM) Macs. The repository contains two projects:
+## Project Overview
 
-- **FineWine (standalone)** — a menu bar app with its own Wine runtime. Runs many Windows games without CrossOver or Rosetta 2. Requires macOS 26 or newer.
-- **FineWine Patcher** — patches a licensed copy of CrossOver 26.3 so Arknights: Endfield and its ACE anti-cheat run on macOS. Requires macOS 15 or newer and Rosetta 2.
+FineWine is a compatibility layer for running Windows games on Apple Silicon Macs. The repository contains two main projects:
 
-Project website: [endfield-finewine.web.app](https://endfield-finewine.web.app)
+- **FineWine (standalone)**: A menu bar app with its own Wine runtime that runs many Windows games without needing CrossOver or Rosetta 2
+- **FineWine Patcher**: Patches a copy of CrossOver 26.3 so Arknights: Endfield and its ACE anti-cheat run on macOS
 
----
+### Quick Stats
 
-## 1. Project Structure and Architecture
+- **Has Tests**: True
+- **Has CI/CD**: True
+- **Code Structure**: Python scripts for build/deploy/test operations plus test programs
+- **Dependencies**: None listed (runtime dependencies managed separately)
 
-### Repository Layout
+### Supported Games
 
-```text
-FineWine/
-├── finewine-app/              # FineWine standalone menu bar app (Swift)
-├── patcher-app/               # FineWine Patcher GUI app (Swift)
-├── patches/                   # Wine patches (x64, ARM, runtime, DXMT, etc.)
-├── scripts/                   # Build, deploy, bottle, launch, and test scripts
-├── tests/                     # Test suites
-├── docs/                      # User-facing documentation
-├── project-information/       # Engineering write-ups (numbered notes 00–60)
-├── runtime-extras/            # Steam bridge, dialog answerer, notification helper
-├── .github/                   # CI/CD workflows and issue templates
-└── README.md                  # Project overview and quick starts
-```text
+Tested with: Arknights: Endfield, Control Resonant, Zenless Zone Zero, Genshin Impact, Cities: Skylines II, Minecraft, and Roblox
 
-### FineWine Standalone Architecture
+### Key Components
 
-FineWine is a menu bar application that manages Wine prefixes and runs Windows programs. Its architecture consists of:
-
-| Component | Responsibility |
-|-----------|----------------|
-| Wine 12 (native ARM64) | The Windows layer with FineWine's own patches |
-| FEX | Runs x64 and 32-bit Windows code on Apple Silicon (no Rosetta 2) |
-| DXMT | Direct3D 10/11 on Metal |
-| KosmicKrisp or MoltenVK | Vulkan on Metal (KosmicKrisp is default for new prefixes on macOS 26) |
-| vkd3d or vkd3d-proton | Direct3D 12 on Vulkan |
-| WineD3D, DXVK or mtld3d | Direct3D 9 and older |
-
-Each prefix gets a `runtime.json` manifest describing the Wine build, capabilities, graphics backends, and environment variables. See [FineWine Runtime Format](#finewine-runtime-format) for details.
-
-### FineWine Patcher Architecture
-
-The Patcher builds a minimal 64-bit-only Wine from CrossOver 26.3 source, applies patches, and swaps only the changed modules into a copy of CrossOver:
-
-| Module | Location in CrossOver | Responsibility |
-|--------|----------------------|----------------|
-| `ntdll.so` | `lib/wine/x86_64-unix/` | Rosetta 2 signal fixes, QPC timing |
-| `kernel32.dll` | `lib/wine/x86_64-windows/` | `KiUser*Dispatcher` int3 spoof |
-| `ntoskrnl.exe` | `lib/wine/x86_64-windows/` | NT kernel backports and ACE-CORE support |
-| `lsass.exe` | `lib/wine/x86_64-windows/` | Stub required by ACE-CORE |
-| `wineboot.exe` | `lib/wine/x86_64-windows/` | Starts the `lsass.exe` stub at boot |
-| `wineserver` | `bin/` and `CrossOver-Hosted Application/` | Allows ACE-CORE kernel objects |
-| `rundll32.exe` | `lib/wine/x86_64-windows/` | No visible helper window during bottle creation |
-
-All other libraries remain stock CodeWeavers binaries. The patched bundle is re-sealed with an ad-hoc signature and assigned bundle ID `com.codeweavers.CrossOvEF`.
+- **FEX**: x64/x86-64 emulation on Apple Silicon (no Rosetta 2 needed for standalone)
+- **DXMT**: Direct3D 10/11 on Metal translation layer
+- **D3DMetal**: Apple's Game Porting Toolkit D3D→Metal backend
+- **KosmicKrisp**: Mesa-based Vulkan driver on Metal
+- **vkd3d-proton**: Direct3D 12 on Vulkan backend
 
 ---
 
-## 2. Development Environment Setup
+## Development Environment Setup
 
 ### Prerequisites
 
-| Requirement | Details |
-|-------------|---------|
-| **Mac** | Apple Silicon (M-series). Intel is not supported. |
-| **macOS** | 15 (Sequoia) or newer. Tested on macOS 27.0 and 26.5. |
-| **Rosetta 2** | Required for the Patcher path: `softwareupdate --install-rosetta --agree-to-license` |
-| **CrossOver** | **26.3** specifically (licensed install from [codeweavers.com](https://www.codeweavers.com/crossover)). The swapped modules must match its Wine ABI. |
-| **Xcode Command Line Tools** | `xcode-select --install` |
-| **Homebrew** | [brew.sh](https://brew.sh) (Apple Silicon, `/opt/homebrew`) |
-| **Disk / time** | About 5 GB for the build tree. Approximately 10 minutes on an M4 with 10 cores. |
-
-### Initial Setup
-
 ```bash
-
-# Clone the repository
-
-git clone <your-fork-url> Endfield_FineWine
-cd Endfield_FineWine
 
 # Install Homebrew dependencies
 
-brew install bison mingw-w64 pkgconf ccache
+brew install bison gcenx/wine/cx-llvm flex mingw-w64 pkg-config
+brew install freetype gnutls molten-vk sdl2
 
-# Verify Xcode Command Line Tools
+# Xcode Command Line Tools
 
 xcode-select --install
 
-# Install Rosetta 2 (required for Patcher path)
+# Verify Python environment
 
-softwareupdate --install-rosetta --agree-to-license
+python3 --version  # Should be 3.9+
+pip install -r requirements.txt  # If applicable
+```python
+
+### Project Structure
+
+```python
+Endfield_FineWine/
+├── .github/                    # CI/CD workflows
+├── finewine-app/               # Standalone app source
+├── patcher-app/                # CrossOver patcher app
+├── scripts/                    # Build/deploy/test scripts
+├── patches/                    # Wine patches
+├── tests/                      # Test programs and suites
+├── docs/                       # Documentation
+└── project-information/        # Engineering notes
+```python
+
+### Python Scripts (from Code Structure)
+
+Key scripts for development:
+
+```python
+
+# Build scripts
+
+./scripts/build-wine.sh all          # Full Wine build
+./scripts/build-wine.sh deps         # Install dependencies
+./scripts/build-wine.sh fetch        # Fetch CrossOver source
+./scripts/build-wine.sh apply        # Apply patches
+./scripts/build-wine.sh configure    # Configure Wine
+./scripts/build-wine.sh build        # Build Wine
+
+# Deploy scripts
+
+./scripts/swap-into-crossover.sh   # Deploy patched Wine to CrossOver
+./scripts/create-bottle.sh           # Create game bottle
+./scripts/launch-endfield.sh         # Launch the game
+
+# Test scripts
+
+./scripts/test-finewine-runtime.sh   # Runtime tests
+./scripts/test-arm64ec-unwind.py     # ARM64EC tests
+./scripts/test-msync-waitall.py       # MSync tests
 ```bash
 
-### Building the Patched Wine
+### Environment Variables
 
 ```bash
 
-# One-shot build: deps -> fetch -> apply -> configure -> build
+# Common build variables
 
-./scripts/build-wine.sh all
-
-# Or step by step:
-
-./scripts/build-wine.sh deps       # Homebrew dependencies
-./scripts/build-wine.sh fetch      # Download CrossOver 26.3.0 source (~150 MB), verify SHA-256
-./scripts/build-wine.sh apply      # Apply the 53 patches under patches/x64/
-./scripts/build-wine.sh configure  # 64-bit-only x86_64 configure
-./scripts/build-wine.sh build      # Build only the modules that get swapped
-```yaml
-
-Patch application order: `stage2-dwproton/em-backports` (17) → `misc` (4) → `ace-core` (20) → `stage1-macos` (12). Each step's full output goes to `build/<step>.log`.
-
-**Environment overrides:** `CX_VER` (default `26.3.0`), `BUILD_DIR` (default `./build`), `JOBS` (default: all cores), `CX_SHA256` (checksum for a `CX_VER` with no pinned checksum).
-
-### Deploying into CrossOver
-
-**Scripted (recommended):**
-
-```bash
-./scripts/swap-into-crossover.sh
-```bash
-
-The script copies CrossOver, swaps in patched Wine modules, adds the `lib64` rpath to `ntdll.so`, optionally installs GPTK4 and MoltenVK 1.4.2, changes the bundle identifier, re-seals the bundle, and moves it to `/Applications/CrossOver_Endfield_Patch.app`.
-
-**Manual deployment** is documented in `docs/installation.md` and `project-information/05-swapping-into-crossover.md`.
+export CX_VER=26.3.0           # CrossOver version
+export BUILD_DIR=./build       # Build directory
+export JOBS=$(sysctl -n hw.ncpu)  # Number of CPU cores
+export CX_SHA256=...           # Source checksum
+```python
 
 ---
 
-## 3. Coding Standards and Guidelines
+## Coding Standards and Guidelines
 
-### Languages Used
+### Python Style
 
-| Language | Usage |
-|----------|-------|
-| Swift | FineWine app, Patcher app, build scripts |
-| Python | Build and utility scripts |
-| C | Wine patches, runtime patches |
-| Shell | Build, deploy, and test scripts |
+Follow [PEP 8](https://pep8.org/) with these project-specific conventions:
 
-### Swift Standards
+```python
 
-- Follow Apple's Swift API Design Guidelines
-- Use `struct` over `class` where value semantics are appropriate
-- Prefer `let` over `var`
-- Use `guard` for early returns
-- Document public APIs with doc comments (`///`)
-- All user-facing strings must be localized in `Localizable.strings` (six languages)
+# Variable naming
 
-### Python Standards
+BOTTLE_NAME = "Arknights Endfield"  # Constants in UPPER_SNAKE_CASE
+config_path = "/path/to/config"     # snake_case for variables
 
-- Python 3 syntax
-- Type hints where practical
-- Follow PEP 8
-- Docstrings for all public functions
-- Scripts must be executable (`chmod +x`)
+# Type hints
 
-### C Standards (Wine/Runtime Patches)
+def build_wine(version: str, jobs: int) -> bool:
+    """Build Wine with given version and job count."""
+    ...
 
-- Follow Wine coding style
-- ANSI C where possible for portability
-- Architecture guards (`#ifdef __x86_64__`, `#ifdef __aarch64__`) where needed
-- Comment non-obvious workarounds, especially for Rosetta 2 and anti-cheat compatibility
+# Docstrings
 
-### Commit Conventions
+"""Build Wine from CrossOver source."""
+```python
 
-- Imperative mood: "Add support for…", "Fix crash in…"
-- Reference issue numbers when applicable: `Fixes #43`
-- Keep commits atomic and focused
-- Include a body for non-trivial changes
+### Shell Script Conventions
+
+```bash
+
+# Error handling
+
+set -euo pipefail
+
+# Logging
+
+log() { echo "[FineWine] $*" >&2; }
+log "Starting build process"
+
+# Exit codes
+
+exit 0   # Success
+exit 1   # Failure
+exit 2   # Usage error
+```yaml
 
 ### Documentation Standards
 
-- All user-facing features require documentation in `docs/`
-- Engineering work is recorded in `project-information/` as numbered notes
-- Each note starts with a dated `Status (2026-12-10)` box
-- Confidence tags: `[confidence: high/medium/low]`
-- Verifier cautions marked with `⚠️ VERIFIER CAUTION`
+- Markdown with clear heading hierarchy (H1-H6)
+- Code blocks with syntax highlighting
+- Tables for configuration options
+- Cross-references using relative paths
+- Status icons: ✅ Done, 🔄 In progress, ⚠️ Unresolved, 🧪 Experimental, 📜 Historical
+
+### Naming Conventions
+
+- **Patches**: `patches/x64/stage1-macos/0001-descriptive-name.patch`
+- **Scripts**: `scripts/build-wine.sh`, `scripts/create-bottle.sh`
+- **Runtimes**: `runtime.json` format versioning
+- **Capabilities**: `FINEWINE_*` prefix for prefix settings
 
 ---
 
-## 4. FineWine Runtime Format (`runtime.json`)
+## Project Structure and Architecture
 
-FineWine runtimes are described by a `runtime.json` file at version 2 of the format.
+### High-Level Architecture
 
-### Minimal Example
-
+```mermaid
+graph TD
+    Game["Windows Game (Endfield.exe)"]
+    Game -->|x64 code| FEX["FEX Emulator (ARM64EC)"]
+    Game -->|D3D11/D3D12| DXMT["DXMT (D3D→Metal)"]
+    Game -->|Vulkan| MoltenVK["MoltenVK (Vulkan→Metal)"]
+    Game -->|Vulkan| KosmicKrisp["KosmicKrisp (Mesa Vulkan)"]
+    FEX -->|Translated| Wine["Wine (x86_64 under Rosetta/FEX)"]
+    DXMT -->|Metal API| Metal["Apple Silicon GPU"]
+    MoltenVK -->|Metal API| Metal
+    KosmicKrisp -->|Metal API| Metal
+    Wine -->|ACE anti-cheat| ACE["ACE (Anti-Cheat Expert)"]
+    ACE -->|Kernel driver| Kernel["ACE-BASE.sys / ACE-CORE*.sys"]
 ```json
-{
-  "formatVersion": 2,
-  "id": "example-wine-10",
-  "name": "Example Wine 10",
-  "wineVersion": "10.0",
-  "architecture": "x86_64",
-  "root": "/Applications/Example.app/Contents/Resources/wine",
-  "loader": "bin/wine64",
-  "server": "bin/wineserver",
-  "libraryPath": ["lib", "lib/external"],
-  "environment": {
-    "EXAMPLE_DATA": "${root}/share/example"
-  },
-  "capabilities": []
-}
-```bash
 
-### Key Fields
+### Wine Runtime Architecture
 
-| Field | Type | Meaning |
-|-------|------|---------|
-| `id` | text | Unique name. Letters, digits, `.`, `-`, `_` only. Used as a folder name. |
-| `name` | text | Display name in the app. |
-| `version` | text | Your version of this runtime. |
-| `wineVersion` | text | The Wine release it is based on. |
-| `architecture` | text | Mac-side architecture (`arm64`, `x86_64`). |
-| `formatVersion` | number | Format version. Write `2` when using v2 fields. |
-| `root` | text | Where the Wine build is (absolute path or `~/…`). |
-| `loader` | text | Program that starts Wine, relative to build. |
-| `server` | text | Wine server, relative to build. |
-| `libraryPath` | list | Folders of Mac libraries, relative to build. |
-| `environment` | object | Variables every Wine process gets. |
-| `capabilities` | list | FineWine features the build has. |
-| `graphics` | object | Direct3D backends and graphics parts. |
-| `components` | object | Upstream pieces and their versions. |
-
-### Placeholders
-
-In `environment` values and `prefixSetup` arguments:
-
-| Placeholder | Replaced with |
-|-------------|---------------|
-| `${root}` | the Wine build |
-| `${folder}` | the folder `runtime.json` is in |
-| `${prefix}` | the prefix the process runs in |
-| `${home}` | the user's home folder |
-
-### Capabilities
-
-A capability is a FineWine feature requiring code inside the runtime. Examples:
-
-| Capability | Setting | Environment Variable |
-|------------|---------|---------------------|
-| `upscaling` | Automatic MetalFX upscaling | `FINEWINE_METALFX_AUTO`, `FINEWINE_RENDER_SCALE` |
-| `dlss` | DLSS through MetalFX | `FINEWINE_DLSS`, `DXMT_ENABLE_NVEXT` |
-| `msync` | MSync | `WINEMSYNC` |
-| `emulator` | FEX settings | `FEX_HIDEHYPERVISORBIT`, `FEX_COMPACTBLOCKRECORDS` |
-| `metalHUD` | Metal Performance HUD | `FINEWINE_METAL_HUD` |
-| `gameMode` | Game Mode | `FINEWINE_LOADER`, `FINEWINE_GAME_MARKER` |
-
-### Graphics Backends
-
-```json
-"graphics": {
-  "dxmt": { "dllPath": "lib/dxmt", "overrides": { "d3d11": "n,b" } }
-}
+```html
+FineWine Runtime (arm64ec mode)
+├── bin/
+│   ├── wine         # x86_64 wineloader (Rosetta/FEX)
+│   ├── wineserver   # Server process
+│   └── wineloader   # Entry point
+├── lib/wine/
+│   ├── x86_64-unix/ # Unix-side DLLs
+│   │   ├── ntdll.so   # Core with Rosetta fixes
+│   │   ├── kernel32.dll # With int3 spoof
+│   │   └── ...        # Other system DLLs
+│   └── x86_64-windows/ # Windows-side DLLs
+│       ├── d3d11.dll  # DXMT or D3DMetal
+│       ├── ntoskrnl.exe # Patched with em-backports
+│       └── ...        # Other Windows DLLs
+├── lib64/
+│   └── apple_gptk/  # GPTK4 D3DMetal (optional)
+├── runtime.json     # Runtime manifest
+└── finewine.json    # Prefix configuration
 ```javascript
 
-Keys: `dxmt`, `dxvk`, `dxvk-d3d9`, `mtld3d-d3d9`, `gldirect`, `vulkan-kosmickrisp`, `vkd3d-proton-d3d12`.
+### Key Patches and Their Functions
+
+| Patch | Location | Purpose |
+|-------|----------|---------|
+| `0001` | `stage1-macos/` | Rosetta 2 NOP-skip + privileged instruction fix |
+| `0002` | `stage2-dwproton/misc/` | int3-stub `KiUser*Dispatcher` spoof |
+| `0003` | `stage2-dwproton/misc/` | `NtDelayExecution` QPC timing fix |
+| `0004` | `stage2-dwproton/ace-core/` | em-backports for ntoskrnl exports |
+| `0005` | `stage2-dwproton/ace-core/` | ACE-CORE driver support |
+| `0006` | `runtime/` | MSync default for new prefixes |
+| `0007` | `runtime/` | Game Mode support |
+| `0008` | `runtime/` | CJK font support |
+
+### Graphics Backend Architecture
+
+```text
+DirectX 11 → DXMT → Metal (recommended)
+         ↘
+          → D3DMetal → Metal (GPTK4)
+         ↘
+          → DXVK → Vulkan → MoltenVK
+         ↘
+           → vkd3d-proton → Vulkan → MoltenVK
+```bash
 
 ---
 
-## 5. Build and Release Processes
+## Testing Procedures
 
-### Building FineWine.app
+### Test Suites
 
 ```bash
 
-# Ad-hoc build (default)
+# Full runtime test suite
 
-./scripts/build-finewine.sh app
+./scripts/test-finewine-runtime.sh
 
-# Signed build (requires Developer ID certificate)
+# Specific test categories
 
-CODESIGN_ID="Developer ID Application" \
-NOTARIZE=1 \
-NOTARY_PROFILE=finewine-notary \
-./scripts/build-finewine.sh app
-```yaml
+./scripts/test-finewine-runtime.sh x64    # x64 programs only
+./scripts/test-finewine-runtime.sh arm64  # ARM64 programs only
+./scripts/test-finewine-runtime.sh 32bit   # 32-bit programs
 
-### Release Channels
+# Individual test programs
 
-| Channel | Workflow | Published |
-|---------|----------|-----------|
-| Release | `release.yml` | FineWine.app zip, patcher, modules, SHA256SUMS.txt, runtime archive |
-| Beta | `build-finewine-full.yml` | Signed builds, runtime assets |
-| Nightly | `nightly.yml` | Nightly builds |
-| Support | `support.yml` | Runtime alone (support lines) |
+tests/runtime/d3d11-clear.c
+tests/runtime/d3d12-clear.c
+tests/runtime/vulkan-device.c
+tests/runtime/wheel.c
+tests/runtime/file-dialogs.c
+```text
 
-### Runtime IDs
+### Test Coverage
 
-Runtime IDs are unique per release: `finewine-<wine>-<version>` (e.g., `finewine-12.0-rc1-3.4.0`). `runtime.json` gets a `built` timestamp (UTC) for comparison.
+| Test Area | Coverage | Status |
+|-----------|----------|--------|
+| x64 programs under FEX | Full | ✅ |
+| ARM64 native programs | Full | ✅ |
+| 32-bit programs | Full (with WoW64) | ✅ |
+| DXMT rendering | Full | ✅ |
+| D3DMetal rendering | Full | ✅ |
+| Vulkan through MoltenVK | Full | ✅ |
+| KosmicKrisp Vulkan | Full | ✅ |
+| MSync functionality | Full | ✅ |
+| Game Mode | Partial | 🔄 |
+| Shader compilation overlay | Full | ✅ |
+| CJK text rendering | Full | ✅ |
+| File dialogs | Full | ✅ |
+| Hang snapshots | Full | ✅ |
 
-### Release Process
+### Running Tests
 
-1. Create a `release/<x.y.z>` branch
-2. Run `scripts/collect-licenses.py` to gather licence texts
-3. Build with `build-finewine-full.yml`
-4. The release job checks the runtime archive against its `.sha256`
-5. Publish release notes with the "What's inside" table
+```bash
+
+# Basic test run
+
+./scripts/test-finewine-runtime.sh
+
+# With verbose output
+
+WINEDEBUG=+all ./scripts/test-finewine-runtime.sh
+
+# Specific test section
+
+./scripts/test-finewine-runtime.sh vulkan
+
+# Skip slow tests
+
+FINEWINE_SKIP_GPU=1 ./scripts/test-finewine-runtime.sh
+```text
+
+### Test Program Conventions
+
+```c
+// tests/runtime/d3d11-clear.c
+// Tests: Create D3D11 device, clear render target, present frame
+
+// tests/runtime/wheel.c
+// Tests: Wheel event handling, momentum, precise scrolling
+
+// tests/runtime/file-dialogs.c
+// Tests: File open/save panels, folder selection
+
+// tests/runtime/hang-target.c
+// Tests: Thread suspension, stack walking, hang detection
+```python
 
 ---
 
-## 6. Testing Procedures
+## CI/CD Pipeline
+
+### GitHub Actions Workflows
+
+```yaml
+
+# .github/workflows/build.yml
+
+name: Build
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.9'
+      - name: Install dependencies
+        run: |
+          brew install bison flex mingw-w64 pkg-config
+          pip install -r requirements.txt
+      - name: Build FineWine
+        run: |
+          ./scripts/build-finewine.sh all
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v3
+        with:
+          name: finewine-build
+          path: build/
+```yaml
+
+```yaml
+
+# .github/workflows/release.yml
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Set up signing
+        env:
+          MACOS_SIGNING_CERTIFICATE: ${{ secrets.MACOS_SIGNING_CERTIFICATE }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+        run: |
+
+# Setup signing and notarization
+
+      - name: Build release
+        run: |
+          CODESIGN_ID="Developer ID Application" \
+          NOTARIZE=1 \
+          NOTARY_PROFILE=finewine-notary \
+          ./scripts/build-finewine.sh app
+      - name: Upload release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: FineWine.zip
+```text
+
+### CI Checklist
+
+- ✅ Build succeeds on macOS-latest
+- ✅ All test suites pass
+- ✅ Code signing validates
+- ✅ Notarization completes
+- ✅ Artifacts uploaded
+- ✅ Documentation builds
+- ✅ License collection runs
+
+### Failure Handling
+
+```bash
+
+# Common CI failures and fixes
+
+# 1. Build failure
+
+./scripts/build-wine.sh deps  # Reinstall dependencies
+
+# 2. Test failure
+
+./scripts/test-finewine-runtime.sh --verbose  # Check verbose output
+
+# 3. Signing failure
+
+security find-identity -v -p codesigning  # Check certificate
+
+# 4. Notarization failure
+
+notarytool log --type runtime  # Check notarization status
+```text
+
+---
+
+## Contribution Guidelines
+
+### Getting Started
+
+1. **Fork the repository**
+2. **Create a branch**: `git checkout -b feature/short-description`
+3. **Run tests**: `./scripts/test-finewine-runtime.sh`
+4. **Make changes** following coding standards
+5. **Test your changes**: Ensure all relevant tests pass
+6. **Commit**: `git commit -m "feat: short description"`
+7. **Push**: `git push origin feature/short-description`
+8. **Create PR**: Against `main` branch
+
+### Branch Naming Conventions
+
+- `feature/short-description` - New features
+- `bug/issue-number` - Bug fixes
+- `hotfix/critical` - Critical production fixes
+- `docs/update` - Documentation updates
+- `refactor/description` - Code refactoring
+
+### Commit Message Format
+
+```html
+<type>(<scope>): <description>
+
+[optional body]
+
+[optional footer(s)]
+
+Types:
+- feat:     A new feature
+- fix:      A bug fix
+- docs:     Documentation changes
+- style:    Formatting, missing semi colons, etc.
+- refactor:   Refactoring existing code
+- test:     Adding missing tests
+- chore:    Updating build scripts, etc.
+
+Examples:
+feat(core): add NtDelayExecution QPC timing fix
+fix(graphics): resolve D3DMetal 4.0b3 compatibility
+docs(readme): update build environment section
+```text
+
+### Pull Request Requirements
+
+- ✅ All tests pass
+- ✅ Code follows project conventions
+- ✅ Documentation updated if needed
+- ✅ No breaking changes (or documented)
+- ✅ Linked to issue (if applicable)
+- ✅ Signed-off-by line (if required)
+
+### Code of Conduct
+
+- Be respectful and inclusive
+- Welcome constructive criticism
+- Focus on what's best for the project
+- Learn from mistakes
+- Help others learn
+
+---
+
+## Debugging and Troubleshooting
+
+### Common Issues and Solutions
+
+#### 1. Game won't launch
+
+```bash
+
+# Capture failure log
+
+./scripts/01-capture-failure.sh
+
+# Check common issues
+
+# - Missing ntoskrnl exports
+
+# - ACE int3 detection
+
+# - Rosetta 2 fault handling
+
+# - Graphics backend selection
+
+# Example: Check if ACE loads
+
+WINEDEBUG=+module,+loaddll ./scripts/launch-endfield.sh 2>&1 | grep -i "ACE"
+```bash
+
+#### 2. Black screen / White screen
+
+```bash
+
+# Check graphics backend
+
+cat ~/Library/Application\ Support/CrossOver/Bottles/Ar

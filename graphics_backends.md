@@ -1,262 +1,209 @@
-# FineWine Engineering Reference: Graphics Backends
+# Graphics Backends
+
+FineWine's graphics stack translates Windows graphics APIs (Direct3D 9/10/11/12, OpenGL, Vulkan) to Apple's **Metal** on Apple Silicon. This page is the engineering reference for every graphics backend FineWine ships, how they are configured, and how to choose between them.
+
+> [!NOTE]
+> This page covers the **FineWine standalone app** and its `runtime.json` graphics format. For the patched CrossOver path (FineWine Patcher), see [graphics-performance.md](../graphics-performance.md) and [installation.md](../installation.md).
+
+---
+
+## Contents
+
+- [Overview](#overview)
+- [Direct3D Backends](#direct3d-backends)
+  - [DXMT (Direct3D 10/11 → Metal)](#dxmt-direct3d-1011--metal)
+  - [DXVK (Direct3D 9/10/11 → Vulkan → Metal)](#dxvk-direct3d-91011--vulkan--metal)
+  - [WineD3D (Default, OpenGL → Metal)](#wined3d-default-opengl--metal)
+- [Vulkan Backends](#vulkan-backends)
+  - [MoltenVK (Default)](#moltenvk-default)
+  - [KosmicKrisp (macOS 26+)](#kosmickrisp-macos-26)
+- [Direct3D 12 Backends](#direct3d-12-backends)
+  - [Wine vkd3d (Default)](#wine-vkd3d-default)
+  - [vkd3d-proton (Alternative)](#vkd3d-proton-alternative)
+- [Direct3D 9 and Older](#direct3d-9-and-older)
+  - [mtld3d (Direct3D 9 → Metal)](#mtld3d-direct3d-9--metal)
+  - [GLDirect (OpenGL 1.x → Direct3D 9)](#gldirect-opengl-1x--direct3d-9)
+- [Configuration Reference](#configuration-reference)
+  - [The `graphics` object in `runtime.json`](#the-graphics-object-in-runtimejson)
+  - [Field reference](#field-reference)
+  - [Examples](#examples)
+- [Per-Prefix Settings](#per-prefix-settings)
+- [Backend Selection and Application](#backend-selection-and-application)
+- [Performance Comparison](#performance-comparison)
+- [Troubleshooting](#troubleshooting)
+- [Related Documentation](#related-documentation)
+
+---
 
 ## Overview
 
-This page documents the graphics translation layers and backends available in FineWine, how they map to Endfield's renderers, and how to configure them for optimal performance. FineWine supports multiple graphics backends, each with different trade-offs in compatibility, performance, and feature support.
+FineWine packages one or more graphics translation layers inside each Wine runtime. The `graphics` object in `runtime.json` declares which layers are present, where their DLLs live, and which Windows DLLs they replace.
 
-> **Status (2026-12-10):** All backends documented and tested. See [graphics-performance.md](../graphics-performance.md) for runtime-specific guidance and [technical.md](../technical.md) for architectural details.
+| Backend | Windows API | Target | Status | Best for |
+|---|---|---|---|---|
+| **DXMT** | Direct3D 10, 11 | Metal | Default, recommended | Most Direct3D 11 games; lowest memory |
+| **DXVK** | Direct3D 9, 10, 11 | Vulkan → Metal | Available | Compatibility fallback; Linux-proven wrappers |
+| **WineD3D** | Direct3D 9, 10, 11 | OpenGL → Metal | Default when nothing else selected | Maximum compatibility, lower performance |
+| **MoltenVK** | Vulkan | Metal | Default Vulkan driver | Vulkan games; Direct3D 12 via vkd3d |
+| **KosmicKrisp** | Vulkan | Metal | macOS 26+, second driver | vkd3d-proton D3D12; conformant Vulkan |
+| **Wine vkd3d** | Direct3D 12 | Vulkan → Metal | Default D3D12 | Basic Direct3D 12 support |
+| **vkd3d-proton** | Direct3D 12 | Vulkan → Metal | Requires KosmicKrisp | Shader Model 6.5+, binding tier 3 |
+| **mtld3d** | Direct3D 9 | Metal | Optional | Direct3D 9 games on Metal directly |
+| **GLDirect** | OpenGL 1.x | Direct3D 9 | Optional, per-program | Legacy OpenGL games |
 
-## Backend Options
+> [!TIP]
+> For Arknights: Endfield and most Unity IL2CPP titles, **DXMT with DirectX 11** (`-force-d3d11`) is the recommended path. It uses roughly half the RAM of D3DMetal and avoids DXVK's shader-compilation stutter.
 
-FineWine's bottle configuration supports the following Direct3D translation backends, selectable via the `CX_GRAPHICS_BACKEND` bottle setting or the Patcher's **Tools → Bottle Settings…** → **Graphics** page:
+---
 
-| Backend | Flag | Translates | Notes |
-|---|---|---|---|
-| **D3DMetal** | `-force-metal` / `-force-d3d11` | DirectX 11/12 → Metal | DLSS upscaling served by MetalFX. GPTK updates replace this backend's D3DMetal payload. |
-| **DXMT** | `-force-d3d11` | DirectX 11 → Metal | Thin, direct D3D11 → Metal API mapping. Recommended for Endfield. |
-| **DXVK** | `-force-d3d11` | DirectX 10/11 → Vulkan → MoltenVK | Extra hop; no DLSS. Shader compilation stutter possible. |
-| **WineD3D** (default) | none | DirectX → OpenGL → Metal | Falls back to OpenGL path; lowest performance for 3D. |
+## Direct3D Backends
 
-### Backend Comparison (October 2026)
+### DXMT (Direct3D 10/11 → Metal)
 
-| Metric | D3DMetal | DXMT | DXVK |
-|---|---|---|---|
-| **RAM use** | ~16 GB | ~8–12 GB | ~14–16 GB |
-| **Max-settings FPS** | Playable but lower | **120 FPS** | Lower (shader stutter) |
-| **Mod support (EFMI)** | ✅ Working | ✅ Working | ❌ Fails |
-| **Shader stutters** | Occasional | Occasional (less frequent) | Frequent |
-| **Upscaling** | DLSS via MetalFX | TAAU / FSR3; DLSS with NGX fix | None natively |
+[DXMT](https://github.com/3Shain/dxmt) is a thin, direct Direct3D 10/11-to-Metal translation layer. It is FineWine's default Direct3D backend for new prefixes on macOS 26.
 
-> **Recommendation:** For Endfield, **DXMT + `-force-d3d11`** is the recommended path. It offers the best performance, lowest memory use, and full mod compatibility.
+**Characteristics:**
 
-## Configuration
+- Maps D3D11 calls almost 1:1 to Metal, avoiding heavier abstraction layers
+- Lower memory usage: ~8–12 GB for Endfield vs ~16 GB on D3DMetal
+- Stable frame pacing; no DXVK-style shader-compilation stutter
+- Good mod compatibility: 3DMigoto/EFMI `d3d11.dll` wrappers chain cleanly through DXMT
+- DLSS through MetalFX requires the [NGX resource-parameter fix](technical.md#dlss-under-dxmt-stock-and-patched-builds); stock DXMT 0.80 in CrossOver 26.3 has a black-screen bug with DLSS
 
-### Setting the Backend
+**Configuration in `runtime.json`:**
 
-#### Via Bottle Settings (Patcher/Script)
+```json
+"graphics": {
+  "dxmt": {
+    "dllPath": "lib/dxmt",
+    "overrides": { "d3d11": "n,b" }
+  }
+}
+```
 
-```bash
+### DXVK (Direct3D 9/10/11 → Vulkan → Metal)
 
-# Script: set backend to DXMT with DLSS enabled
+[DXVK](https://github.com/doitsujin/dxvk) translates Direct3D 9/10/11 to Vulkan, which MoltenVK then maps to Metal.
 
-BACKEND=dxmt UPDATE=1 ./scripts/create-bottle.sh
+**Characteristics:**
 
-# Or via Patcher GUI: Tools → Bottle Settings… → Graphics → DXMT
+- Broad Direct3D 9/10/11 compatibility, proven on Linux/Proton
+- Extra translation hop (DX → Vulkan → Metal) adds overhead
+- Heavy shader-compilation stutter on first use of effects
+- EFMI/3DMigoto mod injection fails on this path
+- No DLSS
 
-```text
+**Configuration:**
 
-#### Via `cxbottle.conf`
+```json
+"graphics": {
+  "dxvk": {
+    "dllPath": "lib/dxvk",
+    "overrides": { "d3d11": "n,b", "dxgi": "n,b" }
+  }
+}
+```
 
-The bottle's `[EnvironmentVariables]` section holds the backend key:
+### WineD3D (Default, OpenGL → Metal)
 
-```ini
-"CX_GRAPHICS_BACKEND" = "dxmt"
-```bash
+Wine's built-in Direct3D implementation translates to OpenGL, which macOS maps to Metal through Apple's OpenGL driver.
 
-#### Via Environment Variable (per-launch override)
+**Characteristics:**
 
-```bash
-CX_GRAPHICS_BACKEND=dxmt ./scripts/launch-endfield.sh
-```bash
+- Maximum compatibility; works when other backends fail
+- Lower performance on Apple Silicon; OpenGL on macOS is not optimized for modern games
+- No DLSS, no MetalFX upscaling
+- Used as the fallback when a prefix requests a backend the runtime does not list
 
-### Backend-Specific Settings
+WineD3D needs no `graphics` entry; it is always available.
 
-| Setting | Backend | Effect |
-|---|---|---|
-| `DXMT_ENABLE_NVEXT=1` | DXMT | Enables DLSS through MetalFX (requires NGX fix) |
-| `D3DM_ENABLE_METALFX=1` | D3DMetal | Enables MetalFX upscaling |
-| `WINEMSYNC=1` | All | Enables MSync (mutex synchronization) |
-| `FINEWINE_METALFX_AUTO=1` | All | Automatic MetalFX upscaling based on render size |
+---
 
-## Backend Details
+## Vulkan Backends
 
-### DXMT (Direct3D 11 → Metal)
+### MoltenVK (Default)
 
-**Recommended for Endfield.** DXMT maps D3D11 calls almost 1:1 to Metal, avoiding the heavier abstraction D3DMetal adds.
+[MoltenVK](https://github.com/KhronosGroup/MoltenVK) translates Vulkan to Metal. It is FineWine's default Vulkan driver.
 
-**Key characteristics:**
-- Thinnest translation layer → best performance
-- Lower RAM use (~8–12 GB vs ~16 GB for D3DMetal)
-- Full mod (EFMI) compatibility
-- DLSS through MetalFX requires the NGX resource-parameter fix (see below)
-- Does not use GPTK4/D3DMetal 4
+**Characteristics:**
 
-**DXMT + `-force-d3d11` performance (October 2026, M4 Pro):**
-- 120 FPS on Max settings with TAAU
-- ~8–12 GB RAM usage
-- Shader stutters less frequent than D3DMetal
+- Mature, ships with CrossOver and FineWine runtimes
+- CrossOver's bundled MoltenVK 1.2.10 has a swapchain-recreation bug (black window after FPS/V-Sync changes); FineWine ships patched 1.4.2
+- No ray tracing extensions in stock builds
+- FineWine's ray-tracing patches add `VK_KHR_acceleration_structure`, `VK_KHR_ray_query`, and `VK_KHR_ray_tracing_pipeline` (see [Metal 4 and ray tracing](21-metal4-and-ray-tracing.md))
 
-**DLSS under DXMT: stock and patched builds**
+### KosmicKrisp (macOS 26+)
 
-| DXMT build | What to use |
-|---|---|
-| **Stock CrossOver 26.3 / DXMT 0.80** | **TAAU** or **AMD FSR3**. The FineWine Patcher updates Wine and MoltenVK but keeps the source CrossOver's DXMT modules, so patching alone leaves this bug in place. |
-| **DXMT with the NGX fix** | DLSS upscaling has been tested working in Endfield's D3D11 path. Turn on the bottle's **DLSS (MetalFX)** toggle (`DXMT_ENABLE_NVEXT=1`) and select DLSS in the game's graphics settings. |
+[KosmicKrisp](https://www.lunarg.com/products/kosmickrisp/) is LunarG's Mesa-based, Vulkan 1.4-conformant Vulkan driver on Metal. It is available as a second Vulkan driver on macOS 26 and later.
 
-> **Note:** CrossOver 26.3's bundled DXMT 0.80 has an NGX bug that gives a black screen in Endfield. Use **TAAU** or **AMD FSR3** with it. A DXMT build with the fix proposed in [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235) can run DLSS upscaling through MetalFX.
+**Characteristics:**
 
-### D3DMetal (DirectX → Metal)
+- Vulkan 1.4 conformant; closes conformance gaps that required per-app workarounds in MoltenVK
+- Required for vkd3d-proton as a Direct3D 12 backend (vkd3d-proton device creation fails on MoltenVK)
+- Supports MetalFX upscaling when the runtime entry has `"metalfx": true`
+- Reports NVIDIA GPU IDs to Vulkan programs (except vkd3d's own instance)
+- No ray tracing in current builds
 
-**Apple's Game Porting Toolkit (GPTK) backend.** D3DMetal 3.0 is bundled with CrossOver 26.3; GPTK4 upgrades it to 4.0.
+**Configuration:**
 
-**Key characteristics:**
-- Supports DirectX 11 and 12
-- DLSS upscaling served by MetalFX
-- GPTK4 (macOS 27-era software) upgrades D3DMetal 3.0 → 4.0 (Metal 4, MetalFX frame generation, HDR)
-- Higher RAM use (~16 GB)
-- Lower FPS than DXMT (noticeably slower)
+```json
+"graphics": {
+  "vulkan-kosmickrisp": {
+    "dllPath": "lib/kosmickrisp",
+    "overrides": {},
+    "metalfx": true
+  }
+}
+```
 
-**GPTK4 installation (optional):**
-1. Download Apple's "Evaluation environment for Windows games 4.x" DMG from [developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit/)
-2. Apply via Patcher's **GPTK4 / D3DMetal** step or manually:
+When KosmicKrisp is selected, every process in the prefix gets `FINEWINE_VULKAN_DRIVER=kosmickrisp`, and Wine loads `libvulkan_kosmickrisp.dylib` in place of MoltenVK.
 
-```bash
-GPTK_DIR="/Volumes/<mounted GPTK volume>/redist/lib/external" ./scripts/swap-into-crossover.sh
-```python
+---
 
-> **Important:** GPTK4 upgrades only the D3DMetal payload; DXMT doesn't use it. On macOS 26, stay on the bundled D3DMetal 3.0.
+## Direct3D 12 Backends
 
-### DXVK (DirectX → Vulkan → MoltenVK)
+### Wine vkd3d (Default)
 
-**Fallback path.** DirectX 10/11 → Vulkan → MoltenVK.
+Wine's built-in vkd3d translates Direct3D 12 to Vulkan, then to Metal via MoltenVK (or KosmicKrisp).
 
-**Key characteristics:**
-- Extra translation hop → more shader compilation stutter
-- No DLSS support natively
-- Vulkan renderer through MoltenVK (1.4.2+ fixes swapchain recreation bug)
-- Works with FSR3 frame generation
+**Characteristics:**
 
-**Vulkan renderer notes:**
-- Game's Vulkan renderer runs through MoltenVK, not the bottle's D3DMetal setting
-- Patched MoltenVK 1.4.2 (bundled by Patcher) fixes black window on FPS/V-Sync changes
-- First Vulkan launch compiles shaders for ~10 minutes; subsequent launches faster
-- No DLSS under Vulkan; game offers TAAU and AMD FSR3 instead
+- Default Direct3D 12 backend
+- Shader Model capped at 6.0; DXIL compilation limitations
+- DirectX 12 games that require newer shader models may show white screens
 
-## Performance Considerations
+### vkd3d-proton (Alternative)
 
-### Memory Usage
+[vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton) is Valve's fork with DirectX Raytracing, Shader Model 6.8, binding tier 3, and other modern features.
 
-| Backend | Typical RAM Use | Notes |
-|---|---|---|
-| **DXMT** | 8–12 GB | Lower due to thinner translation layer |
-| **D3DMetal** | ~16 GB | Higher due to Metal 3/4 overhead |
-| **DXVK** | 14–16 GB | Vulkan layer overhead |
+**Characteristics:**
 
-### Frame Rate Targets (M4 Pro, Max settings)
+- Requires KosmicKrisp as the Vulkan driver (device creation fails on MoltenVK)
+- Reports feature level 11_1, shader model 6.5+, resource binding tier 3
+- Only available for 64-bit programs; 32-bit programs keep Wine's vkd3d
+- `VKD3D_SHADER_CACHE_PATH` is set to the prefix's `.finewine-vkd3d-proton-cache`
 
-| Backend | Expected FPS | Notes |
-|---|---|---|
-| **DXMT + `-force-d3d11`** | **~120 FPS** | Recommended; smooth and fast |
-| **D3DMetal + `-force-d3d11`** | ~60 FPS | Works but slower |
-| **D3DMetal + `-force-metal`** | ~45–60 FPS | Lower FPS than DXMT path |
+**Configuration:**
 
-### Memory-Constrained Macs (16 GB)
+```json
+"graphics": {
+  "vkd3d-proton-d3d12": {
+    "dllPath": "lib/vkd3d-proton",
+    "overrides": {}
+  }
+}
+```
 
-For 16 GB Macs, see [14-performance-on-16gb-macs.md](../14-performance-on-16gb-macs.md):
+---
 
-- **DXMT** uses ~8–12 GB → viable on 16 GB machines
-- **D3DMetal** uses ~16 GB → at the limit; may hit memory-pressure freeze
-- **Quit background apps** before launching (browsers, Discord, etc.)
-- **Lower texture quality** first if large areas hitch or freeze
-- **Cap frame rate at 60 FPS** for steadier pacing
+## Direct3D 9 and Older
 
-## Troubleshooting
+### mtld3d (Direct3D 9 → Metal)
 
-### Common Issues
+[mtld3d](https://github.com/athei/mtld3d) translates Direct3D 9 directly to Metal, with no OpenGL or Vulkan in between.
 
-#### White/Blank Screen After Game Update
+**Characteristics:**
 
-**Symptom:** Game update resets renderer to DirectX 12 → white screen.
-
-**Fix:** Run game in DirectX 11.
-
-- Start with launcher's **Launch with DirectX 11** (dropdown next to Start)
-- Or launch Unity with `-force-d3d11`
-
-> **Warning:** Do not overwrite CrossOver's `d3d11/d3d12/dxgi.dll` with `apple_gptk` copies. That breaks `unityplayer.dll` init (Windows error 1114).
-
-#### DXMT Turns White After Changing Resolution/D-VSync
-
-**Symptom:** CrossOver 26.3's Wine 11.0 leaves older macOS client surface behind when Endfield recreates its swapchain.
-
-**Fix:** Use **Fullscreen Window** and avoid changing V-Sync. If V-Sync was saved in broken state:
-
-```bash
-
-# Patcher: Tools → Bottle Settings… → Reset V-Sync to On
-
-# Terminal:
-
-wine reg add "HKCU\\Software\\Hypergryph\\Endfield" /v video_quality_vsync_v2_2_h1194426206 /t REG_DWORD /d 1 /f
-```text
-
-#### Enabling DLSS Turns Scene Black
-
-**Symptom:** `NGX: missing evaluation parameter Color` error.
-
-**Fix:** Use **TAAU** or **AMD FSR3** with stock DXMT 0.80. A DXMT build with the [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235) fix can enable DLSS through MetalFX.
-
-#### Vulkan: Black Window on FPS/V-Sync Change
-
-**Symptom:** CrossOver's stock MoltenVK 1.2.10 has swapchain-recreation bug.
-
-**Fix:** Use patched MoltenVK 1.4.2 (bundled by Patcher) or delete stale pipeline cache:
-
-```bash
-rm "$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield/drive_c/users/crossover/AppData/LocalLow/Gryphline/Endfield/vulkan_pso_cache.bin"
-```python
-
-#### Vulkan: Stretched Polygons (Bushes/Grass)
-
-**Symptom:** Stale Vulkan pipeline cache after MoltenVK change.
-
-**Fix:** Delete pipeline cache (see above). Only Vulkan renderer affected.
-
-#### `unityplayer.dll` "Missing or Corrupt" (Error 1114)
-
-**Symptom:** DLL-init failure, usually from swapping graphics DLLs or direct `Endfield.exe` launch.
-
-**Fix:** Restore CrossOver's default `d3d11/d3d12/dxgi.dll` and launch through Gryphline launcher.
-
-### Debug Logging
-
-```bash
-
-# Launcher path (supported):
-
-"$CXR/bin/wine" --bottle "Arknights Endfield" --debugmsg err+all -- ~/Downloads/GRYPHLINK_*.exe
-
-# Direct launch (unsupported, reference only):
-
-./scripts/launch-endfield.sh
-
-# With debug channels:
-
-DEBUG=light ./scripts/launch-endfield.sh  # Light log
-DEBUG=1 ./scripts/launch-endfield.sh       # Full CrossOver log (heavy)
-```sql
-
-## Related Documentation
-
-| Page | What it covers |
-|---|---|
-| [graphics-performance.md](../graphics-performance.md) | Backend selection, GPTK4, DLSS, performance targets |
-| [technical.md](../technical.md) | Full architecture: Rosetta fixes, anti-cheat, module swap, graphics paths |
-| [14-performance-on-16gb-macs.md](../14-performance-on-16gb-macs.md) | Memory-constrained Macs, settings, freeze recognition |
-| [06-graphics-and-gptk.md](../project-information/06-graphics-and-gptk.md) | Research background on backends and GPTK |
-| [installation.md](../installation.md) | Build, deploy, bottle creation, launch steps |
-| [troubleshooting.md](../troubleshooting.md) | Common failures and fixes |
-| [notproton.md](../notproton.md) | Steam/NotProton integration |
-| [performance.md](../performance.md) | FPS targets per Mac tier |
-
-## Summary
-
-For **Arknights: Endfield** on FineWine:
-
-1. **Best backend:** `DXMT` + `-force-d3d11`
-2. **Second choice:** `D3DMetal` (with or without GPTK4)
-3. **Avoid:** `DXVK` unless Vulkan-specific features are needed
-4. **Memory management:** Quit background apps; lower texture quality first
-5. **DLSS:** Use TAAU/FSR3 on stock DXMT; DLSS via MetalFX with NGX fix on patched DXMT
-
-The graphics backend choice significantly impacts performance, memory usage, and mod compatibility. DXMT + `-force-d3d11` is the recommended configuration for Endfield, offering the best balance of FPS, RAM efficiency, and feature support.
+- Built for ARM64 Wine running x64 code through FEX (FineWine's architecture)
+- High frame rates measured in classic Direct3D 9 titles
+- Shader cache (`mtld

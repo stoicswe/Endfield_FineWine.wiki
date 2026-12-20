@@ -1,165 +1,236 @@
-# graphics_and_performance
+# Graphics & Performance — User Guide
 
-## Overview
+FineWine runs Windows games on Apple Silicon by translating Windows graphics APIs (DirectX, Vulkan) to Apple's Metal graphics framework. This page explains how to choose the best graphics backend and renderer for your Mac, how to configure performance settings, and how to troubleshoot common graphics issues.
 
-This page covers the graphics backends and performance considerations for running Arknights: Endfield on Apple Silicon Macs using FineWine. It integrates graphics configuration options with measurable performance data to help users optimize their setup.
+> [!NOTE]
+> This page covers the **FineWine Patcher** path (patched CrossOver 26.3 for Arknights: Endfield). The standalone **FineWine** app manages its own graphics stack per prefix in its settings window; see the [FineWine standalone README](../finewine-app/README.md) for that path.
+
+---
+
+## Contents
+
+- [Quick Reference](#quick-reference)
+- [Graphics Backends Explained](#graphics-backends-explained)
+- [Renderer: DirectX 11 vs Vulkan vs DirectX 12](#renderer-directx-11-vs-vulkan-vs-directx-12)
+- [Step-by-Step: Configure Graphics Settings](#step-by-step-configure-graphics-settings)
+- [Performance by Mac Tier](#performance-by-mac-tier)
+- [Memory & Thermal Management](#memory--thermal-management)
+- [Upscaling: DLSS, TAAU, and FSR3](#upscaling-dlss-tau-and-fsr3)
+- [Installing GPTK4 (Optional)](#installing-gptk4-optional)
+- [CrossOver ARM (Experimental)](#crossover-arm-experimental)
+- [Troubleshooting Graphics Issues](#troubleshooting-graphics-issues)
+- [Measuring Performance](#measuring-performance)
+- [Related Documentation](#related-documentation)
+
+---
+
+## Quick Reference
+
+| Goal | Recommended Setting |
+|------|---------------------|
+| **Best overall performance** | DXMT backend + DirectX 11 (`-force-d3d11`) |
+| **Best compatibility with mods** | DXMT backend + DirectX 11 |
+| **Lowest memory use (16 GB Macs)** | DXMT backend + DirectX 11 |
+| **Smoothest frame pacing (base M3)** | Vulkan renderer + MoltenVK 1.4.2 |
+| **Maximum image quality** | DirectX 11 + DLSS via MetalFX (requires patched DXMT) |
+| **Fallback if DXMT fails** | D3DMetal backend + DirectX 11 |
+
+> [!TIP]
+> The single most impactful setting is **DXMT + `-force-d3d11`**. On the reference M4 Pro this delivers ~120 FPS at Max settings with 8–12 GB of RAM, versus ~16 GB and lower FPS on D3DMetal.
+
+---
+
+## Graphics Backends Explained
+
+CrossOver translates Windows graphics calls to Metal using one of several backends. You choose the backend per bottle in CrossOver's Advanced Settings → Graphics, or via the FineWine Patcher's **Tools → Bottle Settings…**.
+
+| Backend | Translation Path | Best For | Notes |
+|---------|-----------------|----------|-------|
+| **DXMT** | DirectX 10/11 → Metal (direct) | **Recommended** for Endfield | Thinnest layer, best FPS, lowest RAM (~8–12 GB), mod-friendly |
+| **D3DMetal** | DirectX 11/12 → Metal (via GPTK/D3DMetal.framework) | Fallback, DirectX 12 | Heavier abstraction, ~16 GB RAM, slower than DXMT |
+| **DXVK** | DirectX 9/10/11 → Vulkan → Metal | Compatibility fallback | Extra translation hop, shader-compilation stutter, no DLSS |
+| **WineD3D** | DirectX → OpenGL → Metal | Legacy only | Slowest, not recommended for modern games |
+
+### Why DXMT Is Recommended for Endfield
+
+1. **Thinner translation layer:** DXMT maps D3D11 calls nearly 1:1 to Metal, avoiding the heavier abstraction D3DMetal adds.
+2. **Mod compatibility:** EFMI/3DMigoto's `d3d11.dll` wrapper chains cleanly through DXMT's D3D11 implementation.
+3. **Stable frame pacing:** No DXVK-style shader-compilation stutter; frame times are consistent.
+4. **Lower memory use:** DXMT uses roughly half the RAM of D3DMetal, making the game viable on 16 GB Macs.
+
+```text
+Endfield engine (DirectX 11, via -force-d3d11)
+       │
+       ▼
+DXMT (D3D11 → Metal translation layer)
+       │  (thin, direct mapping)
+       ▼
+Metal framework → Apple Silicon GPU
+```text
+
+---
+
+## Renderer: DirectX 11 vs Vulkan vs DirectX 12
+
+The backend setting controls *how* graphics are translated, but the game itself must also be using a compatible renderer. Endfield offers Vulkan (default), DirectX 12, and DirectX 11.
+
+| Game Renderer | Status Under CrossOver | Recommendation |
+|---------------|----------------------|----------------|
+| **DirectX 11** | Works; most-tested path | ✅ **Use this** |
+| **Vulkan** | Works via MoltenVK | ⚠️ Good alternative, smoother pacing on some Macs |
+| **DirectX 12** | **Fails** (white screen) | ❌ Avoid |
+
+### How to Force DirectX 11
+
+Endfield defaults to Vulkan/DirectX 12. To run DirectX 11:
+
+1. Open the Gryphline launcher from the patched CrossOver bottle.
+2. Click the dropdown next to **Start** and choose **Launch with DirectX 11** (passes `-force-d3d11`).
+3. Start the game.
 
 > [!WARNING]
-> Both FineWine (standalone) and the FineWine Patcher are provided as-is. Neither bypasses anti-cheat: they change the Wine environment so that the game's own anti-cheat services run uninterrupted. Using them is your choice and the risk is yours.
+> A game update can reset the renderer back to DirectX 12. If you suddenly get a white/blank screen, re-select DirectX 11 in the launcher.
 
-## Graphics Backends
+### DirectX 12 Warning
 
-FineWine supports multiple graphics translation layers, each with different performance characteristics and compatibility profiles.
+Do **not** try to fix DirectX 12 white screens by overwriting CrossOver's `d3d11.dll`, `d3d12.dll`, or `dxgi.dll` with Apple's GPTK copies. That breaks `unityplayer.dll` initialization (Windows error 1114). Those DLLs are only meant to load through CrossOver's own backend mechanism.
 
-### Recommended Configuration (October 2026)
+### The Vulkan Renderer
 
-| Setting | Value | Notes |
-|---|---|---|
-| **CrossOver backend** | `dxmt` (`CX_GRAPHICS_BACKEND=dxmt`) | Direct3D 11 → Metal translation layer |
-| **Launch flag** | `-force-d3d11` (launcher's **Launch with DirectX 11**) | Selects DirectX 11 renderer |
-| **GPTK4** | Optional; upgrades D3DMetal backend only | DXMT doesn't use GPTK4 |
-| **Upscaling** | **TAAU** or **AMD FSR3** on stock DXMT; **DLSS via MetalFX** with NGX fix | DLSS broken on CrossOver 26.3's DXMT 0.80 |
-| **Mods (EFMI)** | ✅ Loads and works | Mod compatibility varies by backend |
+Vulkan runs through **MoltenVK** (Vulkan → Metal), not the bottle's D3DMetal setting.
 
-### Backend Comparison
+| MoltenVK Build | Behavior |
+|----------------|----------|
+| CrossOver stock 1.2.10 | Renders, but window goes black after swapchain recreation (FPS/V-Sync changes) |
+| Stock 1.4.2 | Fixes black window; some GPU hangs and artifacts remain |
+| FineWine patched 1.4.2 | Fixes remaining issues; ships with the Patcher |
 
-| Backend | Flag | Rendering | Mods (EFMI) | Performance | Notes |
-|---|---|---|---|---|---|
-| **DXMT** | `-force-d3d11` | ✅ Full 3D | ✅ Working | ⭐ Best | **Recommended.** Smooth and fast |
-| **D3DMetal** | `-force-metal` | ✅ Full 3D | ✅ Working | 🔶 Slower | Works, but lower FPS than DXMT |
-| **D3DMetal** | `-force-d3d11` | ✅ Full 3D | ✅ Working | 🔶 OK | Works, but DXMT outperforms it |
-| **DXVK** | `-force-d3d11` | ⚠️ Partial | ❌ Fails | 🔴 Slow | Heavy shader-compilation stutter |
-| **DirectX 12** | N/A | ❌ Broken | ❌ N/A | N/A | White screen (`Cannot load DXIL conversion library`) |
+To use Vulkan, start the game with the launcher's plain **Start** (Vulkan is the default unless an update switched it to DirectX 12).
 
-### DLSS Under DXMT: Stock and Patched Builds
+---
 
-| DXMT build | What to use |
-|---|---|
-| **Stock CrossOver 26.3 / DXMT 0.80** | **TAAU** or **AMD FSR3**. The FineWine Patcher updates Wine and MoltenVK but keeps the source CrossOver's DXMT modules, so patching alone leaves this bug in place. |
-| **DXMT with the NGX fix** | DLSS upscaling has been tested working in Endfield's D3D11 path. Turn on the bottle's **DLSS (MetalFX)** toggle (`DXMT_ENABLE_NVEXT=1`) and select DLSS in the game's graphics settings. |
+## Step-by-Step: Configure Graphics Settings
 
-## Performance Data
+### Using the FineWine Patcher (Recommended)
 
-### Measured Performance by Mac Tier
+1. Open the **FineWine Patcher** app.
+2. Go to **Tools → Bottle Settings…**.
+3. Select the **Arknights Endfield** bottle.
+4. Set **Graphics Backend** to `dxmt`.
+5. Enable **MSync**.
+6. For DLSS upscaling, enable **DLSS (MetalFX)** — note this only works with a DXMT build that includes the NGX resource-parameter fix (see [Upscaling](#upscaling-dlss-tau-and-fsr3)).
+7. Click **Apply** and restart the bottle.
 
-| Mac tier | Configuration | Expected FPS |
-|---|---|---|
-| M4 Pro / M3 Pro / M4 Max (24 GB+) | **Max settings**, DXMT + `-force-d3d11` + TAAU | **~120 FPS** (occasional minor stutters) |
-| M4 Pro / M3 Pro (D3DMetal fallback) | Medium, 100% render scale, D3DMetal | ~60 FPS |
-| **M3 (base, 8-core)**, 14" MBP, 24 GB | Custom; D3DMetal or DXMT, **cap at 60 FPS**, 1080p-class | ~45–60 FPS (GPU-bound above ~1440p) |
+### Using CrossOver Manually
+
+1. Open CrossOver → select the **Arknights Endfield** bottle → **Advanced Settings → Graphics**.
+2. Set **Graphics** to **DXMT**.
+3. Enable **DLSS-powered-by-MetalFX** (if available).
+4. Enable **MSync**.
+5. Leave **High Resolution Mode** off (it causes a white screen).
+
+### Using the Command Line
+
+```bash
+
+# Re-apply settings to an existing bottle with DXMT and DLSS
+
+BACKEND=dxmt UPDATE=1 ./scripts/create-bottle.sh
+
+# With a frame cap of 60 FPS (D3DMetal backend)
+
+UPDATE=1 MAX_FPS=60 ./scripts/create-bottle.sh
+
+# Turn on Metal Performance HUD
+
+UPDATE=1 METAL_HUD=1 ./scripts/create-bottle.sh
+```yaml
+
+---
+
+## Performance by Mac Tier
+
+Measured on Arknights: Endfield with DXMT + `-force-d3d11` unless noted.
+
+| Mac Tier | Configuration | Expected FPS |
+|----------|--------------|--------------|
+| M4 Pro / M3 Pro / M4 Max (24 GB+) | Max settings, DXMT + `-force-d3d11` + TAAU | **~120 FPS** (occasional minor stutters) |
+| M4 Pro / M3 Pro (D3DMetal fallback) | Medium, 100% render scale | ~60 FPS |
+| Base M3 (8-core), 14" MBP, 24 GB | Custom, cap at 60 FPS, 1080p-class | ~45–60 FPS (GPU-bound above ~1440p) |
 | Base M1 / M2 / M3 / M4 (16 GB) | Medium / Low, DXMT + `-force-d3d11` + TAAU | ~45–60 FPS |
-| MacBook Air (any chip) | **Not recommended** (see below) | — |
+| MacBook Air (any chip) | Not recommended | — |
 
-### Performance Notes
+> [!WARNING]
+> **MacBook Air is not recommended** for sustained play. It has no fan, so it thermal-throttles quickly under Rosetta 2 translation, causing heavy stuttering and frame-rate drops after several minutes. Use an actively cooled Mac (MacBook Pro, Mac Studio, Mac mini).
 
-- **RAM use**: DXMT uses ~8–12 GB of RAM against D3DMetal's ~16 GB, up to a **50% reduction**, which makes the game viable on 16 GB machines.
-- **Shader stutters**: Occasional shader-compilation stutters can occur the first time new effects or areas appear. They become rarer as the shader cache warms up.
-- **Frame cap**: 120 FPS is fine if it holds; a 60 cap gives steadier pacing when it doesn't.
-- **Memory is the limit, not the GPU**: Unified memory means the game's 5–6 GB of GPU allocations come out of the same pool as everything else.
+### Base M3 / 8-Core Macs
 
-### 16 GB Macs: Specific Considerations
+On the 8-core M3, the GPU becomes a co-bottleneck above roughly 1440p, on top of CPU and memory limits.
 
-- **Quit other apps before playing**: browsers, chat, Creative Cloud, AI assistants. With them open the machine was deep in swap before the game got going.
-- **The frame-rate limit is the Unity main thread under Rosetta** (~100% of one core); the GPU sat at 55–65% busy. Spend spare GPU capacity on image quality, not on settings that add draw calls or memory.
-- **Texture Quality**: The main *memory* lever. Low or Medium on 16 GB; drop it first if large areas hitch or freeze.
-- **Resolution / anti-aliasing**: GPU work, and the GPU has headroom. **DLSS works**: D3DMetal presents the GPU as an NVIDIA adapter and CrossOver serves DLSS with MetalFX.
-- **Frame cap**: 120 is fine if it holds; a 60 cap gives steadier pacing when it doesn't.
+**What helps, in order of impact:**
 
-### Vulkan Renderer
+1. **Cap the frame rate at 60 FPS.** At 67–99% GPU utilization, a capped frame loop paces more evenly and lowers heat.
+2. **Lower render load.** Drop to 1080p-class resolution or 70–80% render scale. Lower Texture Quality first (textures are the main memory lever).
+3. **Prefer DXMT for memory headroom.** DXMT uses roughly half the RAM of D3DMetal. Stock DXMT in CrossOver 26.3 needs TAAU or FSR3 (DLSS is broken until the NGX fix).
+4. **Close background apps.** Browsers, Discord, and other heavy apps compete for unified memory.
 
-The game's Vulkan renderer runs through MoltenVK (Vulkan → Metal), not the bottle's D3DMetal setting. The Patcher bundles a patched MoltenVK, so **Vulkan works out of the box**.
+---
 
-| MoltenVK build | Behaviour |
-|---|---|
-| **CrossOver's stock 1.2.10** | Renders, but once the game recreates its swapchain (changing FPS or V-Sync does) the window stays black and the game has to be force-closed. |
-| **Stock 1.4.2** | Fixes the black window. `swap-into-crossover.sh` downloads it by default. |
-| **This repo's patched 1.4.2** | Fixes three remaining problems: teleporting to Snowy Forest can hang the GPU, TAAU/FSR3 artifacts near Recycling Stations, and stutter until Metal's pipeline cache is built. |
+## Memory & Thermal Management
 
-**Measured on a 16 GB M4 (CrossOver 26.2, stock MoltenVK 1.4.2):**
-- The first Vulkan launch compiled shaders for ~10 minutes (~3–4 the next time).
-- Frame pacing felt smoother than DX11, and it used about half the GPU memory.
-- There's no DLSS under Vulkan; the game offers TAAU and AMD FSR3 instead.
+### Unified Memory Reality
 
-### GPTK4 (Optional Upgrade)
+Apple Silicon uses **unified memory**: the GPU and CPU share the same pool of RAM. Endfield allocates 5–6 GB of GPU memory, which comes out of the same 16 GB (or 24 GB) as everything else. A PC with 16 GB RAM plus an 8 GB graphics card effectively has more available memory.
 
-GPTK4 upgrades the D3DMetal backend from 3.0 → 4 (DirectX 12 → Metal 4, MetalFX frame generation, HDR). It's **macOS 27-era software**, so treat it as an **optional, advanced upgrade**.
+### 16 GB Macs
 
-- **Probably not needed**: CrossOver 26.3 already bundles D3DMetal 3.0 (= GPTK 3.0), and that's what Endfield renders on out of the box.
-- **16 GB Macs**: Endfield fits, but only just. The game's GPU allocations share unified memory with everything else, so memory, not the GPU, is the limit.
-- **On "Vulkan"**: GPTK/D3DMetal does **not** provide Vulkan; it translates DirectX straight to Metal. Vulkan on Apple GPUs comes from **MoltenVK** (Vulkan → Metal), which CrossOver bundles and CXPatcher/Procyon upgrade.
+Endfield runs on 16 GB Macs, but memory is the limit, not the GPU.
 
-## Performance Tuning
+**Recommended settings for 16 GB:**
 
-### Tips to Improve Performance
+| Setting | Value |
+|---------|-------|
+| Graphics Quality | Very Low → customized |
+| Texture Quality | Medium (drop to Low if large areas hitch) |
+| Shadow Quality | Very Low |
+| Global/Teammate Skill Effects | Low |
+| Volumetric Fog / Cloud | Off / Very Low |
+| Resolution | 1800×1169 (or lower) |
+| Upscaling | TAAU or AMD FSR3 |
+| FPS Cap | 60 |
 
-1. **Close browsers, Discord and other heavy background apps before launching.**
-2. **Run DirectX 11**: choose **Launch with DirectX 11** in the Gryphline launcher (it passes `-force-d3d11`).
-3. **Set the in-game resolution to 1080p**, or use the **70–80 % render scale** slider, to reduce GPU memory pressure if you see stutters.
-4. **Keep MSync on** in the bottle settings (`create-bottle.sh` and Automated Setup turn it on by default).
-5. **Lower settings that add memory pressure first**: Texture Quality, Shadows, Scene Details, Vegetation Density.
-6. **Use MetalFX upscaling**: DXMT has it; MoltenVK has no automatic equivalent.
+> [!WARNING]
+> **Memory-pressure freeze:** If swap climbs past ~6 GB with free memory near zero, the picture may freeze while sound keeps playing. It will not recover. Force-quit `Endfield.exe`, free memory, and relaunch. Progress is saved server-side.
 
-### Diagnosing Performance Issues
+### Thermal Expectations
 
-```bash
-sysctl vm.swapusage                                   # swap used
-memory_pressure | tail -1                             # system-wide free percentage
-top -l 1 -o mem -n 10 -stats command,mem              # biggest memory users
-ioreg -r -d 1 -w 0 -c IOAccelerator | grep -oE \'"(Device Utilization %|In use system memory)"=[0-9]+\'
-ps -M -p "$(pgrep -f \'Endfield[.]exe\' | head -1)"     # per-thread CPU of the game
-sample "$(pgrep -f \'Endfield[.]exe\' | head -1)" 5 1   # 5 s of call stacks (look for MTLCompiler / AGXMetal)
-```
+- Actively cooled Macs reach **~90 °C** under sustained play. This is normal; Apple Silicon throttles at 100–105 °C.
+- The CPU is often maxed at ~100% of one core due to Rosetta 2 translation overhead and Unity's single-threaded render dispatch.
+- **Quit browsers, Discord, and other heavy apps before launching.**
 
-### Metal Performance HUD
+---
 
-- **Patcher**: **Tools → Metal HUD…**
-- **Script**: `UPDATE=1 METAL_HUD=1 ./scripts/create-bottle.sh` for an existing bottle
+## Upscaling: DLSS, TAAU, and FSR3
 
-Restart the bottle after toggling it.
+Upscaling renders the game at a lower resolution and upscales to your display resolution, improving FPS with minimal quality loss.
 
-## Troubleshooting Graphics Issues
+| Upscaler | Backend | Status | Notes |
+|----------|---------|--------|-------|
+| **TAAU** | DXMT | ✅ Recommended on stock DXMT | Temporal anti-aliasing upscaling, built into DXMT |
+| **AMD FSR3** | DXMT | ✅ Works well | Good alternative to TAAU |
+| **DLSS (MetalFX)** | DXMT + NGX fix | ⚠️ Requires patched DXMT | Stock DXMT 0.80 has a black-screen bug |
+| **DLSS (MetalFX)** | D3DMetal | ✅ Works | Available with D3DMetal backend |
 
-### White or Blank Screen (Very Common After a Game Update)
+### DLSS on Stock DXMT (CrossOver 26.3)
 
-The update reset the game's renderer to **DirectX 12**, which does not work under CrossOver 26.3: `vkd3d` can't compile the game's DXIL/SM6 shaders.
+CrossOver 26.3 bundles DXMT 0.80, which has an NGX parameter-conversion bug. Enabling DLSS produces:
 
-**Fix**: Run the game in DirectX 11.
+```text
+NGX: missing evaluation parameter Color
+```text
 
-- Start it with the launcher's **Launch with DirectX 11** (the dropdown next to Start; the plain Start button uses the default renderer), or launch Unity with `-force-d3d11`.
-- **Vulkan also works**, through the patched MoltenVK the Patcher bundles.
+and a black scene.
 
-### DXMT Turns White After Changing Resolution, Display Mode or V-Sync
+**Workaround:** Use **TAAU** or **AMD FSR3** instead.
 
-CrossOver 26.3's Wine 11.0 can leave an older macOS client surface behind when Endfield recreates its Vulkan/DXGI swapchain. The Wine backport `patches/x64/stage1-macos/0011-win32u-reuse-client-surfaces-on-swapchain-recreation.patch` keeps and reuses that surface; rebuild and reapply the patched Wine modules (or re-patch with a current Patcher) to get the fix.
-
-Until then, use **Fullscreen Window** and avoid changing V-Sync.
-
-### DXMT: Enabling DLSS Turns the Scene Black
-
-CrossOver 26.3's bundled DXMT 0.80 can't read textures stored through NGX's `SetVoidPointer` as D3D resource pointers. Use **TAAU** or **AMD FSR3** with that build.
-
-### Vulkan: Logged Out with Every App Closed After Teleporting to Snowy Forest
-
-A GPU hang that makes macOS kill WindowServer. The patched MoltenVK bundled by the Patcher fixes this; with an older or stock MoltenVK, play that area in DirectX 11.
-
-### Vulkan: Bushes and Grass Render as Odd, Stretched Polygons After Updating MoltenVK
-
-The game's Vulkan pipeline cache is stale. `…/LocalLow/Gryphline/Endfield/vulkan_pso_cache.bin` holds the pipelines MoltenVK compiled under the *previous* module build. Once the modules change (or `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS` changes), the game can reuse entries that no longer match and draw meshes with wrong shader or descriptor data.
-
-**Fix**: Quit the game, delete the cache, and let it rebuild:
-
-```bash
-rm "$HOME/Library/Application Support/CrossOver/Bottles/Arknights Endfield/drive_c/users/crossover/AppData/LocalLow/Gryphline/Endfield/vulkan_pso_cache.bin"
-```
-
-The next launch is slower while pipelines recompile. Only the Vulkan renderer is affected. This project deliberately does **not** delete the cache automatically.
-
-### Unityplayer.dll "Missing or Corrupt" (Error 1114)
-
-A DLL-init failure, usually from swapping graphics DLLs (see above) or from launching `Endfield.exe` directly without the launcher's working directory. Restore CrossOver's default `d3d11/d3d12/dxgi.dll`, and launch through the Gryphline launcher.
-
-### White Screen with High Resolution Mode On
-
-High Resolution Mode (the bottle's Advanced Settings) renders a white screen. Leave it off.
-
-### Black Screen on Later Launches
+**Fix:** A patched DXMT build (see [3Shain/dxmt#235](https://github.com/3Shain/dxmt/pull/235)) enables DLSS upscaling through MetalFX. The FineWine Patcher keeps the source CrossOver
